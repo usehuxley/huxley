@@ -77,3 +77,33 @@ export async function testEmail(event: RequestEvent) {
 	}
 	return { email: { values: v, tested: data.sentTo } };
 }
+
+/** Saves the marketing mailer in the form (sc-337); the result is under `mailer`. */
+export async function saveMarketingMailer(event: RequestEvent) {
+	const form = await event.request.formData();
+	const v = values(form);
+	const { data, error, response } = await api(event).PUT('/api/v1/marketing/mailer', {
+		body: request(form, v)
+	});
+	if (!data) {
+		return fail(response.status, {
+			mailer: { values: v, error: problemMessage(error, 'Could not save the marketing mailer.') }
+		});
+	}
+	return { mailer: { values: v, saved: true } };
+}
+
+/** Sends a test message with the marketing mailer in the form, without saving it. */
+export async function testMarketingMailer(event: RequestEvent) {
+	const form = await event.request.formData();
+	const v = values(form);
+	const { data, error, response } = await api(event).POST('/api/v1/marketing/mailer/test', {
+		body: { ...request(form, v), to: v.testTo }
+	});
+	if (!data) {
+		return fail(response.status, {
+			mailer: { values: v, error: problemMessage(error, 'The test email could not be sent.') }
+		});
+	}
+	return { mailer: { values: v, tested: data.sentTo } };
+}

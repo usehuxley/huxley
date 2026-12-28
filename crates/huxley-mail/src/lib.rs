@@ -261,8 +261,12 @@ pub fn strip_reply(text: &str) -> String {
 /// One recipient of a delivery status notification (RFC 3464).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DsnRecipient {
-    /// Lower-cased, without the address type.
+    /// Lower-cased, without the address type: the `Final-Recipient`, or
+    /// the `Original-Recipient` when there's no final one.
     pub address: String,
+    /// The `Original-Recipient`, lower-cased, when the report gives one
+    /// besides the final recipient (e.g. after forwarding).
+    pub original: Option<String>,
     /// `failed`, `delayed`, `delivered`, `relayed` or `expanded`.
     pub action: String,
     /// The status code, e.g. `5.1.1`.
@@ -275,18 +279,160 @@ impl DsnRecipient {
     pub fn permanent(&self) -> bool {
         self.action == "failed" && self.status.starts_with('5')
     }
+
+    /// Whether the report is about `address` (lower-cased).
+    pub fn names(&self, address: &str) -> bool {
+        self.address == address || self.original.as_deref() == Some(address)
+    }
 }
 
 /// The recipients a delivery status notification reports on: the
 /// `message/delivery-status` part of a `multipart/report` (RFC 3464).
 /// `None` if the message isn't one.
 pub fn delivery_status(raw: &[u8]) -> Option<Vec<DsnRecipient>> {
+    bounce_report(raw).map(|r| r.recipients)
+}
+
+/// A delivery status notification, with what ties it to the message that
+/// bounced (sc-337).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BounceReport {
+    pub recipients: Vec<DsnRecipient>,
+    /// The addresses the report was sent to, lower-cased: its `To`, `Cc`,
+    /// `Delivered-To`, `X-Original-To`, `Envelope-To` and `Received: ...
+    /// for` addresses. A VERP return path (`bounces+<token>@domain`) shows
+    /// up here.
+    pub addressed_to: Vec<String>,
+    /// Message-IDs of the message that bounced, without angle brackets:
+    /// the report's `Original-Message-ID` (or `X-Original-Message-ID`)
+    /// fields, and the `Message-ID` of the returned message or headers.
+    pub message_ids: Vec<String>,
+}
+
+/// Reads a delivery status notification. `None` if the message isn't one.
+pub fn bounce_report(raw: &[u8]) -> Option<BounceReport> {
     let message = MessageParser::new().parse(raw)?;
     let part = message
         .parts()
         .find(|p| p.is_content_type("message", "delivery-status"))?;
-    let body = part.decoded();
-    Some(dsn_fields(&String::from_utf8_lossy(&body)))
+    let body = String::from_utf8_lossy(&part.decoded()).into_owned();
+    let mut report = BounceReport {
+        recipients: dsn_fields(&body),
+        ..BounceReport::default()
+    };
+    let mut ids = Vec::new();
+    for (name, value) in header_fields(&body) {
+        if name == "original-message-id" || name == "x-original-message-id" {
+            ids.push(value);
+        }
+    }
+    // The outer message's own header block.
+    let text = String::from_utf8_lossy(raw);
+    let outer = header_block(&text);
+    let mut addressed = Vec::new();
+    for (name, value) in header_fields(outer) {
+        match name.as_str() {
+            "to" | "cc" | "delivered-to" | "x-original-to" | "envelope-to" | "x-envelope-to"
+            | "x-delivered-to" => addressed.extend(addresses_in(&value)),
+            "received" => {
+                // `... for <someone@example.com>; date`
+                let lower = value.to_ascii_lowercase();
+                if let Some(at) = lower.find(" for ") {
+                    let rest = &value[at + 5..];
+                    let rest = rest.split(';').next().unwrap_or_default();
+                    addressed.extend(addresses_in(rest));
+                }
+            }
+            _ => {}
+        }
+    }
+    // The returned message (`message/rfc822`) or its headers
+    // (`text/rfc822-headers`).
+    for m in message.messages().skip(1) {
+        if let Some(id) = m.message_id() {
+            ids.push(id.to_owned());
+        }
+    }
+    for p in message.parts() {
+        if p.is_content_type("text", "rfc822-headers") {
+            let returned = String::from_utf8_lossy(&p.decoded()).into_owned();
+            for (name, value) in header_fields(header_block(&returned)) {
+                if name == "message-id" {
+                    ids.push(value);
+                }
+            }
+        }
+    }
+    for id in ids {
+        let id = id
+            .trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>')
+            .trim();
+        if !id.is_empty() && id.len() <= 500 && !report.message_ids.iter().any(|i| i == id) {
+            report.message_ids.push(id.to_owned());
+        }
+    }
+    for a in addressed {
+        if !report.addressed_to.contains(&a) {
+            report.addressed_to.push(a);
+        }
+    }
+    Some(report)
+}
+
+/// The header block at the start of a message (up to the first blank
+/// line).
+fn header_block(text: &str) -> &str {
+    let end = [text.find("\r\n\r\n"), text.find("\n\n")]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(text.len());
+    &text[..end]
+}
+
+/// `Name: value` fields of a header block, names lower-cased, folded lines
+/// joined.
+fn header_fields(block: &str) -> Vec<(String, String)> {
+    let mut fields: Vec<(String, String)> = Vec::new();
+    for line in block.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.starts_with([' ', '\t']) {
+            if let Some(last) = fields.last_mut() {
+                last.1.push(' ');
+                last.1.push_str(line.trim());
+            }
+        } else if let Some((name, value)) = line.split_once(':') {
+            fields.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
+        }
+    }
+    fields
+}
+
+/// The email addresses in a header value, lower-cased.
+fn addresses_in(value: &str) -> Vec<String> {
+    value
+        .split([',', ' ', '\t', '<', '>', ';', '"', '(', ')'])
+        .map(str::trim)
+        .filter(|t| {
+            t.len() <= 320
+                && t.split_once('@')
+                    .is_some_and(|(l, d)| !l.is_empty() && d.contains('.'))
+        })
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// `rfc822; someone@example.com` as `someone@example.com`.
+fn dsn_address(value: &str) -> Option<String> {
+    let address = value
+        .split_once(';')
+        .map_or(value, |(_, a)| a)
+        .trim()
+        .trim_matches(['<', '>'])
+        .to_lowercase();
+    address.contains('@').then_some(address)
 }
 
 /// The per-recipient blocks of a delivery-status body.
@@ -294,39 +440,20 @@ fn dsn_fields(body: &str) -> Vec<DsnRecipient> {
     let body = body.replace("\r\n", "\n");
     let mut out = Vec::new();
     for block in body.split("\n\n") {
-        // Unfold continuation lines, then read `Name: value` fields.
-        let mut fields: Vec<(String, String)> = Vec::new();
-        for line in block.lines() {
-            if line.starts_with([' ', '\t']) {
-                if let Some(last) = fields.last_mut() {
-                    last.1.push(' ');
-                    last.1.push_str(line.trim());
-                }
-            } else if let Some((name, value)) = line.split_once(':') {
-                fields.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
-            }
-        }
+        let fields = header_fields(block);
         let field = |name: &str| {
             fields
                 .iter()
                 .find(|(n, _)| n == name)
                 .map(|(_, v)| v.as_str())
         };
-        let Some(recipient) = field("final-recipient").or_else(|| field("original-recipient"))
-        else {
+        let final_recipient = field("final-recipient").and_then(dsn_address);
+        let original = field("original-recipient").and_then(dsn_address);
+        let Some(address) = final_recipient.clone().or_else(|| original.clone()) else {
             continue;
         };
-        // `rfc822; someone@example.com`
-        let address = recipient
-            .split_once(';')
-            .map_or(recipient, |(_, a)| a)
-            .trim()
-            .trim_matches(['<', '>'])
-            .to_lowercase();
-        if !address.contains('@') {
-            continue;
-        }
         out.push(DsnRecipient {
+            original: original.filter(|o| *o != address),
             address,
             action: field("action").unwrap_or_default().to_ascii_lowercase(),
             status: field("status")
@@ -490,5 +617,78 @@ Status: 4.4.1\r\n\
         assert_eq!(got[1].address, "slow@example.org");
         assert!(!got[1].permanent());
         assert!(delivery_status(b"From: a@example.com\r\nSubject: hi\r\n\r\nhello").is_none());
+    }
+
+    #[test]
+    fn ties_reports_to_the_message_that_bounced() {
+        // Addressed to a VERP return path, with the returned headers.
+        let raw = "From: MAILER-DAEMON@mx.example.net\r\n\
+Received: from mx.example.net by in.example.com\r\n\
+\tfor <bounces+0123abcd@example.com>; Tue, 1 Dec 2026 10:00:00 +0000\r\n\
+To: Bounces+0123ABCD@Example.com\r\n\
+X-Original-To: bounces+0123abcd@example.com\r\n\
+Subject: Undelivered\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/report; report-type=delivery-status; boundary=\"b1\"\r\n\
+\r\n\
+--b1\r\n\
+Content-Type: text/plain\r\n\
+\r\n\
+Failed.\r\n\
+--b1\r\n\
+Content-Type: message/delivery-status\r\n\
+\r\n\
+Reporting-MTA: dns; mx.example.net\r\n\
+X-Original-Message-ID: <orig-1@example.com>\r\n\
+\r\n\
+Original-Recipient: rfc822; old@example.org\r\n\
+Final-Recipient: rfc822; new@example.org\r\n\
+Action: failed\r\n\
+Status: 5.1.1\r\n\
+--b1\r\n\
+Content-Type: text/rfc822-headers\r\n\
+\r\n\
+From: News <news@example.com>\r\n\
+To: old@example.org\r\n\
+Message-ID: <hxm.abc@example.com>\r\n\
+Subject: Hello\r\n\
+--b1--\r\n";
+        let r = bounce_report(raw.as_bytes()).unwrap();
+        assert_eq!(r.recipients.len(), 1);
+        assert_eq!(r.recipients[0].address, "new@example.org");
+        assert_eq!(r.recipients[0].original.as_deref(), Some("old@example.org"));
+        assert!(r.recipients[0].names("old@example.org"));
+        assert!(r.recipients[0].names("new@example.org"));
+        assert!(!r.recipients[0].names("other@example.org"));
+        assert_eq!(r.addressed_to, ["bounces+0123abcd@example.com"]);
+        assert_eq!(r.message_ids, ["orig-1@example.com", "hxm.abc@example.com"]);
+
+        // The whole message returned, as message/rfc822.
+        let raw = "From: MAILER-DAEMON@mx.example.net\r\n\
+To: bounces@example.com\r\n\
+Subject: Undelivered\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/report; report-type=delivery-status; boundary=\"b1\"\r\n\
+\r\n\
+--b1\r\n\
+Content-Type: message/delivery-status\r\n\
+\r\n\
+Final-Recipient: rfc822; gone@example.org\r\n\
+Action: failed\r\n\
+Status: 5.0.0\r\n\
+--b1\r\n\
+Content-Type: message/rfc822\r\n\
+\r\n\
+From: news@example.com\r\n\
+To: gone@example.org\r\n\
+Message-ID: <hxm.def@example.com>\r\n\
+Subject: Hello\r\n\
+\r\n\
+Body\r\n\
+--b1--\r\n";
+        let r = bounce_report(raw.as_bytes()).unwrap();
+        assert_eq!(r.addressed_to, ["bounces@example.com"]);
+        assert_eq!(r.message_ids, ["hxm.def@example.com"]);
+        assert_eq!(r.recipients[0].original, None);
     }
 }

@@ -113,6 +113,52 @@ The editor lists a server's tools, resources and prompts when the step is first 
 
 When the tool reports an error, the step fails like any other: tick **Continue if it fails** to carry on. Test runs can mock the step like any other.
 
+## Add a GraphQL API
+
+Many vendors' main API is GraphQL. Add one as an integration so its credentials live in a [connection](#connect-an-integration), shared with the organizations below or one per client, and workflows send it queries and mutations with the **GraphQL request** step (`graphql.request`), naming the API instead of a URL (ADR-159).
+
+1. Go to **Engine → Integrations** and click **Add Integration**.
+2. Under **Add a GraphQL API**, click **Add**.
+3. Fill in:
+   - **Name**, and optionally a **Key** (made from the name otherwise). Workflows refer to the API by its key.
+   - **Endpoint URL:** where it takes queries, such as `https://api.example.com/graphql`.
+   - **Authentication:** **None**, **Bearer token**, **API key in a header** (give the **Header name**), **Username and password**, **OAuth client credentials** (give the **Token URL** and any **Scopes**) or **OAuth sign-in** (the **Authorization URL** too).
+4. Click **Add GraphQL API**. Its page opens: [add a connection](#connect-an-integration) with the token, key, password or client ID and secret.
+
+You can also import one like a spec (**Import your own API**), with a short document:
+
+```yaml
+graphql:
+  url: https://api.example.com/graphql
+  title: Helpdesk
+  description: Tickets and contacts
+  auth:                                 # optional: how connections sign in
+    token: { type: http, scheme: bearer }
+```
+
+`auth` takes the same security schemes an OpenAPI spec does.
+
+### Use a GraphQL API in a workflow
+
+1. In the workflow editor, add a **GraphQL request** step.
+2. Pick the **GraphQL API**, and the **Connection** if it has more than one (the nearest one is used otherwise). The step's **Endpoint URL** goes away: the API's own URL is used, so its credentials only ever go there.
+3. Click **Browse Operations** to list the API's queries and mutations, read from the API through that connection. Search, then click one: its query, with its arguments as variables and a few of its fields, goes in **Query**, and **Variables** gets a slot for each argument. For a Relay connection (one with `after`, `nodes` and `pageInfo`), paging is set up too. Edit the query to pick the fields you want.
+4. Fill in the **Variables**, as values or expressions such as `{{ inputs.ticket_id }}`.
+
+```yaml
+- id: ticket
+  type: graphql.request
+  api: helpdesk
+  with:
+    query: |
+      query Ticket($id: ID!) { ticket(id: $id) { id subject } }
+    variables: { id: "{{ inputs.ticket_id }}" }
+```
+
+A response with `errors` fails the step (`kind: graphql`). Tick **Keep going when it returns errors** (`allow_errors: true`) to keep the partial `data` and the `errors` instead, and check `{{ steps.ticket.output.errors }}` yourself.
+
+Browse Operations calls the API each time and keeps nothing: organizations sharing an API can see different schemas. If the API has introspection turned off, it says so, and you can still type the query.
+
 ## Add a database
 
 Workflows can read from and write to your own databases: PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, including Amazon RDS, Amazon Aurora, Azure SQL Database and Azure Database for PostgreSQL or MySQL; Redis and Valkey caches, including Amazon ElastiCache and MemoryDB and Azure Cache for Redis; MongoDB, including MongoDB Atlas, Amazon DocumentDB and Azure Cosmos DB for MongoDB; and the cloud document and key-value stores Azure Cosmos DB (for NoSQL), Amazon DynamoDB and Azure Table Storage. A database is an integration too, with connections holding its logins.
@@ -526,6 +572,10 @@ The connection asks for exactly the fields named, logs in when it needs a token,
 
 An MCP server's versions have the source format `mcp` and no actions; `integration.action` can't call them. A new session starts with `initialize` (protocol version `2025-06-18`; servers may answer `2025-11-25`, `2025-03-26` or `2024-11-05`) and `notifications/initialized`. When the server gives the session an id, Huxley keeps it open and reuses it for later calls (ADR-141), so a call is one request instead of four. A session is only reused for the same connection, the same organization (a shared connection still gets one per organization) and the same credentials, by one call at a time. Unused sessions are ended after five minutes; if the server has forgotten one, Huxley opens a new one and sends the call again. Answers may be plain JSON or an event stream. Every request goes through the same address rules, redirect checks and size limit as `http.request`, with the connection's credentials as headers. OAuth sign-ins and token requests also send `resource` with the server's address (RFC 8707). **Find Sign-In Settings** reads the server's protected resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and a connection without a client ID uses Huxley's client ID metadata document where the server accepts one, else registers a client (RFC 7591) on its first sign-in; the registered client's secret and registration access token are sealed like the connection's other secrets, and a replaced or deleted connection's client is deleted at the server where it allows that (RFC 7592), best effort (ADR-141). Tool lists are fetched with `tools/list` and kept per connection for the editor; runs never use the kept list.
 
+### Calling GraphQL APIs
+
+A GraphQL API's versions have the source format `graphql` and no actions; `integration.action` can't call them. A `graphql.request` step with `api` finds the integration from the run's organization up and a connection as `integration.action` does (failing with `kind: connection` if none fits). It sends the query as a POST to the integration's URL with the connection's credentials as headers, replacing any of the same name in `with.headers`; a step with `api` can't also give `with.url`. The request then goes through the same address rules, redirect checks, size limit and retries as `http.request`, and so does each Relay page. Introspection (**Browse Operations**, `GET /api/v1/integrations/graphql/schema`) uses the standard introspection query through the same rules, with a size limit of at least 8 MiB, needs `workflow:write` in the organization, and is never cached. A workflow naming an API that isn't there, or isn't a GraphQL API, gets a problem on its `api` when saved.
+
 ### Calling storage
 
 A storage integration's versions have the source format `storage` and no actions. Its definition says which provider it is (`storage.provider`), its region and path style (S3), its account (Azure) and its default bucket. The `storage.*` steps call it over the services' REST APIs (S3 `ListObjectsV2`, `GetObject`, `PutObject`, `HeadObject`, `DeleteObject`, `CopyObject`, and the multipart upload calls; Azure List Blobs, Get Blob, Put Blob, Put Block, Put Block List, Get Blob Properties, Delete Blob, Copy Blob, version `2023-11-03`), through the same address rules and redirect checks as `http.request`.
@@ -661,6 +711,9 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `GET /api/v1/connections/oauth-client` | Huxley's client ID metadata document, for servers that accept one (public; 404 until `auth.public_url` is https) |
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
+| `POST /api/v1/integrations/graphql` | Add a GraphQL API (`{ "orgId", "key"?, "name", "description"?, "url", "auth" }`, `auth` being `{ "type": "none" }`, `bearer`, `basic`, `header` with `name`, `oauth2ClientCredentials` with `tokenUrl` and `scopes`, or `oauth2` with `authorizationUrl`, `tokenUrl` and `scopes`); needs `integration:manage` |
+| `GET /api/v1/integrations/graphql/apis?orgId=` | The GraphQL APIs an organization's workflows can call, with the connections they'd use (needs `workflow:read` there) |
+| `GET /api/v1/integrations/graphql/schema?orgId=&api=&connection=` | The API's queries and mutations, by introspection through that connection, with a query template for each (needs `workflow:write` there; never cached; `422 graphql-schema-failed` when it can't be read) |
 | `POST /api/v1/integrations/storage` | Add a storage integration (`{ "orgId", "key"?, "provider", "title"?, "description"?, "url"?, "region"?, "pathStyle"?, "account"?, "bucket"?, "credentials"?, "connectionName"?, "shared"? }`); `credentials` makes its first connection: `{ "type": "keys", "accessKeyId", "secretAccessKey" }` (S3), `{ "type": "shared_key", "accountKey" }` or `{ "type": "sas", "token" }` (Azure). Needs `integration:manage`, and `connection:manage` with credentials |
 | `GET /api/v1/integrations/storage/available?orgId=` | The storage integrations an organization's workflows can use, with the connections they'd use (needs `workflow:read` there) |
 | `POST /api/v1/integrations/databases` | Add a database (`engine`: `postgres`, `mysql`, `mssql`, `redis`, `mongodb`, `cosmos`, `dynamodb` or `azure_tables`; `{ "orgId", "engine", "host", "port"?, "database"?, "region"?, "tls"?, "tlsCa"?, "readOnly"?, "title"?, "key"?, "username"?, "password"?, "auth"?, "tenant"?, "sentinelMaster"?, "sentinels"?, "readFrom"? }`, or a `url` instead of the host, port and database); with a username, also its first connection (needs `connection:manage` too) |

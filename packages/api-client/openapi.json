@@ -25599,6 +25599,142 @@
 				}
 			}
 		},
+		"/api/v1/integrations/graphql": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Adds a GraphQL API as an integration (`integration:manage` there). Its\nconnections then hold the credentials, as for any integration;\n`graphql.request` steps call it with `api: <key>`.",
+				"operationId": "create_graphql_api",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/GraphqlApiRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/IntegrationDetail"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/graphql/apis": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "The GraphQL APIs workflows in an organization can call (the nearest\nintegration with each key, when it's a GraphQL API), with the\nconnections it can use. For the workflow editor.",
+				"operationId": "list_available_graphql_apis",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/GraphqlApiOption"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/graphql/schema": {
+			"get": {
+				"tags": ["integrations"],
+				"summary": "A GraphQL API's queries and mutations, introspected now through the\nconnection a workflow in the organization would use, each with a\ntemplate to start from. It calls the API with the connection's\ncredentials, so it needs `workflow:write` there, as a test run would.\nNever cached: what a schema shows can depend on the connection.",
+				"operationId": "read_graphql_schema",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization a workflow belongs to.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "api",
+						"in": "query",
+						"description": "The GraphQL API's integration key.",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "connection",
+						"in": "query",
+						"description": "A connection key; default the nearest the organization can use.",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GraphqlSchema"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations/mcp": {
 			"post": {
 				"tags": ["integrations"],
@@ -30817,6 +30953,122 @@
 				}
 			}
 		},
+		"/api/v1/marketing/mailer": {
+			"get": {
+				"tags": ["marketing"],
+				"summary": "Marketing email's own mailer account, if one is set up. `enabled`\nsays whether marketing email can go out at all (through it, or the\nsystem mailer).",
+				"operationId": "get_marketing_mailer",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EmailSettingsView"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["marketing"],
+				"summary": "Saves marketing email's own mailer account; it's used at once.",
+				"operationId": "put_marketing_mailer",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EmailSettingsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EmailSettingsView"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["marketing"],
+				"summary": "Removes it: marketing email goes through the system mailer again.",
+				"operationId": "delete_marketing_mailer",
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/mailer/test": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Tries settings without saving them: connects, signs in, and sends a\ntest message. Leave `secret` out to use the saved one.",
+				"operationId": "test_marketing_mailer",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/EmailTestRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/EmailTestResult"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"502": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/marketing/settings": {
 			"get": {
 				"tags": ["marketing"],
@@ -30852,6 +31104,52 @@
 							"application/json": {
 								"schema": {
 									"$ref": "#/components/schemas/MarketingSettings"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/marketing/settings/dns-check": {
+			"post": {
+				"tags": ["marketing"],
+				"summary": "Looks up the sending domain's SPF, DKIM and DMARC records and says\nwhat's missing. Only for a domain Huxley sends or receives for (the\nmailers', the mailboxes', or one added to the sending domains); 10\nchecks a minute per person.",
+				"operationId": "check_marketing_sender_dns",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MarketingDnsCheckRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MarketingDnsCheck"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
 								}
 							}
 						}
@@ -49558,6 +49856,68 @@
 				}
 			}
 		},
+		"/api/v1/vault/items/{id}/file": {
+			"post": {
+				"tags": ["vault"],
+				"summary": "Puts a file on an item (`vault:manage`, sc-359), replacing any it held:\nmultipart, with the file in `file`. Sealed with the organization's\ndata key like a secret request's file (at most 10 MiB); the audit\nrecord has its name and size, never its bytes.",
+				"operationId": "upload_vault_file",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"description": "`file`: the file",
+					"content": {
+						"multipart/form-data": {}
+					}
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/VaultItemView"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"413": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/vault/items/{id}/file/reveal": {
 			"post": {
 				"tags": ["vault"],
@@ -64323,6 +64683,17 @@
 						"type": ["string", "null"],
 						"format": "uuid",
 						"description": "The organization submissions are for: the form's (default) or one\nbelow it."
+					},
+					"signup": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/LinkSignup",
+								"description": "Also a marketing sign-up (sc-337): people who tick the sign-up\nform's consent box are signed up on it, with its double opt-in.\nNeeds `marketing:manage` where the sign-up form is."
+							},
+							{
+								"type": "null"
+							}
+						]
 					}
 				},
 				"additionalProperties": false
@@ -70836,6 +71207,245 @@
 				},
 				"additionalProperties": false
 			},
+			"GraphqlApiOption": {
+				"type": "object",
+				"description": "A GraphQL API a workflow in some organization can call: for pickers.",
+				"required": ["id", "orgId", "key", "name", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/McpConnectionOption"
+						},
+						"description": "The connections the organization can use: its own, then shared\nones above it. The first is what a step without `connection` uses."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"key": {
+						"type": "string",
+						"description": "What a step's `api` says."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "Its endpoint (connections may use another)."
+					}
+				}
+			},
+			"GraphqlApiRequest": {
+				"type": "object",
+				"description": "A new GraphQL API: written as a GraphQL API document and imported like\na spec.",
+				"required": ["orgId", "name", "url", "auth"],
+				"properties": {
+					"auth": {
+						"$ref": "#/components/schemas/GraphqlAuth",
+						"description": "How its connections authenticate."
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"key": {
+						"type": ["string", "null"],
+						"description": "Defaults to one made from the name."
+					},
+					"name": {
+						"type": "string"
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"url": {
+						"type": "string",
+						"description": "The API's endpoint, e.g. `https://api.example.com/graphql`."
+					}
+				},
+				"additionalProperties": false
+			},
+			"GraphqlArgument": {
+				"type": "object",
+				"required": ["name", "type", "required"],
+				"properties": {
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"type": {
+						"type": "string",
+						"description": "In GraphQL notation, e.g. `ID!`."
+					}
+				}
+			},
+			"GraphqlAuth": {
+				"oneOf": [
+					{
+						"type": "object",
+						"description": "No credentials.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["none"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "`Authorization: Bearer <token>`.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["bearer"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "A key in a header, e.g. `X-API-Key`.",
+						"required": ["name", "type"],
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["header"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "HTTP Basic: a username and password.",
+						"required": ["type"],
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["basic"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "OAuth 2.0 client credentials: Huxley gets tokens itself.",
+						"required": ["tokenUrl", "type"],
+						"properties": {
+							"scopes": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"tokenUrl": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["oauth2ClientCredentials"]
+							}
+						}
+					},
+					{
+						"type": "object",
+						"description": "OAuth 2.0 authorization code with PKCE: someone signs in.",
+						"required": ["authorizationUrl", "tokenUrl", "type"],
+						"properties": {
+							"authorizationUrl": {
+								"type": "string"
+							},
+							"scopes": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"tokenUrl": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"enum": ["oauth2"]
+							}
+						}
+					}
+				],
+				"description": "How a new GraphQL API's connections authenticate (Add GraphQL API)."
+			},
+			"GraphqlOperation": {
+				"type": "object",
+				"description": "One root field: a query or a mutation.",
+				"required": ["name", "args", "returns", "template", "variables"],
+				"properties": {
+					"args": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GraphqlArgument"
+						}
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"returns": {
+						"type": "string",
+						"description": "What it returns, in GraphQL notation, e.g. `[Issue!]!`."
+					},
+					"template": {
+						"type": "string",
+						"description": "A query (or mutation) that calls it, with a variable per argument\nand a selection of the returned type's simple fields."
+					},
+					"variables": {
+						"type": "object",
+						"description": "The template's variables: each argument, `null` to fill in."
+					}
+				}
+			},
+			"GraphqlSchema": {
+				"type": "object",
+				"description": "A schema's operations, for the editor.",
+				"required": ["connectionId", "queries", "mutations", "truncated"],
+				"properties": {
+					"connectionId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The connection it was read through."
+					},
+					"mutations": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GraphqlOperation"
+						}
+					},
+					"queries": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GraphqlOperation"
+						}
+					},
+					"truncated": {
+						"type": "boolean",
+						"description": "More operations than were kept."
+					}
+				}
+			},
 			"GrcVendor": {
 				"type": "object",
 				"required": [
@@ -72271,7 +72881,7 @@
 							},
 							"kind": {
 								"type": "string",
-								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,\nADR-142) or `database` (ADR-143)."
+								"description": "`api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),\n`graphql` (a GraphQL API, ADR-159),\n`ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,\nADR-142) or `database` (ADR-143)."
 							}
 						}
 					}
@@ -74865,6 +75475,21 @@
 				},
 				"additionalProperties": false
 			},
+			"LinkSignup": {
+				"type": "object",
+				"description": "A sign-up form, and which of this form's fields it takes.",
+				"required": ["formId", "fields"],
+				"properties": {
+					"fields": {
+						"$ref": "#/components/schemas/SignupFields"
+					},
+					"formId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
 			"LinkTeam": {
 				"type": "object",
 				"description": "The teams a link can be narrowed to, by name.",
@@ -74925,6 +75550,22 @@
 					"revokedAt": {
 						"type": ["string", "null"],
 						"format": "date-time"
+					},
+					"signupFields": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/SignupFields",
+								"description": "Which answers are the sign-up's fields."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"signupFormId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The marketing sign-up form people may also sign up on (sc-337)."
 					}
 				}
 			},
@@ -75808,6 +76449,78 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"MarketingDnsCheck": {
+				"type": "object",
+				"description": "What the check found.",
+				"required": ["domain", "spf", "dmarc"],
+				"properties": {
+					"dkim": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/MarketingDnsRecord",
+								"description": "None without a DKIM selector."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"dmarc": {
+						"$ref": "#/components/schemas/MarketingDnsRecord"
+					},
+					"domain": {
+						"type": "string"
+					},
+					"spf": {
+						"$ref": "#/components/schemas/MarketingDnsRecord"
+					}
+				}
+			},
+			"MarketingDnsCheckRequest": {
+				"type": "object",
+				"description": "What to check.",
+				"properties": {
+					"dkimSelector": {
+						"type": ["string", "null"],
+						"description": "The DKIM selector your mail provider gave you (e.g. `selector1`);\nwithout one, DKIM isn't checked."
+					},
+					"domain": {
+						"type": ["string", "null"],
+						"description": "The domain: one Huxley sends or receives for. Default: the saved\nFrom address's."
+					}
+				},
+				"additionalProperties": false
+			},
+			"MarketingDnsRecord": {
+				"type": "object",
+				"description": "One record checked.",
+				"required": ["name", "status", "found"],
+				"properties": {
+					"advice": {
+						"type": ["string", "null"],
+						"description": "What to do, when it isn't `ok`."
+					},
+					"found": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The matching TXT records found."
+					},
+					"name": {
+						"type": "string",
+						"description": "The name looked up, e.g. `_dmarc.example.com`."
+					},
+					"status": {
+						"$ref": "#/components/schemas/MarketingDnsStatus"
+					}
+				}
+			},
+			"MarketingDnsStatus": {
+				"type": "string",
+				"description": "How a record looks.",
+				"enum": ["ok", "warning", "missing", "error"]
 			},
 			"MarketingList": {
 				"type": "object",
@@ -83832,6 +84545,17 @@
 							"type": "string"
 						}
 					},
+					"signup": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/PublicSignup",
+								"description": "The marketing sign-up people may also make, when the link has one."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"ui": {
 						"type": "object",
 						"additionalProperties": {},
@@ -83865,6 +84589,21 @@
 					}
 				}
 			},
+			"PublicSignup": {
+				"type": "object",
+				"description": "A sign-up offered with the form.",
+				"required": ["consentText", "emailField"],
+				"properties": {
+					"consentText": {
+						"type": "string",
+						"description": "What people agree to, by the box they tick."
+					},
+					"emailField": {
+						"type": "string",
+						"description": "The field the email address comes from."
+					}
+				}
+			},
 			"PublicSubmission": {
 				"type": "object",
 				"required": ["answers"],
@@ -83875,6 +84614,10 @@
 						"propertyNames": {
 							"type": "string"
 						}
+					},
+					"consent": {
+						"type": "boolean",
+						"description": "They ticked the sign-up's consent box (links with a sign-up)."
 					}
 				},
 				"additionalProperties": false
@@ -85304,6 +86047,10 @@
 				"description": "Only that it was received: nothing about the runs.",
 				"required": ["received"],
 				"properties": {
+					"confirmEmail": {
+						"type": "boolean",
+						"description": "A sign-up was made and waits for the emailed confirmation link."
+					},
 					"received": {
 						"type": "boolean"
 					}
@@ -93119,6 +93866,27 @@
 						"description": "When the client was last asked to sign, if they haven't since."
 					}
 				}
+			},
+			"SignupFields": {
+				"type": "object",
+				"description": "Which of the form's fields a sign-up takes its values from.",
+				"required": ["email"],
+				"properties": {
+					"company": {
+						"type": ["string", "null"]
+					},
+					"email": {
+						"type": "string",
+						"description": "The email address (required)."
+					},
+					"firstName": {
+						"type": ["string", "null"]
+					},
+					"lastName": {
+						"type": ["string", "null"]
+					}
+				},
+				"additionalProperties": false
 			},
 			"SimilarTickets": {
 				"type": "object",

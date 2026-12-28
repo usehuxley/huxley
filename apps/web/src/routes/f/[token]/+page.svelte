@@ -28,6 +28,9 @@
 		{#if form && 'received' in form && form.received}
 			<p class="rounded-card border border-border bg-surface p-4 text-sm text-fg" role="status">
 				Thanks, your answers were sent.
+				{#if 'confirmEmail' in form && form.confirmEmail}
+					We also emailed you a link: follow it to confirm you signed up.
+				{/if}
 			</p>
 		{:else}
 			<form
@@ -37,6 +40,15 @@
 			>
 				<FormRenderer schema={data.form.schema} ui={data.form.ui} bind:values {errors} />
 				<input type="hidden" name="answers" value={answers} />
+				{#if data.form.signup}
+					<label class="flex items-start gap-2 text-sm text-fg">
+						<input type="checkbox" name="consent" value="yes" class="mt-1" />
+						<span>{data.form.signup.consentText}</span>
+					</label>
+					{#if errors.consent}
+						<p class="text-sm text-danger">{errors.consent}</p>
+					{/if}
+				{/if}
 				<div><Button type="submit" variant="primary">Send</Button></div>
 				{#if form && 'message' in form && form.message}
 					<p class="text-sm text-danger" role="alert">{form.message}</p>

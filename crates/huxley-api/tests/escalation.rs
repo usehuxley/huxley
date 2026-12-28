@@ -624,7 +624,7 @@ async fn technicians_ask_and_approvers_approve_or_decline() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
 
     // The approver is told, and finds it among the requested tickets.
-    s.notices(&t).await;
+    Box::pin(s.notices(&t)).await;
     let told = s.notifications(&lead).await;
     assert!(
         told.iter()
@@ -686,7 +686,7 @@ async fn technicians_ask_and_approvers_approve_or_decline() {
         .await;
     assert_eq!(declined["status"], "declined");
     assert_eq!(declined["decisionNote"], "Try the spare controller first");
-    s.notices(&t).await;
+    Box::pin(s.notices(&t)).await;
     let told = s.notifications(&tech).await;
     assert!(
         told.iter().any(|n| n["kind"] == "ticket.escalation_decided"
@@ -734,7 +734,7 @@ async fn technicians_ask_and_approvers_approve_or_decline() {
         .ok(&tech, "GET", &format!("{}/escalation", url(&t)), None)
         .await;
     assert!(state["pending"].is_null());
-    s.notices(&t).await;
+    Box::pin(s.notices(&t)).await;
     let told = s.notifications(&tech).await;
     assert!(
         told.iter().any(|n| n["kind"] == "ticket.escalation_decided"
@@ -916,7 +916,7 @@ async fn with_nobody_at_the_next_tier_requests_go_to_approvers_at_the_provider()
         .await;
         // The provider's approver hears of it; the root owner, who holds
         // `ticket:escalate` everywhere from above the provider, doesn't.
-        s.notices(&t).await;
+        Box::pin(s.notices(&t)).await;
         assert!(told_of(&s, &admin, &reason).await, "{reason}");
         assert!(!told_of(&s, &s.owner, &reason).await, "{reason}");
         assert!(!told_of(&s, &tech, &reason).await, "{reason}");

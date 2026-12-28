@@ -210,6 +210,7 @@ fn step(kind: &str, step: &Json, refs: &mut Refs) {
         "subworkflow" => refs.add(Kind::Workflows, &step["workflow"]),
         "integration.action" => refs.add_integration(&step["action"]),
         "mcp.call" => refs.add_integration(&step["server"]),
+        "graphql.request" => refs.add_integration(&step["api"]),
         "sql.query" | "sql.execute" | "redis.command" | "nosql.find" | "nosql.get"
         | "nosql.insert" | "nosql.update" | "nosql.delete" => {
             refs.add_integration(&step["database"]);

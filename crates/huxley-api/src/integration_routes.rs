@@ -42,6 +42,7 @@ pub fn routes() -> Router<AppState> {
             "/{id}/actions/{key}/detect-pagination",
             post(detect_pagination),
         )
+        .merge(crate::graphql_routes::routes())
         .merge(crate::ai_provider_routes::routes())
         .merge(crate::database_routes::routes())
         .merge(crate::storage_routes::routes())

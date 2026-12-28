@@ -271,7 +271,7 @@ pub async fn public_form(
     ))
 }
 
-async fn marketing_on(state: &AppState, org: Uuid) -> ApiResult<bool> {
+pub(crate) async fn marketing_on(state: &AppState, org: Uuid) -> ApiResult<bool> {
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(|e| ApiError::internal(&e))?;
@@ -333,9 +333,7 @@ pub async fn public_submit(
         ip,
         user_agent,
     };
-    let mailer = state.auth.mailer();
-    let public_url = state.auth.public_url().map(str::to_owned);
-    if form.confirm && (!mailer.enabled() || public_url.is_none()) {
+    if form.confirm && !can_confirm(&state) {
         return Ok(page(
             StatusCode::SERVICE_UNAVAILABLE,
             &form.title,
@@ -362,24 +360,7 @@ pub async fn public_submit(
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;
     match out {
         Submitted::Confirm { token, email } => {
-            let link = format!(
-                "{}/hooks/marketing/confirm/{token}",
-                public_url.unwrap_or_default().trim_end_matches('/')
-            );
-            let mut message = huxley_email::action_email(
-                &email,
-                &format!("Confirm: {}", form.title),
-                "Hello,",
-                &format!(
-                    "Someone (we hope you) signed this address up on \"{}\". Confirm to start getting our email. If it wasn't you, ignore this message.",
-                    form.title
-                ),
-                "Confirm",
-                &link,
-                "The link works for 7 days.",
-            );
-            message.sender = huxley_marketing::settings::sender(&sender);
-            mailer.send_later(message);
+            send_confirmation(&state, &form, &token, &email, &sender);
             Ok(page(
                 StatusCode::OK,
                 "Check Your Email",
@@ -393,6 +374,45 @@ pub async fn public_submit(
         )),
         Submitted::Done => Ok(page(StatusCode::OK, &form.title, &thanks(&form))),
     }
+}
+
+/// Emails the confirmation link of a sign-up (double opt-in), through the
+/// marketing mailer and from the marketing sender.
+pub(crate) fn send_confirmation(
+    state: &AppState,
+    form: &Form,
+    token: &str,
+    email: &str,
+    settings: &huxley_marketing::settings::Settings,
+) {
+    let link = format!(
+        "{}/hooks/marketing/confirm/{token}",
+        state
+            .auth
+            .public_url()
+            .unwrap_or_default()
+            .trim_end_matches('/')
+    );
+    let mut message = huxley_email::action_email(
+        email,
+        &format!("Confirm: {}", form.title),
+        "Hello,",
+        &format!(
+            "Someone (we hope you) signed this address up on \"{}\". Confirm to start getting our email. If it wasn't you, ignore this message.",
+            form.title
+        ),
+        "Confirm",
+        &link,
+        "The link works for 7 days.",
+    );
+    message.sender = huxley_marketing::settings::sender(settings);
+    state.auth.marketing_mailer().send_later(message);
+}
+
+/// Whether a sign-up form's sign-ups can be taken now: emailing the
+/// confirmation link needs the mailer and the public URL.
+pub(crate) fn can_confirm(state: &AppState) -> bool {
+    state.auth.marketing_mailer().enabled() && state.auth.public_url().is_some()
 }
 
 fn capitalize(s: &str) -> String {

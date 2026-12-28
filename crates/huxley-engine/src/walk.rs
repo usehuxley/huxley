@@ -1140,12 +1140,24 @@ fn collect_strings<'v>(value: &'v Json, out: &mut Vec<&'v str>) {
     }
 }
 
+/// A GraphQL request bound to a GraphQL API (sc-356): the executor puts
+/// in its URL and the connection's credentials, and takes these out.
+fn graphql_with(step: &huxley_hwf::GraphqlRequestStep, mut request: Json) -> Json {
+    if let Some(api) = &step.api {
+        request["api"] = json!(api);
+        if let Some(connection) = &step.connection {
+            request["connection"] = json!(connection);
+        }
+    }
+    request
+}
+
 /// A step's `with:` block, for steps that hand it straight to their executor.
 #[allow(clippy::too_many_lines)] // one line per kind of step
 fn with_block(step: &Step) -> Json {
     let value = match step {
         Step::HttpRequest(s) => serde_json::to_value(&s.request),
-        Step::GraphqlRequest(s) => serde_json::to_value(&s.request),
+        Step::GraphqlRequest(s) => serde_json::to_value(&s.request).map(|r| graphql_with(s, r)),
         Step::FeedRead(s) => serde_json::to_value(&s.feed),
         Step::Email(s) => serde_json::to_value(&s.email),
         Step::Notify(s) => serde_json::to_value(&s.notification),

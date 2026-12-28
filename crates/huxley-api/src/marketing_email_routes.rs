@@ -222,7 +222,7 @@ pub async fn test_email(
     let Some(to) = huxley_marketing::normalize_email(&to) else {
         return Err(ApiError::validation().with_field_error("/to", "not an email address"));
     };
-    let mailer = state.auth.mailer();
+    let mailer = state.auth.marketing_mailer();
     let Some(public_url) = state.auth.public_url().map(str::to_owned) else {
         return Err(ApiError::validation()
             .with_detail("Set auth.public_url first: emails link back to Huxley."));

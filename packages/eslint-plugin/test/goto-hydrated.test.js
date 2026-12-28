@@ -14,6 +14,8 @@ tester.run('goto-hydrated', rule, {
 	valid: [
 		"await gotoHydrated(page, '/tickets');",
 		'await reloadHydrated(page);',
+		'await goBackHydrated(page);',
+		'await goForwardHydrated(page);',
 		// Other calls named alike are fine.
 		"await page.waitForURL('/tickets');",
 		"router['goto']('/x');"
@@ -30,6 +32,14 @@ tester.run('goto-hydrated', rule, {
 		{
 			code: 'await owner.reload();',
 			errors: [{ messageId: 'reload', data: { page: 'owner' } }]
+		},
+		{
+			code: 'await page.goBack();',
+			errors: [{ messageId: 'goBack', data: { page: 'page' } }]
+		},
+		{
+			code: "await tech.goForward({ waitUntil: 'load' });",
+			errors: [{ messageId: 'goForward', data: { page: 'tech' } }]
 		}
 	]
 });

@@ -589,7 +589,7 @@ async fn sales_meetings_are_written_to_calendars_and_kept_in_step() {
         );
     }
 
-    moved_and_handed_on(
+    Box::pin(moved_and_handed_on(
         &engine,
         &pools,
         &state,
@@ -597,10 +597,18 @@ async fn sales_meetings_are_written_to_calendars_and_kept_in_step() {
         (ada, bob),
         opportunity.id,
         booked.id,
-    )
+    ))
     .await;
 
-    board_then_deleted(&engine, &pools, &state, root, (ada, bob), booked.id).await;
+    Box::pin(board_then_deleted(
+        &engine,
+        &pools,
+        &state,
+        root,
+        (ada, bob),
+        booked.id,
+    ))
+    .await;
 }
 
 /// On the board (Bob's), then deleted: out of the calendar, and forgotten.
