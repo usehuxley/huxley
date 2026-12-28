@@ -7445,6 +7445,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/discovery/topology': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An organization's network map (`discovery:read` there): its discovered
+		 *     devices that aren't ignored, the links between them seen in the last 30
+		 *     days, and a node for each MAC a switch reported that no device has yet.
+		 */
+		get: operations['discovery_topology'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dispatch/board': {
 		parameters: {
 			query?: never;
@@ -22326,6 +22347,11 @@ export interface components {
 		};
 		/** @description What network discovery knows of an asset. */
 		AssetNetwork: {
+			/**
+			 * @description What it's connected to (from LLDP, CDP and switches' forwarding
+			 *     tables).
+			 */
+			connections: components['schemas']['DiscoveryConnection'][];
 			/** @description The discovered devices kept as this asset (usually one). */
 			devices: components['schemas']['DiscoveredDevice'][];
 			identifiers: components['schemas']['AssetIdentifier'][];
@@ -22356,6 +22382,11 @@ export interface components {
 			otherName: string;
 			otherStatus: string;
 			otherType: string;
+			/**
+			 * @description Who made it: none for a person, `huxley_discovery` for network
+			 *     discovery (which keeps it up to date and removes it).
+			 */
+			source?: string | null;
 		};
 		AssetRelationshipInput: {
 			kind: string;
@@ -26402,6 +26433,28 @@ export interface components {
 			/** @description The device's status (`active` to scan). */
 			status: string;
 		};
+		/** @description One of an asset's connections, for its Network card. */
+		DiscoveryConnection: {
+			/** Format: uuid */
+			assetId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The device at the other end (none: a MAC no device has yet).
+			 */
+			deviceId?: string | null;
+			/** Format: date-time */
+			lastSeen: string;
+			/** @description This device's port. */
+			localPort?: string | null;
+			/** @description Its name, or the MAC. */
+			name: string;
+			/** @description The other end's port. */
+			remotePort?: string | null;
+			/** @description `lldp`, `cdp` or `fdb`. */
+			via: string;
+			/** Format: int32 */
+			vlan?: number | null;
+		};
 		/** @description How many devices have each status (of those you can see). */
 		DiscoveryCounts: {
 			/** Format: int64 */
@@ -26626,6 +26679,57 @@ export interface components {
 			enabled: boolean;
 			/** Format: uuid */
 			orgId: string;
+		};
+		/** @description An organization's (or one site's) map. */
+		DiscoveryTopology: {
+			links: components['schemas']['DiscoveryTopologyLink'][];
+			nodes: components['schemas']['DiscoveryTopologyNode'][];
+			/** @description The organization's sites with devices, to pick from. */
+			sites: components['schemas']['DiscoveryTopologySite'][];
+			/** @description More devices than the map shows. */
+			truncated: boolean;
+		};
+		/** @description A link on the map: `source`'s port to `target`. */
+		DiscoveryTopologyLink: {
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			lastSeen: string;
+			source: string;
+			sourcePort?: string | null;
+			target: string;
+			targetPort?: string | null;
+			/** @description `lldp`, `cdp` or `fdb`. */
+			via: string;
+			/** Format: int32 */
+			vlan?: number | null;
+		};
+		/** @description A device on the map, or a MAC no device has yet (a ghost). */
+		DiscoveryTopologyNode: {
+			/** Format: uuid */
+			assetId?: string | null;
+			/** Format: uuid */
+			deviceId?: string | null;
+			/** @description The device's id, or `mac:<mac>` for a ghost. */
+			id: string;
+			ip?: string | null;
+			mac?: string | null;
+			name: string;
+			/** @description `new`, `approved`, `ignored`, `managed`, or `ghost`. */
+			status: string;
+			/**
+			 * @description The asset's type when it's kept as one, else the suggested type
+			 *     (`unknown_device` for a ghost).
+			 */
+			typeKey: string;
+			typeName?: string | null;
+			vendor?: string | null;
+		};
+		/** @description A site that has discovered devices. */
+		DiscoveryTopologySite: {
+			/** Format: uuid */
+			id: string;
+			name: string;
 		};
 		DisqualifyRequest: {
 			reason: string;
@@ -55439,6 +55543,38 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['DiscoverySettings'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	discovery_topology: {
+		parameters: {
+			query: {
+				/** @description The organization (a client) to map. */
+				orgId: string;
+				/** @description Only one of its sites. */
+				siteId?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryTopology'];
 				};
 			};
 			404: {

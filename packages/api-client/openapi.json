@@ -19257,6 +19257,55 @@
 				}
 			}
 		},
+		"/api/v1/discovery/topology": {
+			"get": {
+				"tags": ["discovery"],
+				"summary": "An organization's network map (`discovery:read` there): its discovered\ndevices that aren't ignored, the links between them seen in the last 30\ndays, and a node for each MAC a switch reported that no device has yet.",
+				"operationId": "discovery_topology",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"description": "The organization (a client) to map.",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "siteId",
+						"in": "query",
+						"description": "Only one of its sites.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"],
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/DiscoveryTopology"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -59419,8 +59468,15 @@
 			"AssetNetwork": {
 				"type": "object",
 				"description": "What network discovery knows of an asset.",
-				"required": ["devices", "identifiers"],
+				"required": ["devices", "identifiers", "connections"],
 				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveryConnection"
+						},
+						"description": "What it's connected to (from LLDP, CDP and switches' forwarding\ntables)."
+					},
 					"devices": {
 						"type": "array",
 						"items": {
@@ -59495,6 +59551,10 @@
 					},
 					"otherType": {
 						"type": "string"
+					},
+					"source": {
+						"type": ["string", "null"],
+						"description": "Who made it: none for a person, `huxley_discovery` for network\ndiscovery (which keeps it up to date and removes it)."
 					}
 				}
 			},
@@ -68888,6 +68948,46 @@
 					}
 				}
 			},
+			"DiscoveryConnection": {
+				"type": "object",
+				"description": "One of an asset's connections, for its Network card.",
+				"required": ["name", "via", "lastSeen"],
+				"properties": {
+					"assetId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"deviceId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The device at the other end (none: a MAC no device has yet)."
+					},
+					"lastSeen": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"localPort": {
+						"type": ["string", "null"],
+						"description": "This device's port."
+					},
+					"name": {
+						"type": "string",
+						"description": "Its name, or the MAC."
+					},
+					"remotePort": {
+						"type": ["string", "null"],
+						"description": "The other end's port."
+					},
+					"via": {
+						"type": "string",
+						"description": "`lldp`, `cdp` or `fdb`."
+					},
+					"vlan": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					}
+				}
+			},
 			"DiscoveryCounts": {
 				"type": "object",
 				"description": "How many devices have each status (of those you can see).",
@@ -69386,6 +69486,127 @@
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					}
+				}
+			},
+			"DiscoveryTopology": {
+				"type": "object",
+				"description": "An organization's (or one site's) map.",
+				"required": ["nodes", "links", "sites", "truncated"],
+				"properties": {
+					"links": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveryTopologyLink"
+						}
+					},
+					"nodes": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveryTopologyNode"
+						}
+					},
+					"sites": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/DiscoveryTopologySite"
+						},
+						"description": "The organization's sites with devices, to pick from."
+					},
+					"truncated": {
+						"type": "boolean",
+						"description": "More devices than the map shows."
+					}
+				}
+			},
+			"DiscoveryTopologyLink": {
+				"type": "object",
+				"description": "A link on the map: `source`'s port to `target`.",
+				"required": ["id", "source", "target", "via", "lastSeen"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"lastSeen": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"source": {
+						"type": "string"
+					},
+					"sourcePort": {
+						"type": ["string", "null"]
+					},
+					"target": {
+						"type": "string"
+					},
+					"targetPort": {
+						"type": ["string", "null"]
+					},
+					"via": {
+						"type": "string",
+						"description": "`lldp`, `cdp` or `fdb`."
+					},
+					"vlan": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					}
+				}
+			},
+			"DiscoveryTopologyNode": {
+				"type": "object",
+				"description": "A device on the map, or a MAC no device has yet (a ghost).",
+				"required": ["id", "name", "typeKey", "status"],
+				"properties": {
+					"assetId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"deviceId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"id": {
+						"type": "string",
+						"description": "The device's id, or `mac:<mac>` for a ghost."
+					},
+					"ip": {
+						"type": ["string", "null"]
+					},
+					"mac": {
+						"type": ["string", "null"]
+					},
+					"name": {
+						"type": "string"
+					},
+					"status": {
+						"type": "string",
+						"description": "`new`, `approved`, `ignored`, `managed`, or `ghost`."
+					},
+					"typeKey": {
+						"type": "string",
+						"description": "The asset's type when it's kept as one, else the suggested type\n(`unknown_device` for a ghost)."
+					},
+					"typeName": {
+						"type": ["string", "null"]
+					},
+					"vendor": {
+						"type": ["string", "null"]
+					}
+				}
+			},
+			"DiscoveryTopologySite": {
+				"type": "object",
+				"description": "A site that has discovered devices.",
+				"required": ["id", "name"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"name": {
+						"type": "string"
 					}
 				}
 			},

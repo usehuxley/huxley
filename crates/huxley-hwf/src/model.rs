@@ -3947,7 +3947,8 @@ pub struct AgentSyncInventory {
 /// `review` (default: new devices wait for review), `auto` (sure ones
 /// become assets) or `never`. Raises `discovery.device_found`,
 /// `discovery.device_changed` and `discovery.review_needed`. Output: `{
-/// scanId, found, new, changed, linked, created, review, deviceIds }`.
+/// scanId, found, new, changed, linked, created, review, links, deviceIds
+/// }` (`links`: how many links between devices the hosts show).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DiscoveryIngest {

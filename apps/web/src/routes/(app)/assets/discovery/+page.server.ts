@@ -7,7 +7,7 @@ import type { Actions, PageServerLoad } from './$types';
 const REVIEW_LIMIT = 200;
 const DEVICES_LIMIT = 500;
 const SCANS_LIMIT = 100;
-const TABS = ['review', 'devices', 'scans', 'profiles'] as const;
+const TABS = ['review', 'devices', 'topology', 'scans', 'profiles'] as const;
 type Tab = (typeof TABS)[number];
 
 export const load: PageServerLoad = async (event) => {
@@ -17,6 +17,7 @@ export const load: PageServerLoad = async (event) => {
 	const status = params.get('status') ?? '';
 	const type = params.get('type') ?? '';
 	const missing = params.get('missing') === '1';
+	const siteId = params.get('site') ?? '';
 	const asked = params.get('tab') ?? '';
 	const tab: Tab = (TABS as readonly string[]).includes(asked) ? (asked as Tab) : 'review';
 	const client = api(event);
@@ -50,6 +51,16 @@ export const load: PageServerLoad = async (event) => {
 		error(403, 'You can’t see discovered devices. Ask an administrator for discovery:read.');
 	if (!review.data || !devices.data) error(503, 'Could not load the discovered devices.');
 	const { user } = await event.parent();
+	// The map is of one client: the one chosen, or the only one there is.
+	const orgOptions = orgs.data ?? [];
+	const mapOrg = orgId || (orgOptions.length === 1 ? orgOptions[0].id : '');
+	const topology = mapOrg
+		? ((
+				await client.GET('/api/v1/discovery/topology', {
+					params: { query: { orgId: mapOrg, siteId: siteId || undefined } }
+				})
+			).data ?? null)
+		: null;
 	// Whether each profile's client is opted in, and hasn't switched it off.
 	const profileOrgs = [...new Set((profiles.data ?? []).map((p) => p.orgId))];
 	const settings = Object.fromEntries(
@@ -69,6 +80,9 @@ export const load: PageServerLoad = async (event) => {
 		status,
 		type,
 		missing,
+		siteId,
+		mapOrg,
+		topology,
 		review: review.data.items,
 		counts: review.data.counts,
 		devices: devices.data.items,

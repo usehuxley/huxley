@@ -3,7 +3,9 @@
 //! - `discovery:read` at an organization: the devices found there.
 //! - `discovery:review`: approve them as assets, merge them into existing
 //!   assets, ignore them, or bring ignored ones back.
-//! - `asset:read`: an asset's Network card (what discovery knows of it).
+//! - `discovery:read` at an organization: its topology map.
+//! - `asset:read`: an asset's Network card (what discovery knows of it, and
+//!   what it's connected to).
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
@@ -14,6 +16,7 @@ use huxley_db::{OrgScope, begin_scoped};
 use huxley_discovery::DiscoveryError;
 use huxley_discovery::decide::{self, ApproveInput, IgnoreInput};
 use huxley_discovery::devices::{self, DeviceQuery, DiscoveredDevice};
+use huxley_discovery::topology::{self, Connection, Topology};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -40,6 +43,7 @@ pub fn routes() -> Router<AppState> {
             "/discovery/devices/{id}/restore",
             post(restore_discovered_device),
         )
+        .route("/discovery/topology", get(discovery_topology))
         .route("/assets/{id}/network", get(asset_network))
 }
 
@@ -377,6 +381,9 @@ pub struct AssetNetwork {
     /// The discovered devices kept as this asset (usually one).
     pub devices: Vec<DiscoveredDevice>,
     pub identifiers: Vec<AssetIdentifier>,
+    /// What it's connected to (from LLDP, CDP and switches' forwarding
+    /// tables).
+    pub connections: Vec<Connection>,
 }
 
 /// An asset's network details: its discovered devices and the MAC
@@ -403,10 +410,44 @@ pub async fn asset_network(
             .bind(id)
             .fetch_all(&mut *tx)
             .await?;
+            let connections = topology::connections(tx, id).await?;
             Ok(AssetNetwork {
                 devices,
                 identifiers,
+                connections,
             })
+        })
+        .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyParams {
+    /// The organization (a client) to map.
+    pub org_id: Uuid,
+    /// Only one of its sites.
+    pub site_id: Option<Uuid>,
+}
+
+/// An organization's network map (`discovery:read` there): its discovered
+/// devices that aren't ignored, the links between them seen in the last 30
+/// days, and a node for each MAC a switch reported that no device has yet.
+#[utoipa::path(get, path = "/api/v1/discovery/topology", tag = "discovery", params(TopologyParams),
+    responses((status = 200, body = Topology), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn discovery_topology(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(params): Query<TopologyParams>,
+) -> ApiResult<Json<Topology>> {
+    require_module_at(&state, MODULE, params.org_id).await?;
+    authed
+        .require_at(&state, permissions::DISCOVERY_READ, params.org_id)
+        .await?;
+    let scope = authed.scope(&state).await?;
+    Ok(Json(
+        scoped(&state, &scope, async |tx| {
+            topology::map(tx, params.org_id, params.site_id).await
         })
         .await?,
     ))
