@@ -1,5 +1,11 @@
 import { expect, request, test, type Browser, type Page } from '@playwright/test';
-import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
+import {
+	signInApi,
+	signInPage,
+	goBackHydrated,
+	gotoHydrated,
+	reloadHydrated
+} from '@usehuxley/e2e';
 import { openNewWorkflow } from '#lib/testing/lists.ts';
 import { openMore, publishVersion, startRun } from '#lib/testing/workflows.ts';
 import { openFromMenu } from '../lib/testing/nav.ts';
@@ -843,7 +849,7 @@ spec:
 		// A test run, then the preview uses its data.
 		await startRun(page, { inputs: '{"name": "Ada"}' });
 		await expect(page.getByText('Succeeded').first()).toBeVisible({ timeout: 20_000 });
-		await page.goBack();
+		await goBackHydrated(page);
 		await page.getByRole('button', { name: 'Step greet, Transform' }).click();
 		await settings.getByRole('button', { name: 'Preview with the Last Run' }).click();
 		await expect(settings.getByLabel('Preview')).toHaveText('Hello Ada');
