@@ -24,6 +24,6 @@ spec:
         to: permission:discovery:review
         title: "{{ steps.find.output.count }} {{ 'device hasn' if steps.find.output.count == 1 else 'devices haven' }}’t been seen on the network for 14 days"
         message: Check whether they were moved, replaced or retired.
-        url: /assets/discovery?tab=devices&missing=true
+        url: /assets/discovery?tab=devices&missing=1
   outputs:
     missing: "{{ steps.find.output.count }}"
