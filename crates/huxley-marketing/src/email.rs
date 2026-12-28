@@ -13,6 +13,11 @@
 //!   address bounced.
 //! - Each recipient gets a random token (only its SHA-256 is kept) for the
 //!   unsubscribe page and the tracking addresses.
+//! - Each send also gets its own random Message-ID and, when the mailer
+//!   keeps the envelope sender (SMTP) and a bounce mailbox is set, a VERP
+//!   return path `<bounce mailbox>+<token>@<domain>` (only the token's
+//!   SHA-256 is kept), so bounce reports can be tied to it (sc-337,
+//!   [`crate::bounces`]).
 
 use std::fmt::Write as _;
 use std::time::Duration as StdDuration;
@@ -592,6 +597,79 @@ fn new_token() -> String {
     format!("{TOKEN_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
+/// A send's own Message-ID and VERP return path (sc-337).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SendIds {
+    /// Without angle brackets: `hxm.<random>@<From domain>`.
+    pub message_id: Option<String>,
+    /// The random token in the return path (40 hex digits, so it survives
+    /// servers that lower-case addresses).
+    pub bounce_token: Option<String>,
+    /// `<bounce mailbox local part>+<token>@<its domain>`.
+    pub return_path: Option<String>,
+}
+
+impl SendIds {
+    /// New ones for a send from `sender` (else the mailer's `from`).
+    /// The return path is VERP only if the mailer keeps it and there's a
+    /// bounce mailbox.
+    pub(crate) fn new(
+        sender: Option<&huxley_email::Sender>,
+        from: Option<&str>,
+        keeps_return_path: bool,
+    ) -> Self {
+        let from_address = sender
+            .and_then(|s| huxley_email::parse_from(&s.from).ok())
+            .map(|m| m.email.to_string())
+            .or_else(|| from.map(str::to_owned));
+        let message_id = from_address
+            .as_deref()
+            .and_then(|a| a.rsplit_once('@'))
+            .map(|(_, domain)| format!("hxm.{}@{}", hex_token(16), domain.to_ascii_lowercase()));
+        let bounce = sender
+            .and_then(|s| s.return_path.as_deref())
+            .filter(|_| keeps_return_path)
+            .and_then(|path| path.trim().rsplit_once('@'));
+        let (bounce_token, return_path) = match bounce {
+            Some((local, domain)) if !local.is_empty() => {
+                let token = hex_token(20);
+                let path = format!("{local}+{token}@{domain}");
+                (Some(token), Some(path))
+            }
+            _ => (None, None),
+        };
+        Self {
+            message_id,
+            bounce_token,
+            return_path,
+        }
+    }
+}
+
+/// `bytes` random bytes as lower-case hex.
+fn hex_token(bytes: usize) -> String {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).expect("the operating system RNG is available");
+    buf.iter()
+        .fold(String::with_capacity(bytes * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
+/// The VERP token in an address the report was sent to
+/// (`local+<40 hex digits>@domain`), if there is one.
+pub(crate) fn bounce_token_in(address: &str) -> Option<&str> {
+    let (local, _) = address.rsplit_once('@')?;
+    let (_, token) = local.rsplit_once('+')?;
+    (token.len() == 40 && token.bytes().all(|b| b.is_ascii_hexdigit())).then_some(token)
+}
+
+/// The SHA-256 of a VERP token, as kept (lower-cased first).
+pub(crate) fn bounce_token_hash(token: &str) -> Vec<u8> {
+    hash(&token.to_ascii_lowercase())
+}
+
 /// The recipient a token is for.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Link {
@@ -803,6 +881,7 @@ fn message(
         reply: None,
         attachments: Vec::new(),
         sender,
+        message_id: None,
         list_unsubscribe: unsubscribe.map(|url| huxley_email::ListUnsubscribe {
             url,
             one_click: true,
@@ -993,15 +1072,18 @@ pub async fn send_batch_of(
             "{}/hooks/marketing/unsubscribe/{token}",
             public_url.trim_end_matches('/')
         );
-        let result = mailer
-            .send(message(
-                &d.address,
-                &subject,
-                r,
-                Some(unsubscribe),
-                settings::sender(&s),
-            ))
-            .await;
+        let mut sender = settings::sender(&s);
+        let ids = SendIds::new(
+            sender.as_ref(),
+            mailer.from_address().as_deref(),
+            mailer.keeps_return_path(),
+        );
+        if let (Some(sender), Some(path)) = (sender.as_mut(), &ids.return_path) {
+            sender.return_path = Some(path.clone());
+        }
+        let mut out = message(&d.address, &subject, r, Some(unsubscribe), sender);
+        out.message_id = ids.message_id.clone();
+        let result = mailer.send(out).await;
         let attempts = d.attempts + 1;
         let (status, error, backoff) = match &result {
             Ok(()) => ("sent", None, None),
@@ -1017,7 +1099,8 @@ pub async fn send_batch_of(
         sqlx::query(
             "UPDATE marketing_email_sends SET status = $3, attempts = $4, error = $5, token_hash = $6, \
                 sent_at = CASE WHEN $3 = 'sent' THEN now() ELSE sent_at END, \
-                next_at = CASE WHEN $7::interval IS NULL THEN NULL ELSE now() + $7 END \
+                next_at = CASE WHEN $7::interval IS NULL THEN NULL ELSE now() + $7 END, \
+                message_id = $8, bounce_token_hash = $9 \
               WHERE email_id = $1 AND contact_id = $2",
         )
         .bind(d.email_id)
@@ -1027,6 +1110,8 @@ pub async fn send_batch_of(
         .bind(error.as_deref().map(|e| e.chars().take(1000).collect::<String>()))
         .bind(hash(&token))
         .bind(backoff)
+        .bind(&ids.message_id)
+        .bind(ids.bounce_token.as_deref().map(hash))
         .execute(&mut *tx)
         .await?;
         if after_send(&mut tx, campaign, &d, status, error.as_deref(), attempts).await? {
@@ -1124,5 +1209,47 @@ mod tests {
         assert!(looks_valid(&new_token()));
         assert!(!looks_valid("hxm_short"));
         assert!(!looks_valid(&format!("hxu_{}", "a".repeat(43))));
+    }
+
+    #[test]
+    fn sends_get_their_own_message_id_and_verp_return_path() {
+        let sender = huxley_email::Sender {
+            from: "\"Acme News\" <News@Acme.Example>".into(),
+            reply_to: None,
+            return_path: Some("bounces@acme.example".into()),
+        };
+        let a = SendIds::new(Some(&sender), Some("huxley@msp.example"), true);
+        let b = SendIds::new(Some(&sender), Some("huxley@msp.example"), true);
+        let id = a.message_id.clone().unwrap();
+        assert!(
+            id.starts_with("hxm.") && id.ends_with("@acme.example"),
+            "{id}"
+        );
+        assert_ne!(a.message_id, b.message_id);
+        let token = a.bounce_token.clone().unwrap();
+        assert_eq!(token.len(), 40);
+        assert_ne!(a.bounce_token, b.bounce_token);
+        let path = a.return_path.clone().unwrap();
+        assert_eq!(path, format!("bounces+{token}@acme.example"));
+        assert_eq!(bounce_token_in(&path), Some(token.as_str()));
+        // Servers may lower- or upper-case it.
+        assert_eq!(
+            bounce_token_hash(bounce_token_in(&path.to_uppercase()).unwrap()),
+            bounce_token_hash(&token)
+        );
+        // Microsoft Graph doesn't keep the return path: no VERP token.
+        let graph = SendIds::new(Some(&sender), None, false);
+        assert!(graph.message_id.is_some());
+        assert_eq!((graph.bounce_token, graph.return_path), (None, None));
+        // No marketing sender: the mailer's domain, and no return path.
+        let plain = SendIds::new(None, Some("huxley@msp.example"), true);
+        assert!(plain.message_id.unwrap().ends_with("@msp.example"));
+        assert_eq!(plain.return_path, None);
+        assert_eq!(bounce_token_in("bounces@acme.example"), None);
+        assert_eq!(bounce_token_in("bounces+short@acme.example"), None);
+        assert_eq!(
+            bounce_token_in(&format!("x+{}@a.example", "g".repeat(40))),
+            None
+        );
     }
 }

@@ -255,7 +255,7 @@ async fn spawn_api(
     db: &huxley_db::sqlx::PgPool,
     listen_db: &huxley_db::sqlx::PgPool,
     crypto: &huxley_crypto::Crypto,
-    (mailer, live_mailer): (&huxley_email::Mailer, &huxley_email::LiveMailer),
+    mailers: &Mailers,
     shutdown: &CancellationToken,
 ) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(config.http.bind)
@@ -263,7 +263,8 @@ async fn spawn_api(
         .with_context(|| format!("failed to bind {}", config.http.bind))?;
     tracing::info!(addr = %config.http.bind, "api role listening");
     let auth = huxley_auth::AuthService::new(db.clone(), config.auth.clone(), crypto.clone())
-        .with_live_mailer(mailer.clone(), live_mailer.clone());
+        .with_live_mailer(mailers.system.clone(), mailers.system_live.clone())
+        .with_marketing_mailer(mailers.marketing.clone(), mailers.marketing_live.clone());
     let storage = storage(config)?;
     storage
         .check()
@@ -460,11 +461,20 @@ fn spawn_mail_jobs(
     db: &huxley_db::sqlx::PgPool,
     crypto: &huxley_crypto::Crypto,
     storage: &huxley_storage::Storage,
-    mailer: &huxley_email::Mailer,
+    mailers: &Mailers,
     shutdown: &CancellationToken,
 ) {
-    spawn_sign_sweeper(tasks, config, db, crypto, storage, mailer, shutdown);
-    spawn_campaign_email(tasks, config, db, mailer, shutdown);
+    spawn_sign_sweeper(
+        tasks,
+        config,
+        db,
+        crypto,
+        storage,
+        &mailers.system,
+        shutdown,
+    );
+    // Through the marketing mailer when one is set up (sc-337).
+    spawn_campaign_email(tasks, config, db, &mailers.marketing, shutdown);
 }
 
 /// Campaign email (ADR-146), at the configured rate. Several workers may
@@ -511,12 +521,21 @@ fn spawn_sign_sweeper(
     });
 }
 
+/// The instance's mailer and marketing email's (its own account, falling
+/// back to the instance's; sc-337), with the handles that change them.
+struct Mailers {
+    system: huxley_email::Mailer,
+    system_live: huxley_email::LiveMailer,
+    marketing: huxley_email::Mailer,
+    marketing_live: huxley_email::LiveMailer,
+}
+
 async fn start_mailer(
     config: &Config,
     db: &huxley_db::sqlx::PgPool,
     crypto: &huxley_crypto::Crypto,
     shutdown: &CancellationToken,
-) -> (huxley_email::Mailer, huxley_email::LiveMailer) {
+) -> Mailers {
     if std::env::vars().any(|(k, _)| k.starts_with("HUXLEY_EMAIL__")) {
         tracing::warn!(
             "HUXLEY_EMAIL__* settings are ignored: email is set up in the first-run wizard or Settings → Email (ADR-121)"
@@ -539,7 +558,39 @@ async fn start_mailer(
         Duration::from_secs(15),
         shutdown.clone().cancelled_owned(),
     ));
-    (mailer, live_mailer)
+    // Loaded now, so campaign email doesn't start out through the
+    // system mailer.
+    let (own, marketing_live) = huxley_email::Mailer::live();
+    match huxley_auth::system_email::load_slot(
+        db,
+        crypto,
+        huxley_auth::system_email::Slot::Marketing,
+    )
+    .await
+    {
+        Ok((_, loaded)) => marketing_live.set(loaded),
+        Err(error) => {
+            tracing::error!(%error, "the saved marketing mailer can't be used");
+            marketing_live.set(huxley_auth::system_email::unusable(
+                huxley_auth::system_email::Slot::Marketing,
+                &error,
+            ));
+        }
+    }
+    tokio::spawn(huxley_auth::system_email::watch_slot(
+        db.clone(),
+        crypto.clone(),
+        marketing_live.clone(),
+        huxley_auth::system_email::Slot::Marketing,
+        Duration::from_secs(15),
+        shutdown.clone().cancelled_owned(),
+    ));
+    Mailers {
+        marketing: own.or(mailer.clone()),
+        system: mailer,
+        system_live: live_mailer,
+        marketing_live,
+    }
 }
 
 /// Runs the requested roles until a shutdown signal arrives.
@@ -566,7 +617,8 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
     let shutdown = CancellationToken::new();
     shutdown::spawn_signal_listener(shutdown.clone());
 
-    let (mailer, live_mailer) = start_mailer(&config, &db, &crypto, &shutdown).await;
+    let mailers = start_mailer(&config, &db, &crypto, &shutdown).await;
+    let mailer = mailers.system.clone();
 
     // Workers spill large step payloads to object storage; the scheduler
     // and event dispatcher start runs with the same engine settings.
@@ -577,13 +629,7 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
         match role {
             Role::Api => {
                 spawn_api(
-                    &mut tasks,
-                    &config,
-                    &db,
-                    &listen_db,
-                    &crypto,
-                    (&mailer, &live_mailer),
-                    &shutdown,
+                    &mut tasks, &config, &db, &listen_db, &crypto, &mailers, &shutdown,
                 )
                 .await?;
             }
@@ -601,7 +647,7 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
                     Ok(())
                 });
                 spawn_mail_jobs(
-                    &mut tasks, &config, &db, &crypto, &storage, &mailer, &shutdown,
+                    &mut tasks, &config, &db, &crypto, &storage, &mailers, &shutdown,
                 );
                 // Workflow runs: any number of worker processes share the queue.
                 let engine =

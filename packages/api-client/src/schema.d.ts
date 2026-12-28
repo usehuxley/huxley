@@ -11673,6 +11673,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/marketing/mailer': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Marketing email's own mailer account, if one is set up. `enabled`
+		 *     says whether marketing email can go out at all (through it, or the
+		 *     system mailer).
+		 */
+		get: operations['get_marketing_mailer'];
+		/** Saves marketing email's own mailer account; it's used at once. */
+		put: operations['put_marketing_mailer'];
+		post?: never;
+		/** Removes it: marketing email goes through the system mailer again. */
+		delete: operations['delete_marketing_mailer'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/mailer/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Tries settings without saving them: connects, signs in, and sends a
+		 *     test message. Leave `secret` out to use the saved one.
+		 */
+		post: operations['test_marketing_mailer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/marketing/settings': {
 		parameters: {
 			query?: never;
@@ -11683,6 +11726,28 @@ export interface paths {
 		get: operations['get_marketing_settings'];
 		put: operations['update_marketing_settings'];
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/settings/dns-check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Looks up the sending domain's SPF, DKIM and DMARC records and says
+		 *     what's missing. Only for a domain Huxley sends or receives for (the
+		 *     mailers', the mailboxes', or one added to the sending domains); 10
+		 *     checks a minute per person.
+		 */
+		post: operations['check_marketing_sender_dns'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -24584,6 +24649,7 @@ export interface components {
 			 *     below it.
 			 */
 			orgId?: string | null;
+			signup?: components['schemas']['LinkSignup'] | null;
 		};
 		CreateLocationRequest: {
 			location: components['schemas']['InventoryLocationInput'];
@@ -29250,6 +29316,12 @@ export interface components {
 			/** Format: uuid */
 			articleId: string;
 		};
+		/** @description A sign-up form, and which of this form's fields it takes. */
+		LinkSignup: {
+			fields: components['schemas']['SignupFields'];
+			/** Format: uuid */
+			formId: string;
+		};
 		/** @description The teams a link can be narrowed to, by name. */
 		LinkTeam: {
 			/** Format: uuid */
@@ -29277,6 +29349,12 @@ export interface components {
 			orgId: string;
 			/** Format: date-time */
 			revokedAt?: string | null;
+			signupFields?: components['schemas']['SignupFields'] | null;
+			/**
+			 * Format: uuid
+			 * @description The marketing sign-up form people may also sign up on (sc-337).
+			 */
+			signupFormId?: string | null;
 		};
 		/** @description Another ticket linked to this one. */
 		LinkedTicket: {
@@ -29618,6 +29696,41 @@ export interface components {
 		MarketingContactIds: {
 			contactIds: string[];
 		};
+		/** @description What the check found. */
+		MarketingDnsCheck: {
+			dkim?: components['schemas']['MarketingDnsRecord'] | null;
+			dmarc: components['schemas']['MarketingDnsRecord'];
+			domain: string;
+			spf: components['schemas']['MarketingDnsRecord'];
+		};
+		/** @description What to check. */
+		MarketingDnsCheckRequest: {
+			/**
+			 * @description The DKIM selector your mail provider gave you (e.g. `selector1`);
+			 *     without one, DKIM isn't checked.
+			 */
+			dkimSelector?: string | null;
+			/**
+			 * @description The domain: one Huxley sends or receives for. Default: the saved
+			 *     From address's.
+			 */
+			domain?: string | null;
+		};
+		/** @description One record checked. */
+		MarketingDnsRecord: {
+			/** @description What to do, when it isn't `ok`. */
+			advice?: string | null;
+			/** @description The matching TXT records found. */
+			found: string[];
+			/** @description The name looked up, e.g. `_dmarc.example.com`. */
+			name: string;
+			status: components['schemas']['MarketingDnsStatus'];
+		};
+		/**
+		 * @description How a record looks.
+		 * @enum {string}
+		 */
+		MarketingDnsStatus: 'ok' | 'warning' | 'missing' | 'error';
 		MarketingList: {
 			/** Format: date-time */
 			createdAt: string;
@@ -33189,6 +33302,7 @@ export interface components {
 			schema: {
 				[key: string]: unknown;
 			};
+			signup?: components['schemas']['PublicSignup'] | null;
 			ui: {
 				[key: string]: unknown;
 			};
@@ -33203,10 +33317,19 @@ export interface components {
 			/** Format: int32 */
 			score?: number | null;
 		};
+		/** @description A sign-up offered with the form. */
+		PublicSignup: {
+			/** @description What people agree to, by the box they tick. */
+			consentText: string;
+			/** @description The field the email address comes from. */
+			emailField: string;
+		};
 		PublicSubmission: {
 			answers: {
 				[key: string]: unknown;
 			};
+			/** @description They ticked the sign-up's consent box (links with a sign-up). */
+			consent?: boolean;
 		};
 		/** @description A survey as its answer link shows it. */
 		PublicSurvey: {
@@ -33805,6 +33928,8 @@ export interface components {
 		};
 		/** @description Only that it was received: nothing about the runs. */
 		Received: {
+			/** @description A sign-up was made and waits for the emailed confirmation link. */
+			confirmEmail?: boolean;
 			received: boolean;
 		};
 		/** @enum {string} */
@@ -37062,6 +37187,14 @@ export interface components {
 			 * @description When the client was last asked to sign, if they haven't since.
 			 */
 			requestedAt?: string | null;
+		};
+		/** @description Which of the form's fields a sign-up takes its values from. */
+		SignupFields: {
+			company?: string | null;
+			/** @description The email address (required). */
+			email: string;
+			firstName?: string | null;
+			lastName?: string | null;
 		};
 		SimilarTickets: {
 			/**
@@ -62829,6 +62962,120 @@ export interface operations {
 			};
 		};
 	};
+	get_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailSettingsView'];
+				};
+			};
+		};
+	};
+	put_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EmailSettingsRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailSettingsView'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EmailTestRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailTestResult'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_marketing_settings: {
 		parameters: {
 			query?: never;
@@ -62867,6 +63114,45 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['MarketingSettings'];
+				};
+			};
+		};
+	};
+	check_marketing_sender_dns: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingDnsCheckRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingDnsCheck'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

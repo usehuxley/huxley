@@ -6695,12 +6695,15 @@ export interface SalesOrderFromQuote {
  * A message the marketing bounce mailbox received, read as a bounce
  * report (`core.marketing.process_bounce`; `email_id` from
  * `email.received`, at the run's organization or below). A permanent
- * failure for an address a campaign email went to in the last 30 days
- * suppresses it and marks those members bounced (raising
- * `marketing.email.bounced`); anything else changes nothing, so a forged
- * report can't suppress others. Each message is read once. Mail from
- * another mailbox fails with `input`. Output: `{ outcome: bounced |
- * delayed | unmatched | not_a_report, bounced: [addresses] }`.
+ * failure counts only if the report names a campaign email Huxley sent:
+ * its VERP return path token or its Message-ID (for emails sent without
+ * a token, such as through Microsoft Graph, an address emailed in the
+ * last 30 days). It suppresses the address and marks the member bounced
+ * (raising `marketing.email.bounced`); anything else changes nothing, so
+ * a forged report can't suppress others. Each message is read once. Mail
+ * from another mailbox fails with `input`. Output: `{ outcome: bounced |
+ * delayed | unmatched | not_a_report, bounced: [addresses], matched_by:
+ * [verp | message_id | recent_recipient] }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "MarketingProcessBounce".

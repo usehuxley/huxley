@@ -14,9 +14,10 @@ use crate::walk::error;
 impl Engine {
     /// `core.marketing.process_bounce`: reads a message the marketing bounce
     /// mailbox received (in the run's organization or below) as a bounce
-    /// report. The forgery guard is `bounces::process`'s: only an address
-    /// campaign email went to in the last 30 days is suppressed. Mail from
-    /// any other mailbox is refused.
+    /// report. The forgery guard is `bounces::process`'s: a failure counts
+    /// only if the report names a send Huxley made (its VERP token or
+    /// Message-ID; for sends without a token, a recent recipient). Mail
+    /// from any other mailbox is refused.
     pub(crate) async fn marketing_process_bounce(
         &self,
         org_id: Uuid,

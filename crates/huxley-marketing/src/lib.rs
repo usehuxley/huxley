@@ -13,6 +13,7 @@
 pub mod bounces;
 pub mod campaigns;
 pub mod consent;
+pub mod dns;
 pub mod email;
 pub mod forms;
 pub mod lists;

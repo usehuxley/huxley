@@ -153,4 +153,5 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [148](0148-secret-links.md) | Secret links: one-time links for passwords, encrypted in the browser | Accepted |
 | [151](0151-database-steps-through-agents.md) | Database steps through a Huxley Agent: signed TCP tunnels, drivers stay in the engine | Proposed |
 | [155](0155-database-server-identity.md) | Database connections signing in as the Huxley server's own AWS role or Azure managed identity, for organizations the operator lists | Accepted |
+| [157](0157-marketing-bounce-matching-and-mailer.md) | Marketing email: bounce reports matched to sends by VERP and Message-ID, its own mailer, and a DNS check | Accepted |
 | [159](0159-graphql-integrations.md) | GraphQL APIs are integrations; `graphql.request` names one, and the editor browses its schema | Accepted |
