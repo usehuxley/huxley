@@ -286,6 +286,9 @@ pub struct SecretRequestDetail {
     /// Whether you may save the answer to the vault (`vault:manage` there,
     /// the `vault` module on).
     pub can_save: bool,
+    /// Whether you have revealed the answer (sc-378). Saving it to the
+    /// vault takes your own reveal first.
+    pub revealed_by_you: bool,
 }
 
 async fn can_save(state: &AppState, authed: &Authed, org_id: Uuid) -> ApiResult<bool> {
@@ -308,14 +311,21 @@ pub async fn get_secret_request(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<SecretRequestDetail>> {
     let (org_id, can_manage) = access(&state, &authed, id).await?;
-    let request = scoped(&state, &OrgScope::Orgs(vec![org_id]), async |tx| {
-        requests::get(tx, id).await
+    let user = authed.user.ctx.actor.id();
+    let (request, revealed_by_you) = scoped(&state, &OrgScope::Orgs(vec![org_id]), async |tx| {
+        let request = requests::get(&mut *tx, id).await?;
+        let revealed = match user {
+            Some(user) => requests::revealed_by(tx, id, user).await?,
+            None => false,
+        };
+        Ok((request, revealed))
     })
     .await?;
     Ok(Json(SecretRequestDetail {
         request,
         can_manage,
         can_save: can_save(&state, &authed, org_id).await?,
+        revealed_by_you,
     }))
 }
 
@@ -390,16 +400,38 @@ pub struct SavedSecretRequest {
     pub request: RequestView,
 }
 
+/// Refuses (409) unless the acting person has revealed request `id`'s
+/// answer themselves (sc-378): someone else's reveal doesn't count.
+async fn require_revealed(
+    conn: &mut sqlx::PgConnection,
+    ctx: &huxley_core::RequestContext,
+    id: Uuid,
+) -> ApiResult<()> {
+    let revealed = match ctx.actor.id() {
+        Some(user) => requests::revealed_by(conn, id, user).await.map_err(map)?,
+        None => false,
+    };
+    if revealed {
+        Ok(())
+    } else {
+        Err(ApiError::conflict(
+            "Reveal the answer first: you can save it to the vault only after you've revealed it yourself.",
+        ))
+    }
+}
+
 /// Saves what the client sent to the vault, then deletes it from the
 /// request (which ends). Text becomes the item's secret; a file becomes
 /// the item's file (sc-344), sealed the same way. A request made for a
 /// vault item replaces what that item holds; any other makes a new item
 /// at the request's organization. Takes `vault:manage` there, and a
-/// person: workflows can't save answers.
+/// person: workflows can't save answers. You must have revealed the answer
+/// yourself first (sc-378); someone else's reveal doesn't count.
 #[utoipa::path(post, path = "/api/v1/secret-requests/{id}/save", tag = "secret-links", params(("id" = Uuid, Path)),
     request_body = SaveSecretRequest,
     responses((status = 200, body = SavedSecretRequest),
               (status = 404, body = ApiError, content_type = "application/problem+json"),
+              (status = 409, description = "You haven't revealed the answer", body = ApiError, content_type = "application/problem+json"),
               (status = 422, description = "Nothing to save", body = ApiError, content_type = "application/problem+json")))]
 pub async fn save_secret_request(
     State(state): State<AppState>,
@@ -419,6 +451,9 @@ pub async fn save_secret_request(
         .await
         .map_err(db_err)?;
     let request = requests::get(&mut tx, id).await.map_err(map)?;
+    if request.state == "received" {
+        require_revealed(&mut tx, &ctx, id).await?;
+    }
     let plain = requests::take(&mut tx, &crypto, id).await.map_err(map)?;
     let text = plain.text.filter(|t| !t.is_empty());
     let file = plain.file;

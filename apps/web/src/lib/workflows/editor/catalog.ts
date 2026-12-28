@@ -791,6 +791,149 @@ export const STEPS: StepSpec[] = [
 			}
 		]
 	},
+	// sc-357: network discovery (ADR-158).
+	{
+		type: 'core.discovery.ingest',
+		label: 'Import discovered devices',
+		description:
+			'Feed devices from a DHCP server’s leases or a vendor’s API into network discovery, and match them to assets.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { hosts: '{{ steps.leases.output.hosts }}', source: 'dhcp' } },
+		fields: [
+			{
+				path: 'with.hosts',
+				label: 'Hosts',
+				kind: 'expression',
+				hint: 'A list of { ip, macs: [{ mac, via }], hostname }'
+			},
+			{
+				path: 'with.source',
+				label: 'Source',
+				kind: 'expression',
+				hint: 'e.g. dhcp (default import)'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Organization',
+				kind: 'expression',
+				hint: 'Leave empty for the run’s organization'
+			},
+			{ path: 'with.site_id', label: 'Site', kind: 'expression', hint: 'The site’s id (optional)' },
+			{
+				path: 'with.create_missing',
+				label: 'New devices',
+				kind: 'select',
+				options: [
+					{ value: 'review', label: 'Wait for review' },
+					{ value: 'auto', label: 'Make assets when sure' },
+					{ value: 'never', label: 'Only update linked assets' }
+				]
+			}
+		]
+	},
+	{
+		type: 'core.discovery.reconcile',
+		label: 'Match a discovery scan',
+		description: 'Match a network discovery scan’s devices to devices found before and to assets.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { scan_id: '{{ trigger.subject_id }}' } },
+		fields: [
+			{ path: 'with.scan_id', label: 'Scan', kind: 'expression', hint: 'The scan’s id' },
+			{
+				path: 'with.create_missing',
+				label: 'New devices',
+				kind: 'select',
+				options: [
+					{ value: 'review', label: 'Wait for review' },
+					{ value: 'auto', label: 'Make assets when sure' },
+					{ value: 'never', label: 'Only update linked assets' }
+				]
+			}
+		]
+	},
+	{
+		type: 'core.discovery.list_devices',
+		label: 'List discovered devices',
+		description: 'Devices network discovery found in this organization and below.',
+		group: 'Data',
+		module: 'cmdb',
+		template: { with: { status: 'new' } },
+		fields: [
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'select',
+				options: [
+					{ value: 'new', label: 'Waiting for review' },
+					{ value: 'approved', label: 'Approved' },
+					{ value: 'ignored', label: 'Ignored' },
+					{ value: 'managed', label: 'Has an agent' }
+				]
+			},
+			{
+				path: 'with.suggested_type',
+				label: 'Type',
+				kind: 'expression',
+				hint: 'An asset type’s key, e.g. switch'
+			},
+			{ path: 'with.site_id', label: 'Site', kind: 'expression', hint: 'The site’s id (optional)' },
+			{
+				path: 'with.limit',
+				label: 'Most devices',
+				kind: 'expression',
+				hint: '1 to 1000 (default 200)'
+			}
+		]
+	},
+	{
+		type: 'core.discovery.approve',
+		label: 'Approve discovered devices',
+		description:
+			'Keep discovered devices as assets: new ones of their suggested type, or one merged into an existing asset. Needs a run identity with discovery:review.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { device_ids: ['{{ trigger.payload.deviceId }}'] } },
+		fields: [
+			{
+				path: 'with.device_ids',
+				label: 'Devices',
+				kind: 'expression',
+				hint: 'A list of discovered devices’ ids (up to 200)'
+			},
+			{
+				path: 'with.type_key',
+				label: 'Type',
+				kind: 'expression',
+				hint: 'An asset type’s key, e.g. switch (default: the suggested type)'
+			},
+			{
+				path: 'with.merge_into',
+				label: 'Merge into',
+				kind: 'expression',
+				hint: 'An existing asset’s id (one device only)'
+			}
+		]
+	},
+	{
+		type: 'core.discovery.ignore',
+		label: 'Ignore discovered devices',
+		description:
+			'Set discovered devices aside: out of the review queue, and scans stop updating their assets. Needs a run identity with discovery:review.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { device_ids: ['{{ trigger.payload.deviceId }}'] } },
+		fields: [
+			{
+				path: 'with.device_ids',
+				label: 'Devices',
+				kind: 'expression',
+				hint: 'A list of discovered devices’ ids (up to 200)'
+			},
+			{ path: 'with.reason', label: 'Reason', kind: 'expression', hint: 'e.g. Guest phone' }
+		]
+	},
 	{
 		type: 'core.story.move',
 		label: 'Move a story',

@@ -110,6 +110,7 @@ async fn assets_follow_their_type_and_lifecycle() {
                 required: true,
             }],
             position: None,
+            icon: Some("door-open".into()),
             version: None,
         },
     )

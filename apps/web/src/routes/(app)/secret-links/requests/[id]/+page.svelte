@@ -21,6 +21,10 @@
 	let revealed: Revealed | null = $state(null);
 	let fileUrl: string | null = $state(null);
 	let name = $state('');
+	// Saving takes your own reveal first (sc-378): in this visit, or one the
+	// server has on record for you.
+	let revealedHere = $state(false);
+	let mayStore = $derived(revealedHere || request.revealedByYou);
 
 	function hide() {
 		revealed = null;
@@ -38,6 +42,7 @@
 			if (result.type === 'success' && result.data && 'revealed' in result.data) {
 				hide();
 				revealed = result.data.revealed as Revealed;
+				revealedHere = true;
 				if (revealed.file) {
 					const bytes = Uint8Array.from(atob(revealed.file.data), (c) => c.charCodeAt(0));
 					fileUrl = URL.createObjectURL(new Blob([bytes], { type: revealed.file.type }));
@@ -154,7 +159,18 @@
 							<Input id="sr-name" name="name" bind:value={name} placeholder={request.label} />
 						</Field>
 					{/if}
-					<Button type="submit">Save to Vault</Button>
+					<div class="flex flex-col gap-1">
+						<Button
+							type="submit"
+							disabled={!mayStore}
+							aria-describedby={mayStore ? undefined : 'sr-save-hint'}
+						>
+							Save to Vault
+						</Button>
+						{#if !mayStore}
+							<p id="sr-save-hint" class="text-xs text-fg-muted">Reveal the answer first.</p>
+						{/if}
+					</div>
 				</form>
 			{/if}
 		</Card>

@@ -137,8 +137,19 @@ test.describe('credential vault', () => {
 
 		await signIn(page);
 		await gotoHydrated(page, `/secret-links/requests/${asked.id}`);
+		// Saving takes your own reveal first (sc-378).
+		const store = page.getByRole('button', { name: 'Save to Vault' });
+		await expect(store).toBeDisabled();
+		await expect(page.getByText('Reveal the answer first.')).toBeVisible();
+		await page.getByRole('button', { name: 'Reveal' }).click();
+		await expect(page.getByRole('link', { name: 'Download vpn.pem' })).toBeVisible();
+		await expect(store).toBeEnabled();
+		// The reveal is on record for you, so it stays enabled after a reload.
+		await reloadHydrated(page);
+		await expect(store).toBeEnabled();
+		await expect(page.getByText('Reveal the answer first.')).toBeHidden();
 		await page.getByLabel('Vault item name').fill(`VPN cert ${stamp}`);
-		await page.getByRole('button', { name: 'Save to Vault' }).click();
+		await store.click();
 		await expect(page.getByText('Saved to the vault, and deleted from here.')).toBeVisible();
 
 		await gotoHydrated(page, `/clients/${client}?tab=vault`);

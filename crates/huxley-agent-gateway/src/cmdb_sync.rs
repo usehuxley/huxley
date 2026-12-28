@@ -8,6 +8,7 @@
 //! pack runs `core.agent.sync_inventory` on `agent.inventory_changed`
 //! (ADR-011, sc-333), so an MSP can change or switch it off.
 
+use huxley_agent_proto::discovery::Mac;
 use huxley_agent_proto::inventory::Inventory;
 use huxley_cmdb::mappings::{self, FieldMap, MatchKey, RecordOutcome, SourceRule};
 use huxley_core::RequestContext;
@@ -74,6 +75,7 @@ pub fn rule(type_id: Uuid, type_attributes: &[String]) -> SourceRule {
         },
         conflict: "manual_wins".into(),
         create_missing: true,
+        yields_to: Vec::new(),
     }
 }
 
@@ -169,6 +171,7 @@ pub async fn sync_device(
                     .bind(asset)
                     .execute(&mut *conn)
                     .await?;
+                remember_macs(&mut *conn, asset, &p.data).await?;
             }
             let asset = outcome.asset_id();
             match outcome {
@@ -193,6 +196,46 @@ pub async fn sync_device(
         outcome,
         problem,
     }))
+}
+
+/// The device's own MAC addresses (universally administered ones only),
+/// so network discovery recognises the device as this asset (ADR-158).
+/// The agent knows best: a MAC another source put on another asset moves
+/// to the agent's.
+pub fn identity_macs(inventory: &Inventory) -> Vec<String> {
+    let mut macs: Vec<String> = inventory
+        .network
+        .iter()
+        .filter_map(|n| n.mac.as_deref()?.parse::<Mac>().ok())
+        .filter(|m| m.is_identity())
+        .map(|m| m.to_string())
+        .collect();
+    macs.sort_unstable();
+    macs.dedup();
+    macs
+}
+
+async fn remember_macs(
+    conn: &mut PgConnection,
+    asset: Uuid,
+    inventory: &Inventory,
+) -> Result<(), RegistryError> {
+    let macs = identity_macs(inventory);
+    if macs.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO cmdb_asset_identifiers (asset_id, org_id, kind, value, source) \
+         SELECT a.id, a.org_id, 'mac', m, $3 FROM assets a, unnest($2::text[]) m WHERE a.id = $1 \
+         ON CONFLICT (org_id, kind, value) DO UPDATE \
+            SET asset_id = EXCLUDED.asset_id, source = EXCLUDED.source, last_seen = now()",
+    )
+    .bind(asset)
+    .bind(&macs)
+    .bind(SOURCE)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -239,5 +282,26 @@ mod tests {
         assert_eq!(r.fields.attributes.len(), 3);
         assert!(!r.fields.attributes.contains_key("cpu"));
         assert_eq!(r.match_keys[0].field, "external_id");
+    }
+
+    #[test]
+    fn only_real_macs_identify_a_device() {
+        let iface = |mac: &str| Interface {
+            name: "eth".into(),
+            mac: Some(mac.into()),
+            addresses: vec![],
+        };
+        let inventory = Inventory {
+            network: vec![
+                iface("00-1B-2C-3D-4E-5F"),
+                iface("00:1b:2c:3d:4e:5f"),
+                // Randomised, all zeros (loopback), not a MAC.
+                iface("da:a1:19:00:00:01"),
+                iface("00:00:00:00:00:00"),
+                iface("bogus"),
+            ],
+            ..Inventory::default()
+        };
+        assert_eq!(identity_macs(&inventory), vec!["00:1b:2c:3d:4e:5f"]);
     }
 }
