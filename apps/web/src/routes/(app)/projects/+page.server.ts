@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
-import type { PageServerLoad } from './$types';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
@@ -26,6 +27,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!projects.data) error(projects.response.status, 'Could not load projects.');
 	const { user } = await event.parent();
 	return {
+		setup: await modulePacks(event, 'projects'),
 		projects: projects.data,
 		q,
 		orgId,
@@ -37,3 +39,5 @@ export const load: PageServerLoad = async (event) => {
 		canManage: user.grantedPermissions.includes('project:manage')
 	};
 };
+
+export const actions: Actions = { installModulePack };

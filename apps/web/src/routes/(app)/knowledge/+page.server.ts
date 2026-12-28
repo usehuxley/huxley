@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
-import type { PageServerLoad } from './$types';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 const PER_PAGE = 50;
 
@@ -28,6 +29,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!articles.data) error(503, 'Could not load the knowledge base.');
 	const { user } = await event.parent();
 	return {
+		setup: await modulePacks(event, 'knowledge'),
 		q,
 		categoryId,
 		status,
@@ -40,3 +42,5 @@ export const load: PageServerLoad = async (event) => {
 		canPublish: user.grantedPermissions.includes('kb:publish')
 	};
 };
+
+export const actions: Actions = { installModulePack };

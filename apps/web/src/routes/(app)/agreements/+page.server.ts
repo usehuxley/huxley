@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import type { components } from '@usehuxley/api-client';
 import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { fieldErrors } from '#lib/tickets/server.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -44,6 +45,7 @@ export const load: PageServerLoad = async (event) => {
 			(!words || a.name.toLowerCase().includes(words) || a.orgName.toLowerCase().includes(words))
 	);
 	return {
+		setup: await modulePacks(event, 'contracts'),
 		agreements: shown.map((a) => ({
 			id: a.id,
 			name: a.name,
@@ -76,6 +78,7 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+	installModulePack,
 	/** A new agreement for the organization chosen in the dialog. */
 	create: async (event) => {
 		const form = await event.request.formData();
