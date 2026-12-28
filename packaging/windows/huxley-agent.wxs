@@ -25,6 +25,11 @@
     msiexec /i huxley-agent.msi /qn DISCOVERY_ALLOW=192.168.10.0/24,10.20.0.0/16
 
   An upgrade without DISCOVERY_ALLOW keeps the file.
+
+  The scan service always gets one inbound Windows Firewall rule: UDP 5353
+  (mDNS answers) from the local subnet, for its service SID only. SSDP and
+  NetBIOS answers come back to the port the scan sent from, which the
+  stateful firewall lets through.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Huxley agent" Manufacturer="Huxley" Version="$(Version)"
@@ -116,7 +121,11 @@
     <SetProperty Id="AddFirewallIn" Before="AddFirewallIn" Sequence="execute"
                  Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent core: no network (in)&quot; dir=in action=block service=HuxleyAgentCore" />
     <SetProperty Id="RemoveFirewall" Before="RemoveFirewall" Sequence="execute"
-                 Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (out)&quot; &amp; &quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (in)&quot;&quot;" />
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (out)&quot; &amp; &quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent core: no network (in)&quot; &amp; &quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;Huxley agent scan: mDNS (in)&quot;&quot;" />
+    <!-- The scan service (ADR-158): mDNS answers to UDP 5353, from the
+         local subnet, for its service SID only. -->
+    <SetProperty Id="AddScanFirewall" Before="AddScanFirewall" Sequence="execute"
+                 Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent scan: mDNS (in)&quot; dir=in action=allow protocol=UDP localport=5353 remoteip=localsubnet service=HuxleyAgentScan" />
     <SetProperty Id="AddRelayFirewall" Before="AddRelayFirewall" Sequence="execute"
                  Value="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall add rule name=&quot;Huxley agent relay (in)&quot; dir=in action=allow protocol=TCP localport=[RELAY_PORT] service=HuxleyAgentRelay" />
     <SetProperty Id="RemoveRelayFirewall" Before="RemoveRelayFirewall" Sequence="execute"
@@ -128,15 +137,17 @@
     <CustomAction Id="SetupDiscovery" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="AddFirewallOut" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="AddFirewallIn" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="AddScanFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="RemoveFirewall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
       <!-- Replace any old rules, then add them before the services start. -->
       <Custom Action="RemoveFirewall" Before="AddFirewallOut" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="AddFirewallOut" Before="StartServices" Condition="NOT REMOVE" />
       <Custom Action="AddFirewallIn" After="AddFirewallOut" Condition="NOT REMOVE" />
+      <Custom Action="AddScanFirewall" After="AddFirewallIn" Condition="NOT REMOVE" />
       <!-- The relay's port: replaced when RELAY_PORT is given, kept on an
            upgrade without it, removed on uninstall. -->
-      <Custom Action="RemoveRelayFirewall" After="AddFirewallIn"
+      <Custom Action="RemoveRelayFirewall" After="AddScanFirewall"
               Condition="(REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE) OR (RELAY_PORT AND NOT REMOVE)" />
       <Custom Action="AddRelayFirewall" After="RemoveRelayFirewall" Condition="RELAY_PORT AND NOT REMOVE" />
       <!-- discovery.toml, before the core starts and reads it. -->

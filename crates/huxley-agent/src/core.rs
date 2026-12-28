@@ -1673,7 +1673,7 @@ impl Core {
             .await;
         }
         // Only the methods this release has (no SNMP yet, whatever
-        // `snmp` says; mDNS, SSDP and NetBIOS come later too).
+        // `snmp` says).
         let methods: Vec<String> = job
             .methods
             .iter()

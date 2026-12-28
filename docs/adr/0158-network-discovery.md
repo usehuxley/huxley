@@ -271,7 +271,7 @@ Without a newer agent, old policies parse fine (`#[serde(default)]`).
 | Process / account | `huxley-agent-scan.service`, sysusers `huxley-agent-scan`; Landlock + seccomp | `com.usehuxley.agent.scan`, `_huxleyagentscan` | `HuxleyAgentScan`, `NT SERVICE\HuxleyAgentScan` |
 | Neighbours | `/proc/net/arp`, netlink (`rtnetlink`) | `arp -an`, `ndp -an` (subprocess, parsed) | WMI `MSFT_NetNeighbor` |
 | ICMP | DGRAM ICMP if `ping_group_range` covers the user; otherwise off (or `AmbientCapabilities=CAP_NET_RAW`, opt-in in the unit) | DGRAM ICMP (unprivileged) | Needs `IcmpSendEcho2` (FFI) or raw sockets (admin): see Q6. Until then, TCP probes plus the ARP nudge |
-| mDNS 5353 | `SO_REUSEPORT` alongside avahi | alongside mDNSResponder (reuseport) | the installer adds an inbound firewall rule for the service SID, UDP 5353/1900 from the local subnet only |
+| mDNS 5353 | `SO_REUSEPORT` alongside avahi | alongside mDNSResponder (reuseport) | the installer adds an inbound firewall rule for the service SID, UDP 5353/1900 from the local subnet only (D6: UDP 5353 only. SSDP answers come back to the search's own port, which the stateful firewall lets through) |
 | SNMP / TCP / SSDP / NBSTAT | plain UDP/TCP sockets, no privilege | same | same; outbound replies pass the stateful firewall |
 | Packaging | `packaging/linux` (nfpm), unit file and sysusers | `packaging/macos` plist, pkg postinstall | `packaging/windows/huxley-agent.wxs` service, firewall rule |
 

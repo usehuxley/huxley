@@ -23,9 +23,16 @@ use uuid::Uuid;
 use crate::reconcile::CreateMissing;
 use crate::{DiscoveryError, DiscoveryResult};
 
-/// The methods a profile may use today (SNMP and the multicast probes come
-/// with their slices).
-pub const METHODS: [Method; 4] = [Method::Neighbours, Method::Nudge, Method::Icmp, Method::Tcp];
+/// The methods a profile may use today (SNMP comes with its slice).
+pub const METHODS: [Method; 7] = [
+    Method::Neighbours,
+    Method::Nudge,
+    Method::Icmp,
+    Method::Tcp,
+    Method::Mdns,
+    Method::Ssdp,
+    Method::Netbios,
+];
 /// Collectors one profile may list.
 pub const MAX_COLLECTORS: usize = 8;
 /// A collector is online when it checked in this recently.
@@ -235,7 +242,7 @@ fn check(input: &ProfileInput) -> DiscoveryResult<Checked> {
                 .find(|m| m.as_str() == text.trim())
                 .ok_or_else(|| {
                     invalid(format!(
-                        "{text:?} isn't a method a profile can use: neighbours, nudge, icmp or tcp"
+                        "{text:?} isn't a method a profile can use: neighbours, nudge, icmp, tcp, mdns, ssdp or netbios"
                     ))
                 })?;
             if !out.contains(&m.as_str().to_owned()) {
@@ -593,7 +600,18 @@ mod tests {
         let c = check(&input()).unwrap();
         assert_eq!(c.name, "Head office");
         assert_eq!(c.ranges, ["192.168.10.0/24", "10.0.0.7/32"]);
-        assert_eq!(c.methods, ["neighbours", "nudge", "icmp", "tcp"]);
+        assert_eq!(
+            c.methods,
+            [
+                "neighbours",
+                "nudge",
+                "icmp",
+                "tcp",
+                "mdns",
+                "ssdp",
+                "netbios"
+            ]
+        );
         assert_eq!(
             (c.rate_pps, c.max_duration_secs, c.pickup_secs),
             (25, 900, 120)

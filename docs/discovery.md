@@ -112,7 +112,7 @@ A scan runs on one of the client's agent devices, its **collector**, only when a
 3. **The client's opt-in**, off by default. Switch **Network Discovery** on in the client's **Assets** tab (`discovery:manage`), or `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}`. The card also says when the client has switched it off in the portal.
 4. **The client hasn't switched it off.** A client's portal admins can switch discovery off for their organization (see [The client's off switch](#the-clients-off-switch)). That wins over everything above.
 
-The device scans only the parts of a scan's ranges its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), and tries a TCP connection to each port. It never sends exploits, guesses passwords or changes anything. Each scan sends at most its rate in probes a second (never more than the device's own `max_rate_pps`), and stops after its longest run time.
+The device scans only the parts of a scan's ranges its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), tries a TCP connection to each port, and asks the subnets it's attached to what devices offer over mDNS, SSDP and NetBIOS. It never sends exploits, guesses passwords or changes anything. Each scan sends at most its rate in probes a second (never more than the device's own `max_rate_pps`), and stops after its longest run time.
 
 When the scan has finished and its results are in, Huxley raises `discovery.scan_finished`, and the **Network discovery** pack's *Match what a network scan found* workflow matches what it found, as above. New devices wait in the review queue, unless the scan's profile says otherwise.
 
@@ -123,7 +123,7 @@ A **profile** says what to scan for a client, usually at one of its sites. They'
 | Setting | What it does |
 |---|---|
 | **Ranges** | Up to 64 networks to scan, such as `192.168.10.0/24`. **Exclude** lists networks inside them to leave alone. |
-| **Methods** | Neighbour tables, the ARP nudge, ping and TCP ports (all by default). |
+| **Methods** | Neighbour tables, the ARP nudge, ping, TCP ports, mDNS (Bonjour) services, SSDP (UPnP) devices and NetBIOS names (all by default). The last three ask only on the collector's own subnets. |
 | **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports. |
 | **Rate** | Probes a second, 1 to 1000 (default 25). The device's own limit may be lower. |
 | **Longest run** | 30 seconds to a day (default 15 minutes). |
@@ -177,7 +177,7 @@ Client admins with `portal.agent:read` see whether discovery is on, which of the
 | `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
 | `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
 | `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices and identifiers (`asset:read`). |
-| `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
+| `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`, `mdns`, `ssdp`, `netbios`), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
 | `GET /api/v1/discovery/scans` | Scans you can see, newest first. Filter by `orgId`, `profileId`, `deviceId` and `status`. |
 | `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. `reissuedAs` names the scan it was handed on to. |
 | `GET`, `POST /api/v1/discovery/profiles` | List profiles (filter by `orgId`, `siteId`, `enabled`), or make one (`discovery:manage` at its `orgId`). |

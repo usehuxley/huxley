@@ -119,6 +119,8 @@ core-foundation-sys = "0.8"
 rustix = { version = "1", default-features = false, features = ["std", "process", "system", "fs"] }
 seccompiler = "0.5"
 landlock = "0.4"
+# The agent's mDNS/DNS-SD querier for network discovery (ADR-158).
+mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 tempfile = "3"
 interprocess = { version = "2.4", default-features = false }
 widestring = "1"
