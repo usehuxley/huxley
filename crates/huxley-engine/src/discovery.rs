@@ -79,15 +79,10 @@ impl Engine {
         Ok((target, subtree))
     }
 
-    async fn discovery_module_on(&self, org: Uuid) -> Result<(), Json> {
-        let mut tx = begin_scoped(self.db(), &OrgScope::System)
-            .await
-            .map_err(internal)?;
-        let on = huxley_modules::is_active_at(&mut tx, huxley_cmdb::MODULE, org)
-            .await
-            .map_err(internal)?;
-        tx.commit().await.map_err(internal)?;
-        if on {
+    /// Assets and CMDB is on at `org` (checked in system scope: module
+    /// settings live on the top organization).
+    pub(crate) async fn discovery_module_on(&self, org: Uuid) -> Result<(), Json> {
+        if self.module_on(huxley_cmdb::MODULE, org).await? {
             Ok(())
         } else {
             Err(error("module_disabled", "Assets and CMDB is turned off"))

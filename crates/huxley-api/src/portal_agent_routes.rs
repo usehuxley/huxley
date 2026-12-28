@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/agents", get(agents))
         .route("/agents/controls", axum::routing::put(set_controls))
+        .route("/agents/discovery", get(discovery).put(set_discovery))
         .route("/agents/runs", get(runs))
         .route("/agents/approvals", get(approvals))
         .route(
@@ -1184,4 +1185,223 @@ pub async fn revoke_binding(
         .map_err(crate::agent_routes::map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(view))
+}
+
+// ---------------------------------------------------------------------------
+// Network discovery (ADR-158 §9): what your provider's scans found on your
+// networks, and your off switch.
+
+/// One of your devices that can scan your network.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalDiscoveryCollector {
+    pub device_id: Uuid,
+    pub hostname: String,
+    /// Checked in within the last 3 minutes.
+    pub online: bool,
+    /// How many networks its own config lets it scan.
+    pub allow_count: i32,
+}
+
+/// A scan of your network.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalDiscoveryScan {
+    pub id: Uuid,
+    pub status: String,
+    pub reason: Option<String>,
+    pub profile_name: Option<String>,
+    pub site_name: Option<String>,
+    pub device_hostname: Option<String>,
+    pub ranges: Vec<String>,
+    /// Hosts it found.
+    pub hosts: i32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+/// A device found on your network.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalDiscoveredDevice {
+    pub id: Uuid,
+    pub display_name: String,
+    /// `new` (waiting for your provider's review), `approved`, `ignored`
+    /// or `managed` (it runs the agent).
+    pub status: String,
+    pub type_name: Option<String>,
+    pub vendor: Option<String>,
+    pub ips: Vec<String>,
+    pub site_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_seen: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalDiscovery {
+    /// Your provider has turned network discovery on for you.
+    pub provider_enabled: bool,
+    /// You allow it. Off: no scans run on your networks, whatever your
+    /// provider has set up.
+    pub allowed: bool,
+    /// Whether you may switch it off or on.
+    pub can_manage: bool,
+    pub collectors: Vec<PortalDiscoveryCollector>,
+    /// The latest 50 scans.
+    pub scans: Vec<PortalDiscoveryScan>,
+    /// The 500 devices seen most recently.
+    pub devices: Vec<PortalDiscoveredDevice>,
+}
+
+/// Network discovery on your company's networks (client admins with
+/// `portal.agent:read`). 404 while agents or Assets and CMDB are off.
+#[utoipa::path(get, path = "/api/portal/v1/agents/discovery", operation_id = "portal_agent_discovery", tag = "portal",
+    responses((status = 200, body = PortalDiscovery), (status = 403, body = ApiError, content_type = "application/problem+json"),
+              (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn discovery(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+) -> ApiResult<Json<PortalDiscovery>> {
+    let org = discovery_access(&state, &authed, Perm::Agents).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let settings = huxley_agent_gateway::scans::settings(&mut tx, org)
+        .await
+        .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    // This company's own records only, not its sub-organizations'.
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+        .await
+        .map_err(db_err)?;
+    let collectors = huxley_discovery::profiles::collectors(&mut tx, org)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .into_iter()
+        .filter(|c| c.discovery)
+        .map(|c| PortalDiscoveryCollector {
+            device_id: c.device_id,
+            hostname: c.hostname,
+            online: c.online,
+            allow_count: c.allow_count,
+        })
+        .collect();
+    let scans = huxley_agent_gateway::scans::list(
+        &mut tx,
+        &huxley_agent_gateway::scans::ScanQuery {
+            org_id: Some(org),
+            limit: Some(50),
+            ..Default::default()
+        },
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?
+    .into_iter()
+    .map(|s| PortalDiscoveryScan {
+        id: s.id,
+        status: s.status,
+        reason: s.reason,
+        profile_name: s.profile_name,
+        site_name: s.site_name,
+        device_hostname: s.device_hostname,
+        ranges: s.ranges,
+        hosts: s.hosts,
+        created_at: s.created_at,
+        finished_at: s.finished_at,
+    })
+    .collect();
+    let devices = huxley_discovery::devices::list(
+        &mut tx,
+        &huxley_discovery::devices::DeviceQuery {
+            org_id: Some(org),
+            limit: Some(500),
+            ..Default::default()
+        },
+    )
+    .await
+    .map_err(|e| ApiError::internal(&e))?
+    .into_iter()
+    .map(|d| PortalDiscoveredDevice {
+        id: d.id,
+        display_name: d.display_name,
+        status: d.status,
+        type_name: d.suggested_type_name,
+        vendor: d.vendor,
+        ips: d.ips,
+        site_name: d.site_name,
+        last_seen: d.last_seen,
+    })
+    .collect();
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(PortalDiscovery {
+        provider_enabled: settings.enabled,
+        allowed: settings.client_allowed,
+        can_manage: authed.principal.can(Perm::AgentsManage),
+        collectors,
+        scans,
+        devices,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetPortalDiscovery {
+    pub allowed: bool,
+}
+
+/// Switches network discovery off for your company, or back on
+/// (`portal.agent:manage`). Off wins over your provider's setup: scans not
+/// yet started are cancelled at once, no new ones run, and your devices
+/// refuse them themselves once your provider signs its next policy.
+#[utoipa::path(put, path = "/api/portal/v1/agents/discovery", operation_id = "portal_set_agent_discovery", tag = "portal",
+    request_body = SetPortalDiscovery,
+    responses((status = 200, body = huxley_agent_gateway::scans::Settings),
+              (status = 403, body = ApiError, content_type = "application/problem+json")))]
+pub async fn set_discovery(
+    State(state): State<AppState>,
+    authed: PortalAuthed,
+    Json(body): Json<SetPortalDiscovery>,
+) -> ApiResult<Json<huxley_agent_gateway::scans::Settings>> {
+    let org = discovery_access(&state, &authed, Perm::AgentsManage).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::Orgs(vec![org]))
+        .await
+        .map_err(db_err)?;
+    let settings = huxley_agent_gateway::scans::set_client_allowed(
+        &mut tx,
+        &authed.ctx,
+        org,
+        body.allowed,
+        Some(authed.principal.account_id),
+    )
+    .await
+    .map_err(crate::agent_routes::map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(settings))
+}
+
+/// Agents and Assets and CMDB are on, and the account holds `perm`: the
+/// company's organization.
+async fn discovery_access(state: &AppState, authed: &PortalAuthed, perm: Perm) -> ApiResult<Uuid> {
+    if state.agents.is_none() {
+        return Err(ApiError::not_found());
+    }
+    if !authed.principal.can(perm) {
+        return Err(ApiError::forbidden());
+    }
+    let org = authed.principal.org_id;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let on = huxley_modules::is_active_at(&mut tx, huxley_cmdb::MODULE, org)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(db_err)?;
+    if on {
+        Ok(org)
+    } else {
+        Err(ApiError::not_found())
+    }
 }

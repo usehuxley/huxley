@@ -924,6 +924,63 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.discovery.scan',
+		label: 'Scan a network',
+		description:
+			'Scan a discovery profile’s networks with its first collector that’s ready, and wait for the results. Only the client’s own agent devices collect.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { profile_id: '' } },
+		fields: [
+			{
+				path: 'with.profile_id',
+				label: 'Profile',
+				kind: 'expression',
+				hint: 'The discovery profile’s id'
+			},
+			{
+				path: 'with.collector',
+				label: 'Collector',
+				kind: 'expression',
+				hint: 'One of the profile’s collectors to try first (optional)'
+			},
+			{
+				path: 'with.ranges',
+				label: 'Only these ranges',
+				kind: 'expression',
+				hint: 'Networks inside the profile’s, e.g. ["192.168.10.0/25"]'
+			},
+			{ path: 'with.wait', label: 'Wait for the results', kind: 'boolean' }
+		]
+	},
+	{
+		type: 'core.discovery.list_profiles',
+		label: 'List discovery profiles',
+		description: 'Network discovery profiles in this organization and below.',
+		group: 'Data',
+		module: 'cmdb',
+		template: { with: { enabled: true, allowed: true } },
+		fields: [
+			{ path: 'with.enabled', label: 'Only turned-on profiles', kind: 'boolean' },
+			{
+				path: 'with.allowed',
+				label: 'Only where scans may run now',
+				kind: 'boolean'
+			},
+			{ path: 'with.site_id', label: 'Site', kind: 'expression', hint: 'The site’s id (optional)' }
+		]
+	},
+	{
+		type: 'core.discovery.missing_devices',
+		label: 'Find missing devices',
+		description:
+			'Mark discovered devices no scan has seen lately as missing, announcing each one once.',
+		group: 'Data',
+		module: 'cmdb',
+		template: { with: { days: 14 } },
+		fields: [{ path: 'with.days', label: 'Not seen for (days)', kind: 'number' }]
+	},
+	{
 		type: 'core.story.move',
 		label: 'Move a story',
 		description: 'Move a Development story to a state, or to the first state of a category.',

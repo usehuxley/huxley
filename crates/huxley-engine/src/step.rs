@@ -245,6 +245,22 @@ impl Engine {
                 )
                 .await
                 .into(),
+            Step::DiscoveryScan(_) => {
+                let timeout = step.common().timeout.and_then(huxley_hwf::duration::parse);
+                match self
+                    .park_discovery_scan(run_id, org_id, record, input, timeout)
+                    .await
+                {
+                    Ok(executed) => executed,
+                    Err(e) => Executed::Failed(error("internal", e.to_string())),
+                }
+            }
+            Step::DiscoveryListProfiles(_) => {
+                self.discovery_list_profiles(org_id, input).await.into()
+            }
+            Step::DiscoveryMissingDevices(_) => {
+                self.discovery_missing_devices(org_id, input).await.into()
+            }
             Step::StoryMove(_) => self.story_move(org_id, input).await.into(),
             Step::StoryUpdate(_) => self.story_update(org_id, input).await.into(),
             Step::SalesOrderFromQuote(_) => self.sales_order_from_quote(org_id, input).await.into(),

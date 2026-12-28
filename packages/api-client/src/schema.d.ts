@@ -194,6 +194,32 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/portal/v1/agents/discovery': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Network discovery on your company's networks (client admins with
+		 *     `portal.agent:read`). 404 while agents or Assets and CMDB are off.
+		 */
+		get: operations['portal_agent_discovery'];
+		/**
+		 * Switches network discovery off for your company, or back on
+		 *     (`portal.agent:manage`). Off wins over your provider's setup: scans not
+		 *     yet started are cancelled at once, no new ones run, and your devices
+		 *     refuse them themselves once your provider signs its next policy.
+		 */
+		put: operations['portal_set_agent_discovery'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/portal/v1/agents/runs': {
 		parameters: {
 			query?: never;
@@ -7156,6 +7182,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/discovery/collectors': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An organization's own agent devices, as collectors to pick, best first
+		 *     (`discovery:read` there): whether each has `[discovery]` in its config,
+		 *     is online, can ping, and is busy.
+		 */
+		get: operations['list_discovery_collectors'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/discovery/devices': {
 		parameters: {
 			query?: never;
@@ -7275,7 +7322,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/discovery/scans': {
+	'/api/v1/discovery/profiles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Discovery profiles you can see (`discovery:read`). */
+		get: operations['list_discovery_profiles'];
+		put?: never;
+		/**
+		 * Makes a profile for a client (`discovery:manage` there). Its
+		 *     collectors must be the client's own agent devices.
+		 */
+		post: operations['create_discovery_profile'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/profiles/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** One profile (`discovery:read`). */
+		get: operations['get_discovery_profile'];
+		/** Changes a profile (`discovery:manage`). Send the `version` you read. */
+		put: operations['update_discovery_profile'];
+		post?: never;
+		/** Deletes a profile (`discovery:manage`). Its scans stay. */
+		delete: operations['delete_discovery_profile'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/profiles/{id}/scan': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -7283,6 +7370,28 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
+		put?: never;
+		/**
+		 * Scans a profile now (`discovery:manage`), with its first collector
+		 *     that's ready; one that doesn't take the scan in time hands it to the
+		 *     next.
+		 */
+		post: operations['scan_discovery_profile'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/scans': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Scans you can see (`discovery:read`), newest first. */
+		get: operations['list_discovery_scans'];
 		put?: never;
 		/**
 		 * Asks a collector to scan now (`discovery:manage` at the device's
@@ -26229,6 +26338,41 @@ export interface components {
 			done: components['schemas']['DiscoveredDevice'][];
 			problems: components['schemas']['DiscoveryBulkProblem'][];
 		};
+		/** @description One of an organization's agent devices, as a collector to pick. */
+		DiscoveryCollector: {
+			/**
+			 * Format: int32
+			 * @description How many networks its config allows (never which).
+			 */
+			allowCount: number;
+			assetType?: string | null;
+			/** Format: uuid */
+			deviceId: string;
+			/** @description Its local config has `[discovery]` (from its heartbeat). */
+			discovery: boolean;
+			hostname: string;
+			/** @description Whether it can ping. */
+			icmp: boolean;
+			/** Format: date-time */
+			lastSeenAt?: string | null;
+			/** Format: int32 */
+			maxRatePps: number;
+			methods: string[];
+			/** @description Checked in within the last 3 minutes. */
+			online: boolean;
+			/** Format: uuid */
+			orgId: string;
+			os: string;
+			/** Format: uuid */
+			runningScanId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description Its asset's site and type (a server makes the best collector).
+			 */
+			siteId?: string | null;
+			/** @description The device's status (`active` to scan). */
+			status: string;
+		};
 		/** @description How many devices have each status (of those you can see). */
 		DiscoveryCounts: {
 			/** Format: int64 */
@@ -26261,12 +26405,139 @@ export interface components {
 			/** Format: int32 */
 			version?: number | null;
 		};
+		/** @description A discovery profile. */
+		DiscoveryProfile: {
+			/** @description Agent devices of the organization, tried in order. */
+			collectors: string[];
+			/** @description New devices: `review`, `auto` or `never`. */
+			createMissing: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** @description Off: the scheduled scans skip it, and it can't be scanned now. */
+			enabled: boolean;
+			/** @description Networks inside them to leave alone. */
+			exclude: string[];
+			httpHead: boolean;
+			/** Format: uuid */
+			id: string;
+			lastScan?: components['schemas']['DiscoveryProfileLastScan'] | null;
+			/** Format: int32 */
+			maxDurationSecs: number;
+			/** @description `neighbours`, `nudge`, `icmp`, `tcp`. */
+			methods: string[];
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: int32
+			 * @description How long a collector has to take a scan before the next one gets it.
+			 */
+			pickupSecs: number;
+			/** @description Networks to scan (CIDR). */
+			ranges: string[];
+			/** Format: int32 */
+			ratePps: number;
+			/** Format: uuid */
+			siteId?: string | null;
+			siteName?: string | null;
+			/** @description Empty: the usual 14. */
+			tcpPorts: number[];
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			version: number;
+		};
+		/** @description A profile to save. */
+		DiscoveryProfileInput: {
+			/** @description Up to 8 of the organization's agent devices, in order. */
+			collectors?: string[];
+			/** @description `review` (default), `auto` or `never`. */
+			createMissing?: string | null;
+			/** @description Default true. */
+			enabled?: boolean | null;
+			exclude?: string[];
+			httpHead?: boolean;
+			/**
+			 * Format: int32
+			 * @description Default 900, 30 to 86 400.
+			 */
+			maxDurationSecs?: number | null;
+			/** @description Default: neighbours, nudge, icmp and tcp. */
+			methods?: string[];
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description The client it scans for (required to create; a profile can't move).
+			 */
+			orgId?: string | null;
+			/**
+			 * Format: int32
+			 * @description Default 120, 30 to 3600.
+			 */
+			pickupSecs?: number | null;
+			/** @description 1 to 64 networks (CIDR, or one address). */
+			ranges: string[];
+			/**
+			 * Format: int32
+			 * @description Default 25, at most 1000 (the device's own limit may be lower).
+			 */
+			ratePps?: number | null;
+			/**
+			 * Format: uuid
+			 * @description One of the organization's sites.
+			 */
+			siteId?: string | null;
+			/** @description Default (empty): the usual 14. */
+			tcpPorts?: number[];
+			/**
+			 * Format: int32
+			 * @description The version you read (when changing one).
+			 */
+			version?: number | null;
+		};
+		/** @description The last scan of a profile. */
+		DiscoveryProfileLastScan: {
+			/** Format: date-time */
+			createdAt: string;
+			/** Format: uuid */
+			deviceId?: string | null;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/** Format: int32 */
+			hosts: number;
+			/** Format: uuid */
+			id: string;
+			status: string;
+		};
+		/** @description A scan of a profile, from the API or `core.discovery.scan`. */
+		DiscoveryProfileScan: {
+			/**
+			 * Format: uuid
+			 * @description One of the profile's collectors to use first (default: its first
+			 *     one that's ready).
+			 */
+			collector?: string | null;
+			/** @description Only these of the profile's methods. */
+			methods?: string[];
+			/** @description Only these networks, each inside one of the profile's. */
+			ranges?: string[];
+		};
 		/** @description A scan, as the API shows it. */
 		DiscoveryScan: {
+			/**
+			 * Format: date-time
+			 * @description When it ended with every results piece in (`discovery.scan_finished`).
+			 */
+			announcedAt?: string | null;
 			/** Format: int32 */
 			chunks: number;
 			/** Format: date-time */
 			createdAt: string;
+			/** Format: uuid */
+			createdBy?: string | null;
+			/** @description The collector's hostname. */
+			deviceHostname?: string | null;
 			/** Format: uuid */
 			deviceId?: string | null;
 			/** Format: date-time */
@@ -26277,21 +26548,37 @@ export interface components {
 			hosts: number;
 			/** Format: uuid */
 			id: string;
+			/** Format: int32 */
+			maxDurationSecs?: number | null;
 			methods: string[];
 			/** Format: uuid */
 			orgId: string;
+			orgName: string;
 			/** Format: date-time */
 			pickedUpAt?: string | null;
 			/** Format: uuid */
 			profileId?: string | null;
+			profileName?: string | null;
 			ranges: string[];
 			reason?: string | null;
 			/** Format: date-time */
 			reconciledAt?: string | null;
 			refusedRanges: string[];
+			/**
+			 * Format: uuid
+			 * @description The collector didn't take it in time, so this scan was handed to the
+			 *     next one.
+			 */
+			reissuedAs?: string | null;
 			result?: Record<string, never> | null;
+			/**
+			 * Format: uuid
+			 * @description The workflow run that asked for it, if any.
+			 */
+			runId?: string | null;
 			/** Format: uuid */
 			siteId?: string | null;
+			siteName?: string | null;
 			source: string;
 			stats: Record<string, never>;
 			/**
@@ -32514,6 +32801,72 @@ export interface components {
 			/** Format: date */
 			warrantyEndsOn?: string | null;
 		};
+		/** @description A device found on your network. */
+		PortalDiscoveredDevice: {
+			displayName: string;
+			/** Format: uuid */
+			id: string;
+			ips: string[];
+			/** Format: date-time */
+			lastSeen: string;
+			siteName?: string | null;
+			/**
+			 * @description `new` (waiting for your provider's review), `approved`, `ignored`
+			 *     or `managed` (it runs the agent).
+			 */
+			status: string;
+			typeName?: string | null;
+			vendor?: string | null;
+		};
+		PortalDiscovery: {
+			/**
+			 * @description You allow it. Off: no scans run on your networks, whatever your
+			 *     provider has set up.
+			 */
+			allowed: boolean;
+			/** @description Whether you may switch it off or on. */
+			canManage: boolean;
+			collectors: components['schemas']['PortalDiscoveryCollector'][];
+			/** @description The 500 devices seen most recently. */
+			devices: components['schemas']['PortalDiscoveredDevice'][];
+			/** @description Your provider has turned network discovery on for you. */
+			providerEnabled: boolean;
+			/** @description The latest 50 scans. */
+			scans: components['schemas']['PortalDiscoveryScan'][];
+		};
+		/** @description One of your devices that can scan your network. */
+		PortalDiscoveryCollector: {
+			/**
+			 * Format: int32
+			 * @description How many networks its own config lets it scan.
+			 */
+			allowCount: number;
+			/** Format: uuid */
+			deviceId: string;
+			hostname: string;
+			/** @description Checked in within the last 3 minutes. */
+			online: boolean;
+		};
+		/** @description A scan of your network. */
+		PortalDiscoveryScan: {
+			/** Format: date-time */
+			createdAt: string;
+			deviceHostname?: string | null;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/**
+			 * Format: int32
+			 * @description Hosts it found.
+			 */
+			hosts: number;
+			/** Format: uuid */
+			id: string;
+			profileName?: string | null;
+			ranges: string[];
+			reason?: string | null;
+			siteName?: string | null;
+			status: string;
+		};
 		PortalEmailChoice: {
 			email: boolean;
 			kind: string;
@@ -37086,6 +37439,9 @@ export interface components {
 			orgId: string;
 			packKey: string;
 		};
+		SetPortalDiscovery: {
+			allowed: boolean;
+		};
 		SetPortalEmailLink: {
 			email: boolean;
 		};
@@ -41122,6 +41478,72 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ClientControls'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_agent_discovery: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PortalDiscovery'];
+				};
+			};
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	portal_set_agent_discovery: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetPortalDiscovery'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoverySettings'];
 				};
 			};
 			403: {
@@ -54374,6 +54796,35 @@ export interface operations {
 			};
 		};
 	};
+	list_discovery_collectors: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryCollector'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	list_discovered_devices: {
 		parameters: {
 			query?: {
@@ -54574,6 +55025,221 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_discovery_profiles: {
+		parameters: {
+			query?: {
+				orgId?: string | null;
+				siteId?: string | null;
+				enabled?: boolean | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryProfile'][];
+				};
+			};
+		};
+	};
+	create_discovery_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DiscoveryProfileInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryProfile'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_discovery_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryProfile'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	update_discovery_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DiscoveryProfileInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryProfile'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_discovery_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	scan_discovery_profile: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DiscoveryProfileScan'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryScan'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_discovery_scans: {
+		parameters: {
+			query?: {
+				orgId?: string | null;
+				profileId?: string | null;
+				deviceId?: string | null;
+				/**
+				 * @description queued, delivered, accepted, running, succeeded, failed,
+				 *     `timed_out`, rejected or expired.
+				 */
+				status?: string | null;
+				/** @description Default 100, at most 500. */
+				limit?: number | null;
+				offset?: number | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryScan'][];
 				};
 			};
 		};
