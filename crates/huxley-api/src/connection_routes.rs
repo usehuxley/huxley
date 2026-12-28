@@ -158,6 +158,7 @@ pub async fn create(
             "the integration belongs to an organization outside this one's tree",
         ));
     }
+    require_via(&state, &authed, &body.connection).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
@@ -199,6 +200,7 @@ pub async fn update(
     Json(body): Json<ConnectionInput>,
 ) -> ApiResult<Json<ConnectionView>> {
     authorize(&state, &authed, permissions::CONNECTION_MANAGE, id).await?;
+    require_via(&state, &authed, &body).await?;
     let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
         .await
         .map_err(db_err)?;
@@ -522,4 +524,22 @@ pub async fn set_tenant(
     .map_err(map_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(view))
+}
+
+/// Routing a connection through a Huxley Agent device or site (ADR-151)
+/// also needs `agent:read` where the device or site is.
+async fn require_via(state: &AppState, authed: &Authed, input: &ConnectionInput) -> ApiResult<()> {
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let owner = connections::via_owner(&mut tx, input)
+        .await
+        .map_err(map_err)?;
+    tx.commit().await.map_err(db_err)?;
+    if let Some(owner) = owner {
+        authed
+            .require_at(state, permissions::AGENT_READ, owner)
+            .await?;
+    }
+    Ok(())
 }

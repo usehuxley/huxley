@@ -132,6 +132,18 @@ export type Step =
 	  }
 	| {
 			/**
+			 * A GraphQL API added under Integrations, by its key, e.g. `github`
+			 * (this organization's or the nearest one above that has it): the
+			 * request goes to its endpoint with a connection's credentials, and
+			 * `with.url` is left out (sc-356).
+			 */
+			api?: string | null;
+			/**
+			 * With `api`: a connection key. Default: the nearest connection to the
+			 * API that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
 			 * Record the error as the step's output and carry on.
 			 */
 			continue_on_error?: boolean;
@@ -4855,9 +4867,10 @@ export interface GraphqlRequest {
 	 */
 	query: string;
 	/**
-	 * The GraphQL endpoint, e.g. `https://api.github.com/graphql`.
+	 * The GraphQL endpoint, e.g. `https://api.github.com/graphql`. Left out
+	 * when the step names an `api`: its connection gives the URL.
 	 */
-	url: string;
+	url?: string;
 	/**
 	 * Its variables: an object (values may be expressions).
 	 */

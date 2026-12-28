@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Plus, Shapes } from '@lucide/svelte';
@@ -45,6 +46,12 @@
 <PageTitle title="Campaigns · Marketing" />
 
 <div class="flex flex-col gap-5">
+	<ModulePacksBanner
+		module="marketing"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Campaigns</h1>

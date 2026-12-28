@@ -152,6 +152,37 @@ async fn sales_relies_on_quote_review_and_its_notice() {
     tx.commit().await.unwrap();
 }
 
+/// sc-363: every module's packs read as set up once installed, including
+/// packs that ship an optional workflow switched off (Development Git's
+/// start-on-pull-request): that one doesn't count.
+#[tokio::test]
+async fn installed_required_packs_are_set_up_with_optional_workflows_off() {
+    let Some(db) = isolated("reqpacks_all").await else {
+        return;
+    };
+    let pools = &db.pools;
+    ensure_root(pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let expr = huxley_expr::Engine::new();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    for (module, _) in huxley_api::required_packs::PACKS {
+        huxley_modules::set_enabled(&mut tx, &ctx, module, true, true)
+            .await
+            .unwrap();
+    }
+    huxley_api::required_packs::ensure_in(&mut tx, &expr)
+        .await
+        .unwrap();
+    for (module, key) in huxley_api::required_packs::PACKS {
+        let status = huxley_api::required_packs::status(&mut tx, module)
+            .await
+            .unwrap();
+        let pack = status.iter().find(|p| p.key == *key).unwrap();
+        assert!(pack.active, "{module}: {pack:?}");
+    }
+    tx.commit().await.unwrap();
+}
+
 #[test]
 fn every_required_pack_is_built_in() {
     for (_, key) in huxley_api::required_packs::PACKS {

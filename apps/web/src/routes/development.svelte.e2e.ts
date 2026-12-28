@@ -1,5 +1,11 @@
 import { expect, request, test, type APIResponse, type Page } from '@playwright/test';
-import { signInApi, signInPage, gotoHydrated, hydrated, reloadHydrated } from '@usehuxley/e2e';
+import {
+	signInApi,
+	signInPage,
+	goBackHydrated,
+	gotoHydrated,
+	reloadHydrated
+} from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack (ADR-131): development stories. They turn the development
@@ -151,6 +157,9 @@ test.describe('development planning', () => {
 		// The epic: one of two stories done, 2 of 5 points.
 		await openFromMenu(page, 'Epics');
 		await page.getByRole('link', { name: `Checkout ${stamp}` }).click();
+		// On the epic's own page: the list shows every epic's progress, and
+		// a repeated run (or another worker's) has one just like it.
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Checkout ${stamp}`);
 		await expect(page.getByText('1 of 2 stories done · 2 of 5 points')).toBeVisible();
 		await expect(page.getByRole('link', { name: `Cart ${stamp}` })).toBeVisible();
 
@@ -228,11 +237,10 @@ test.describe('working a story', () => {
 		await expect(
 			page.getByRole('region', { name: 'Linked stories' }).getByText('Blocked by')
 		).toBeVisible();
-		await page.goBack();
 		// Back on this story (the linked one has a Time section too), and
 		// interactive, before filling in its time.
+		await goBackHydrated(page);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Search ${stamp}`);
-		await hydrated(page);
 
 		// Time, in words.
 		const time = page.getByRole('region', { name: 'Time' });

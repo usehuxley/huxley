@@ -15,6 +15,7 @@
 		describeAuth,
 		describeNoAuth,
 		fieldsFor,
+		unverifiedTunnel,
 		profileOf
 	} from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
@@ -135,15 +136,17 @@
 			{#if definition.version}· API {definition.version}{/if}
 			· {definition.sourceFormat === 'mcp'
 				? 'MCP server'
-				: definition.ai
-					? 'AI provider'
-					: definition.database
-						? `${engineLabel(definition.database.engine)} database`
-						: definition.storage
-							? 'storage'
-							: definition.sourceFormat === '2.0'
-								? 'from Swagger 2.0'
-								: `from OpenAPI ${definition.sourceFormat}`}
+				: definition.sourceFormat === 'graphql'
+					? 'GraphQL API'
+					: definition.ai
+						? 'AI provider'
+						: definition.database
+							? `${engineLabel(definition.database.engine)} database`
+							: definition.storage
+								? 'storage'
+								: definition.sourceFormat === '2.0'
+									? 'from Swagger 2.0'
+									: `from OpenAPI ${definition.sourceFormat}`}
 		</p>
 		{#if definition.description}
 			<p class="mt-2 text-sm text-fg">{definition.description}</p>
@@ -256,6 +259,16 @@
 					{storage.provider === 's3' ? 'Default bucket' : 'Default container'}
 				</dt>
 				<dd class="font-mono text-fg">{storage.bucket ?? 'None: steps name one'}</dd>
+			</dl>
+		</Card>
+	{:else if definition.sourceFormat === 'graphql'}
+		<Card
+			title="GraphQL API"
+			description="Workflows send it queries and mutations with GraphQL request steps, as api: {integration.key}, with a connection's credentials. In the step, Browse Operations lists what it offers."
+		>
+			<dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+				<dt class="text-fg-muted">Endpoint</dt>
+				<dd class="font-mono break-all text-fg">{definition.servers[0]?.url ?? ''}</dd>
 			</dl>
 		</Card>
 	{:else if definition.ai}
@@ -490,6 +503,9 @@
 									{connection.name}
 								</a>
 								{#if connection.shared}<Badge tone="neutral">Shared</Badge>{/if}
+								{#if unverifiedTunnel(connection.settings)}
+									<Badge tone="warning">Unverified TLS Over Tunnel</Badge>
+								{/if}
 							</p>
 							<p class="font-mono text-xs text-fg-muted">
 								{connection.key} · {orgName.get(connection.orgId) ?? 'Unknown organization'}

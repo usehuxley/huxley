@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInPage, gotoHydrated, hydrated } from '@usehuxley/e2e';
+import { signInPage, goBackHydrated, gotoHydrated } from '@usehuxley/e2e';
 import { openFromMenu } from '../lib/testing/nav.ts';
 
 // Full-stack: needs the knowledge module on (the e2e job's service-desk
@@ -66,9 +66,8 @@ test.describe('knowledge templates', () => {
 		await expect(page.getByLabel('Title')).toHaveValue('');
 
 		// An article becomes a template.
-		await page.goBack();
+		await goBackHydrated(page);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-		await hydrated(page);
 		await page.getByRole('link', { name: 'Save as Template' }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('New Template');
 		await expect(page.getByLabel('Name')).toHaveValue(title);

@@ -970,7 +970,7 @@ async fn a_workflow_cant_widen_who_approves_a_storefront_request() {
         .fetch_one(owner)
         .await
         .unwrap();
-    assert_eq!(closed, "expired");
+    assert_eq!(closed, "cancelled");
 }
 
 #[tokio::test]

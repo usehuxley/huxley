@@ -14,6 +14,16 @@ const ERROR_BODY_CHARS: usize = 2000;
 /// Makes the request. `Ok` holds `{status, headers, body}`; `Err` a step
 /// error (`kind`: `egress`, `network`, `timeout`, `http` with `status`).
 pub(crate) async fn request(egress: &Egress, input: &Json) -> Result<Json, Json> {
+    request_up_to(egress, input, egress.max_response_bytes()).await
+}
+
+/// [`request`], reading at most `limit` bytes of response (a GraphQL
+/// schema's introspection may be larger than a step's limit).
+pub(crate) async fn request_up_to(
+    egress: &Egress,
+    input: &Json,
+    limit: usize,
+) -> Result<Json, Json> {
     let spec: HttpRequest = serde_json::from_value(input.clone())
         .map_err(|e| error("definition", format!("invalid request: {e}")))?;
     let mut url = reqwest::Url::parse(&spec.url)
@@ -44,12 +54,7 @@ pub(crate) async fn request(egress: &Egress, input: &Json) -> Result<Json, Json>
 
     let builder = build(egress, &spec, url)?;
     let response = builder.send().await.map_err(classify)?;
-    read(
-        response,
-        egress.max_response_bytes(),
-        spec.allow_error_status,
-    )
-    .await
+    read(response, limit, spec.allow_error_status).await
 }
 
 /// The request, with method, headers and body.

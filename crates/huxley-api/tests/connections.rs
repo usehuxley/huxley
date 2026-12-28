@@ -982,3 +982,173 @@ async fn storage_integrations_come_with_their_first_connection() {
         .collect();
     assert_eq!(problems, ["spec.steps[1].storage"], "{created}");
 }
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // validation, add, connect, list, schema, problems
+async fn graphql_apis_are_integrations_with_connections() {
+    let Some(pools) = pools().await else { return };
+    let app = app(&pools);
+    let msp = provider_org(&pools).await;
+    let client = child_org(&pools, msp, huxley_orgs::OrgKind::Client).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let key = format!("gql-{}", &Uuid::now_v7().simple().to_string()[24..]);
+
+    // Checked before anything is saved.
+    for (body, field) in [
+        (
+            json!({ "url": "ftp://x.example/graphql", "auth": { "type": "none" } }),
+            "url",
+        ),
+        (
+            json!({ "url": "https://x.example/graphql", "auth": { "type": "header", "name": "two words" } }),
+            "auth.name",
+        ),
+        (
+            json!({ "url": "https://x.example/graphql", "auth": { "type": "oauth2ClientCredentials", "tokenUrl": "nope" } }),
+            "auth.tokenUrl",
+        ),
+    ] {
+        let mut body = body;
+        body["orgId"] = json!(msp);
+        body["name"] = json!("Helpdesk");
+        let (status, problem) = call(
+            &app,
+            "POST",
+            "/api/v1/integrations/graphql",
+            &owner,
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["pointer"], field, "{problem}");
+    }
+    // Only for those who manage integrations (this user has no role).
+    let nobody = login(&app, &user(&pools, false).await.1).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/graphql",
+        &nobody,
+        Some(json!({ "orgId": msp, "name": "X", "url": "https://x.example/graphql", "auth": { "type": "none" } })),
+    )
+    .await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status}"
+    );
+
+    let (status, api) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/graphql",
+        &owner,
+        Some(json!({ "orgId": msp, "key": key, "name": "Helpdesk",
+                     "url": "https://127.0.0.1/graphql", "auth": { "type": "bearer" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{api}");
+    assert_eq!(api["definition"]["sourceFormat"], "graphql");
+    assert_eq!(api["definition"]["actions"], json!([]));
+
+    let (_, overview) = call(&app, "GET", "/api/v1/integrations/overview", &owner, None).await;
+    let listed = overview
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(listed["kind"], "graphql");
+
+    let (status, connection) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &owner,
+        Some(json!({
+            "orgId": msp,
+            "integrationId": api["id"],
+            "connection": { "name": "Main", "key": "main", "authScheme": "token",
+                            "secrets": { "token": "t-1" }, "shared": true }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{connection}");
+
+    // The client's workflows can call it through the shared connection.
+    let (status, apis) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/apis?orgId={client}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{apis}");
+    let found = apis
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(found["url"], "https://127.0.0.1/graphql");
+    assert_eq!(found["connections"][0]["key"], "main");
+    assert!(!apis.to_string().contains("t-1"));
+
+    // Introspection goes through the egress policy: 127.0.0.1 isn't public.
+    let (status, problem) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/schema?orgId={client}&api={key}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(
+        problem["type"]
+            .as_str()
+            .map(|t| t.ends_with("graphql-schema-failed")),
+        Some(true),
+        "{problem}"
+    );
+    // It calls the API with the connection's credentials: workflow:write
+    // (this user has none).
+    let (status, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/schema?orgId={client}&api={key}"),
+        &nobody,
+        None,
+    )
+    .await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status}"
+    );
+
+    // Workflows naming an API that isn't there get problems.
+    let doc = json!({
+        "apiVersion": "usehuxley.io/v1", "kind": "Workflow",
+        "metadata": { "key": format!("q-{key}"), "name": "Query" },
+        "spec": { "steps": [
+            { "id": "ok", "type": "graphql.request", "api": key, "with": { "query": "{ a }" } },
+            { "id": "missing", "type": "graphql.request", "api": "nowhere-at-all", "with": { "query": "{ a }" } }
+        ] }
+    });
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/api/v1/workflows",
+        &owner,
+        Some(json!({ "orgId": client, "document": doc })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let problems: Vec<&str> = created["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert_eq!(problems, ["spec.steps[1].api"], "{created}");
+}

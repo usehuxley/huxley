@@ -16,6 +16,7 @@
 	import AiModelFields from './AiModelFields.svelte';
 	import DatabaseFields from './DatabaseFields.svelte';
 	import StorageFields from './StorageFields.svelte';
+	import GraphqlFields from './GraphqlFields.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
@@ -323,6 +324,13 @@
 		<StorageFields {editor} {step} {set} />
 	{:else if isStep(step) && field.kind === 'storageConnection'}
 		<!-- Shown with the storage, above. -->
+	{:else if isStep(step) && field.kind === 'graphqlApi'}
+		<!-- API, connection and its operations, together. -->
+		<GraphqlFields {editor} {step} {set} />
+	{:else if isStep(step) && field.kind === 'graphqlConnection'}
+		<!-- Shown with the API, above. -->
+	{:else if isStep(step) && step.type === 'graphql.request' && field.path === 'with.url' && step.api}
+		<!-- The API's connection gives the URL. -->
 	{:else if isStep(step) && field.kind === 'aiModel'}
 		<!-- Provider, connection and model, together. -->
 		<AiModelFields {editor} {step} {set} />

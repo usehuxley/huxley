@@ -4,7 +4,7 @@ import { hoursFromForm } from '#lib/crm/hours.ts';
 import { companyViewKey, type CompanyView } from '#lib/crm/view.ts';
 import { actionsFor } from '#lib/forms/actions.server.ts';
 import { formString } from '#lib/forms.ts';
-import { api } from '#lib/server/api.ts';
+import { api, apiHeaders, apiUrl } from '#lib/server/api.ts';
 import {
 	loadRecordPdfs,
 	PDF_RECORDS,
@@ -512,6 +512,30 @@ export const companyActions = {
 					message: problemMessage(result.error, 'Could not save it.')
 				}
 			});
+		}
+		// A file chosen in the dialog (sc-359): sealed onto the item by the API.
+		const file = form.get('file');
+		if (file instanceof File && file.size > 0) {
+			const upload = new FormData();
+			upload.append('file', file, file.name);
+			const res = await fetch(
+				`${apiUrl}/api/v1/vault/items/${encodeURIComponent(result.data.id)}/file`,
+				{ method: 'POST', headers: apiHeaders(event), body: upload }
+			);
+			if (!res.ok) {
+				const problem: unknown = await res.json().catch(() => null);
+				return fail(res.status, {
+					vault: {
+						errors: fieldErrors(problem),
+						message: problemMessage(
+							problem,
+							itemId
+								? 'Saved, but the file could not be kept.'
+								: 'Added, but the file could not be kept.'
+						)
+					}
+				});
+			}
 		}
 		return { vault: { saved: true } };
 	},

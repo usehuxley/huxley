@@ -60,6 +60,7 @@ pub mod expense_routes;
 mod folder_routes;
 mod form_routes;
 pub mod git_sync_routes;
+mod graphql_routes;
 mod grc_assessment_routes;
 mod grc_evidence_routes;
 mod grc_policy_routes;

@@ -874,7 +874,7 @@
           "type": "string"
         },
         "url": {
-          "description": "The GraphQL endpoint, e.g. `https://api.github.com/graphql`.",
+          "description": "The GraphQL endpoint, e.g. `https://api.github.com/graphql`. Left out\nwhen the step names an `api`: its connection gives the URL.",
           "type": "string"
         },
         "variables": {
@@ -882,7 +882,6 @@
         }
       },
       "required": [
-        "url",
         "query"
       ],
       "type": "object"
@@ -2020,6 +2019,20 @@
           "additionalProperties": false,
           "description": "Send a GraphQL query or mutation.",
           "properties": {
+            "api": {
+              "description": "A GraphQL API added under Integrations, by its key, e.g. `github`\n(this organization's or the nearest one above that has it): the\nrequest goes to its endpoint with a connection's credentials, and\n`with.url` is left out (sc-356).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "connection": {
+              "description": "With `api`: a connection key. Default: the nearest connection to the\nAPI that the run's organization can use.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "continue_on_error": {
               "description": "Record the error as the step's output and carry on.",
               "type": "boolean"

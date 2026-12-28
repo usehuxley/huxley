@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { api } from '#lib/server/api.ts';
-import type { PageServerLoad } from './$types';
+import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 const STATUSES = ['submitted', 'approved', 'rejected', 'open'];
 
@@ -16,5 +17,12 @@ export const load: PageServerLoad = async (event) => {
 	const { user } = await event.parent();
 	// Period settings and the payroll export are elsewhere: a pointer to them.
 	const manages = user.grantedPermissions.includes('workforce:manage');
-	return { timesheets: data, status, manages };
+	return {
+		setup: await modulePacks(event, 'workforce'),
+		timesheets: data,
+		status,
+		manages
+	};
 };
+
+export const actions: Actions = { installModulePack };

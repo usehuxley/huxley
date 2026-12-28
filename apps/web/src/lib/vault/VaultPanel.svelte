@@ -384,6 +384,7 @@
 	<form
 		method="POST"
 		action="?tab=vault&/vaultSave"
+		enctype="multipart/form-data"
 		use:enhance={done(editing ? 'Saved.' : 'Added.')}
 		class="flex flex-col gap-4"
 		autocomplete="off"
@@ -428,6 +429,17 @@
 					<input type="checkbox" name="clearSecret" /> Remove the secret
 				</label>
 			{/if}
+			<Field
+				label="File"
+				for="vault-file"
+				class="sm:col-span-2"
+				hint={editing?.fileName
+					? `Replaces ${editing.fileName}. At most 10 MiB, stored encrypted`
+					: 'Optional: a key file, certificate or recovery codes. At most 10 MiB, stored encrypted'}
+				error={errors.file}
+			>
+				<input id="vault-file" name="file" type="file" class="text-sm text-fg" />
+			</Field>
 			{#if editing?.fileName}
 				<label class="flex items-center gap-2 text-sm text-fg sm:col-span-2">
 					<input type="checkbox" name="clearFile" /> Remove the file ({editing.fileName})

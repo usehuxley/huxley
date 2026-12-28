@@ -1,12 +1,13 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { Badge, Card, EmptyState } from '@usehuxley/ui';
 	import { formatDuration } from '#lib/tickets/duration.ts';
 	import { STATUS } from '#lib/timesheets/status.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	const FILTERS = [
 		{ value: 'submitted', label: 'To Review' },
 		{ value: 'rejected', label: 'Rejected' },
@@ -17,6 +18,12 @@
 <PageTitle title="Timesheets" />
 
 <div class="flex flex-col gap-6">
+	<ModulePacksBanner
+		module="workforce"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<header>
 		<h1 class="text-2xl font-semibold text-fg">Timesheets</h1>
 		<p class="mt-1 text-sm text-fg-muted">

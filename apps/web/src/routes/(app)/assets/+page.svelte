@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -18,7 +19,7 @@
 	import PrintTagsDialog from '#lib/assets/PrintTagsDialog.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	const withParams = (changes: Record<string, string | number | undefined>) => {
 		const params = new SvelteURLSearchParams(page.url.search);
 		for (const [key, value] of Object.entries(changes)) {
@@ -75,6 +76,16 @@
 <PageTitle title="Assets" />
 
 <div class="flex flex-col">
+	{#if form?.packMessage || data.setup.packs.some((p) => !p.active)}
+		<div class="mb-4 flex flex-col gap-2">
+			<ModulePacksBanner
+				module="cmdb"
+				packs={data.setup.packs}
+				canInstall={data.setup.canInstall}
+				message={form?.packMessage ?? null}
+			/>
+		</div>
+	{/if}
 	<div class="mb-4 flex flex-wrap items-end gap-4">
 		<div class="min-w-0">
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Assets</h1>

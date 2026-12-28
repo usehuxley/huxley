@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Gauge, MapPin, Plus } from '@lucide/svelte';
@@ -18,7 +19,7 @@
 	import { TRACKING, label, qty } from '#lib/inventory/labels.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let stockOpen = $state(false);
 
 	// Search and filters are in the address: the server filters.
@@ -35,6 +36,12 @@
 <PageTitle title="Inventory" />
 
 <div class="flex flex-col gap-5">
+	<ModulePacksBanner
+		module="inventory"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<div class="flex flex-wrap items-end gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Inventory</h1>

@@ -17,6 +17,8 @@ use time::{Duration, OffsetDateTime, Weekday};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+mod support;
+
 const PASSWORD: &str = "timesheet api passphrase";
 
 struct Setup {
@@ -428,4 +430,68 @@ async fn reopening_and_payroll(
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+/// sc-364: a timesheet withdrawn while a workflow waits on its approval:
+/// the approval is cancelled, and its run stops.
+#[tokio::test]
+async fn withdrawing_a_timesheet_cancels_its_approval() {
+    let Some(db) = isolated("timesheet_withdraw").await else {
+        return;
+    };
+    let s = setup(&db.pools).await;
+    let monday = last_monday().to_string();
+    let (_, ticket, remote) = fixtures(&s).await;
+    s.log(&s.tech, &ticket, &remote, &monday, 60).await;
+    let (status, sheet) = s
+        .call(
+            &s.tech,
+            "POST",
+            "/api/v1/timesheets/submit",
+            json!({ "periodStart": monday }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sheet}");
+    let id: Uuid = sheet["id"].as_str().unwrap().parse().unwrap();
+    let lead: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = 'lead@example.com'")
+        .fetch_one(&db.pools.owner)
+        .await
+        .unwrap();
+    let workflow = format!(
+        "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: decide-timesheet, name: Decide timesheets }}\n\
+         spec:\n  triggers:\n    - type: event\n      event: timesheet.submitted\n  steps:\n\
+         \x20   - id: review\n      type: approval\n      title: Timesheet\n      approvers: [\"user:{lead}\"]\n\
+         \x20   - id: decide\n      type: core.timesheet.decide\n      with:\n\
+         \x20       timesheet_id: \"{{{{ inputs.timesheet_id }}}}\"\n        approval: review\n"
+    );
+    let root = ensure_root(&db.pools).await;
+    let (engine, _) = support::engine(&db.pools);
+    // The event is about the person.
+    let tech: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = 'tech@example.com'")
+        .fetch_one(&db.pools.owner)
+        .await
+        .unwrap();
+    let run = support::start_on_latest_event(&engine, root, &workflow, tech, &db.pools.owner)
+        .await
+        .expect("timesheet.submitted");
+    support::waiting(&engine, &db.pools.owner, run).await;
+    let (status, open) = s
+        .call(
+            &s.tech,
+            "POST",
+            &format!("/api/v1/timesheets/{id}/reopen"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{open}");
+    assert_eq!(open["status"], "open");
+    let (status, _) = support::settle(&engine, &db.pools.owner, run).await;
+    assert_eq!(status, huxley_engine::RunStatus::Cancelled);
+    let approval: String =
+        sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+            .bind(run)
+            .fetch_one(&db.pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(approval, "cancelled");
 }

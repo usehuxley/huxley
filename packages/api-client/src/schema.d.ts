@@ -3230,6 +3230,88 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/agents/devices/{id}/tunnels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A device's tunnels; `null` when its local config has no `[tunnels]`. */
+		get: operations['get_agent_device_tunnels'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}/tunnels/disable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Switches a device's tunnels off: the gateway refuses new tunnels at
+		 *     once, and the device at its next heartbeat. Huxley can't turn tunnels
+		 *     on for a device; only its local config can.
+		 */
+		post: operations['disable_agent_tunnels'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}/tunnels/enable': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Switches a device's tunnels back on after they were switched off. */
+		post: operations['enable_agent_tunnels'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/devices/{id}/tunnels/shares': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Which organizations below the device's may use its tunnels (ADR-151:
+		 *     by default only the device's own organization's steps may).
+		 */
+		get: operations['get_agent_tunnel_shares'];
+		/**
+		 * Shares a device's tunnels with organizations below its own (replacing
+		 *     the list), with `agent:manage` at the device's organization. Huxley
+		 *     checks it at once; the device once the provider's root signs the
+		 *     organization's next allowlist, which this drafts. Audited as
+		 *     `agent.tunnel_shares_set`.
+		 */
+		put: operations['set_agent_tunnel_shares'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/agents/evidence': {
 		parameters: {
 			query?: never;
@@ -3629,6 +3711,78 @@ export interface paths {
 		put?: never;
 		/** Stops a token working. Devices already enrolled with it stay. */
 		post: operations['revoke_agent_token'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tunnels': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Devices with `[tunnels]` in their local config, in organizations where
+		 *     the caller holds `agent:read`: what each last reported (allowlist sizes,
+		 *     never entries) and the Tunnels switch.
+		 */
+		get: operations['list_agent_tunnels'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tunnels/allowlists': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Pushed tunnel allowlists in organizations where the caller holds
+		 *     `agent:read`.
+		 */
+		get: operations['list_agent_tunnel_allowlists'];
+		put?: never;
+		/**
+		 * Uploads a signed allowlist: checked against the provider's registered
+		 *     root and the version held. The organization's devices fetch it at their
+		 *     next heartbeat and check it again against the root they pinned.
+		 */
+		post: operations['upload_agent_tunnel_allowlist'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/agents/tunnels/allowlists/{org_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An organization's pushed tunnel allowlist: the signed one its devices
+		 *     get, and the draft waiting for `huxley-root tunnel-sign`. `null` when
+		 *     it has neither.
+		 */
+		get: operations['get_agent_tunnel_allowlist'];
+		/**
+		 * Drafts an organization's pushed allowlist, for the provider's root to
+		 *     sign offline (`huxley-root tunnel-sign`). Nothing changes on devices
+		 *     until the signed list is uploaded.
+		 */
+		put: operations['draft_agent_tunnel_allowlist'];
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -9669,6 +9823,71 @@ export interface paths {
 		 *     `workflow:write` or `connection:manage` there.
 		 */
 		post: operations['test_database'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds a GraphQL API as an integration (`integration:manage` there). Its
+		 *     connections then hold the credentials, as for any integration;
+		 *     `graphql.request` steps call it with `api: <key>`.
+		 */
+		post: operations['create_graphql_api'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql/apis': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The GraphQL APIs workflows in an organization can call (the nearest
+		 *     integration with each key, when it's a GraphQL API), with the
+		 *     connections it can use. For the workflow editor.
+		 */
+		get: operations['list_available_graphql_apis'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql/schema': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A GraphQL API's queries and mutations, introspected now through the
+		 *     connection a workflow in the organization would use, each with a
+		 *     template to start from. It calls the API with the connection's
+		 *     credentials, so it needs `workflow:write` there, as a test run would.
+		 *     Never cached: what a schema shows can depend on the connection.
+		 */
+		get: operations['read_graphql_schema'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -18367,6 +18586,28 @@ export interface paths {
 		patch: operations['update_vault_item'];
 		trace?: never;
 	};
+	'/api/v1/vault/items/{id}/file': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Puts a file on an item (`vault:manage`, sc-359), replacing any it held:
+		 *     multipart, with the file in `file`. Sealed with the organization's
+		 *     data key like a secret request's file (at most 10 MiB); the audit
+		 *     record has its name and size, never its bytes.
+		 */
+		post: operations['upload_vault_file'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/vault/items/{id}/file/reveal': {
 		parameters: {
 			query?: never;
@@ -21053,6 +21294,35 @@ export interface components {
 		};
 		/** @enum {string} */
 		AlignmentStatus: 'aligned' | 'misaligned' | 'not_applicable' | 'not_reviewed';
+		/** @description What Huxley holds for one organization's pushed allowlist. */
+		AllowlistState: {
+			/** @description The signed list's entries; none when lifted or not signed yet. */
+			allow?: string[] | null;
+			/** @description The signed object, for `huxley-root tunnel-sign` to diff against. */
+			current?: Record<string, never> | null;
+			/** @description What to sign next, if an administrator changed the entries. */
+			draft?: Record<string, never> | null;
+			/** Format: date-time */
+			draftedAt?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/**
+			 * @description The organization's name, for the person signing to read (the ID is
+			 *     what's signed).
+			 */
+			orgName?: string | null;
+			/** Format: uuid */
+			providerOrgId: string;
+			/** @description Whether a signed list exists. */
+			signedPresent: boolean;
+			/** Format: date-time */
+			uploadedAt?: string | null;
+			/**
+			 * Format: int64
+			 * @description The signed version devices get (0: none yet).
+			 */
+			version: number;
+		};
 		AnalyticsCatalog: {
 			/** @description What `within` filters accept, e.g. `last_30_days`. */
 			ranges: string[];
@@ -21255,7 +21525,8 @@ export interface components {
 			version?: number | null;
 		};
 		/** @enum {string} */
-		ApprovalStatus: 'pending' | 'approved' | 'rejected' | 'expired' | 'changes_requested';
+		ApprovalStatus:
+			'pending' | 'approved' | 'rejected' | 'expired' | 'cancelled' | 'changes_requested';
 		/** @description An approval as approvers see it. */
 		ApprovalView: {
 			/** @description Approvers may also ask for changes. */
@@ -25620,6 +25891,14 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		/** @description A new draft of an organization's pushed allowlist. */
+		DraftTunnelAllowlist: {
+			/**
+			 * @description `name:port`, `ip:port` or `cidr:port` each (at most 256); `null`
+			 *     lifts the pushed list, so devices follow their local list alone.
+			 */
+			allow?: string[] | null;
+		};
 		DraftedArticle: {
 			/** Format: uuid */
 			articleId: string;
@@ -27218,6 +27497,106 @@ export interface components {
 			 */
 			user?: string | null;
 		};
+		/** @description A GraphQL API a workflow in some organization can call: for pickers. */
+		GraphqlApiOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['McpConnectionOption'][];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `api` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Its endpoint (connections may use another). */
+			url?: string | null;
+		};
+		/**
+		 * @description A new GraphQL API: written as a GraphQL API document and imported like
+		 *     a spec.
+		 */
+		GraphqlApiRequest: {
+			/** @description How its connections authenticate. */
+			auth: components['schemas']['GraphqlAuth'];
+			description?: string | null;
+			/** @description Defaults to one made from the name. */
+			key?: string | null;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description The API's endpoint, e.g. `https://api.example.com/graphql`. */
+			url: string;
+		};
+		GraphqlArgument: {
+			description?: string | null;
+			name: string;
+			required: boolean;
+			/** @description In GraphQL notation, e.g. `ID!`. */
+			type: string;
+		};
+		/** @description How a new GraphQL API's connections authenticate (Add GraphQL API). */
+		GraphqlAuth:
+			| {
+					/** @enum {string} */
+					type: 'none';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'bearer';
+			  }
+			| {
+					name: string;
+					/** @enum {string} */
+					type: 'header';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'basic';
+			  }
+			| {
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2ClientCredentials';
+			  }
+			| {
+					authorizationUrl: string;
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2';
+			  };
+		/** @description One root field: a query or a mutation. */
+		GraphqlOperation: {
+			args: components['schemas']['GraphqlArgument'][];
+			description?: string | null;
+			name: string;
+			/** @description What it returns, in GraphQL notation, e.g. `[Issue!]!`. */
+			returns: string;
+			/**
+			 * @description A query (or mutation) that calls it, with a variable per argument
+			 *     and a selection of the returned type's simple fields.
+			 */
+			template: string;
+			/** @description The template's variables: each argument, `null` to fill in. */
+			variables: Record<string, never>;
+		};
+		/** @description A schema's operations, for the editor. */
+		GraphqlSchema: {
+			/**
+			 * Format: uuid
+			 * @description The connection it was read through.
+			 */
+			connectionId: string;
+			mutations: components['schemas']['GraphqlOperation'][];
+			queries: components['schemas']['GraphqlOperation'][];
+			/** @description More operations than were kept. */
+			truncated: boolean;
+		};
 		GrcVendor: {
 			criticality: components['schemas']['GrcVendorCriticality'];
 			dataHandled?: string | null;
@@ -27887,6 +28266,7 @@ export interface components {
 			authKinds: string[];
 			/**
 			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),
+			 *     `graphql` (a GraphQL API, ADR-159),
 			 *     `ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,
 			 *     ADR-142) or `database` (ADR-143).
 			 */
@@ -33127,7 +33507,7 @@ export interface components {
 		 * @description What can happen to an order next.
 		 * @enum {string}
 		 */
-		PurchaseOrderStep: 'submit' | 'approve' | 'reject' | 'order' | 'cancel' | 'close';
+		PurchaseOrderStep: 'submit' | 'approve' | 'reject' | 'recall' | 'order' | 'cancel' | 'close';
 		PurchaseOrderStepInput: {
 			/** @description Why (rejecting), or the vendor's order reference (ordering). */
 			comment?: string | null;
@@ -39209,6 +39589,56 @@ export interface components {
 					/** @enum {string} */
 					status: 'unsigned';
 			  };
+		/** @description The organizations below a device's that may use its tunnels. */
+		TunnelShares: {
+			orgIds: string[];
+		};
+		/** @description A device's tunnels, as it last reported them. */
+		TunnelsView: {
+			/** @description Whether the device's allowlists allow any target at all. */
+			allowsAny: boolean;
+			/** Format: date-time */
+			changedAt?: string | null;
+			/** @description Whether it holds a control stream on a gateway now. */
+			connected: boolean;
+			/** Format: uuid */
+			deviceId: string;
+			/** @description Switched off in Huxley when false. */
+			enabled: boolean;
+			/** Format: date-time */
+			firstSeenAt: string;
+			hostname: string;
+			/** Format: date-time */
+			lastSeenAt: string;
+			/**
+			 * Format: int32
+			 * @description Entries in its local allowlist, and in the pushed one it holds
+			 *     (never the entries themselves: they're the client's network).
+			 */
+			localEntries: number;
+			/** Format: int32 */
+			maxTunnels: number;
+			/** Format: int32 */
+			openTunnels: number;
+			/**
+			 * Format: int64
+			 * @description Since its network process started.
+			 */
+			opened: number;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: int32 */
+			pushedEntries: number;
+			/**
+			 * Format: int64
+			 * @description The pushed allowlist's version it holds (0: none).
+			 */
+			pushedVersion: number;
+			/** Format: int64 */
+			refused: number;
+			/** @description Organizations below its own that may use it (`agent_tunnel_shares`). */
+			sharedWith: string[];
+		};
 		/** @description One preference: `value` is null when it was never set (or was cleared). */
 		UiPreference: {
 			key: string;
@@ -39333,6 +39763,10 @@ export interface components {
 			/** Format: uuid */
 			orgId: string;
 			/** @description The policy as `huxley-root sign-policy` wrote it. */
+			signed: Record<string, never>;
+		};
+		/** @description A signed tunnel allowlist, from `huxley-root tunnel-sign`. */
+		UploadTunnelAllowlist: {
 			signed: Record<string, never>;
 		};
 		/** @description Using a template. */
@@ -45497,6 +45931,168 @@ export interface operations {
 			};
 		};
 	};
+	get_agent_device_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'] | null;
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	disable_agent_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	enable_agent_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_tunnel_shares: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelShares'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_agent_tunnel_shares: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The device ID */
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['TunnelShares'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelShares'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_agent_evidence: {
 		parameters: {
 			query: {
@@ -46270,6 +46866,171 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_tunnels: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TunnelsView'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_agent_tunnel_allowlists: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'][];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	upload_agent_tunnel_allowlist: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UploadTunnelAllowlist'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_agent_tunnel_allowlist: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The organization whose devices it's for */
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'] | null;
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	draft_agent_tunnel_allowlist: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The organization whose devices it's for */
+				org_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DraftTunnelAllowlist'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AllowlistState'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -58357,6 +59118,101 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['DatabaseTestResult'];
+				};
+			};
+		};
+	};
+	create_graphql_api: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlApiRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_available_graphql_apis: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlApiOption'][];
+				};
+			};
+		};
+	};
+	read_graphql_schema: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+				/** @description The GraphQL API's integration key. */
+				api: string;
+				/** @description A connection key; default the nearest the organization can use. */
+				connection?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlSchema'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -76064,6 +76920,56 @@ export interface operations {
 				};
 			};
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	upload_vault_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		/** @description `file`: the file */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VaultItemView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			413: {
 				headers: {
 					[name: string]: unknown;
 				};

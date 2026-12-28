@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { BadgeCheck } from '@lucide/svelte';
 	import { Badge, Card, EmptyState } from '@usehuxley/ui';
@@ -7,7 +8,7 @@
 	import SkillGaps from '#lib/workforce/SkillGaps.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	// Level and verification by person, then skill.
 	let cells = $derived(
@@ -30,6 +31,12 @@
 <PageTitle title="People" />
 
 <div class="flex flex-col gap-6">
+	<ModulePacksBanner
+		module="workforce"
+		packs={data.setup.packs}
+		canInstall={data.setup.canInstall}
+		message={form && 'packMessage' in form ? form.packMessage : null}
+	/>
 	<div>
 		<h1 class="text-2xl font-semibold text-fg">People</h1>
 		<p class="mt-1 text-fg-muted">Your team's skills and certifications.</p>

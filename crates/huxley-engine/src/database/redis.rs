@@ -51,7 +51,7 @@ use tokio_rustls::rustls::{self, pki_types::ServerName};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{Target, checked_addrs, connect_tcp, scrub, statement_timeout};
+use super::{Target, scrub, statement_timeout};
 use crate::walk::error;
 use crate::{Engine, EngineResult};
 
@@ -789,8 +789,7 @@ async fn open(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn
     let mut at = target.at.clone();
     at.host.clone_from(&node.host);
     at.port = node.port;
-    let addrs = checked_addrs(engine, &at).await?;
-    let tcp = connect_tcp(&addrs).await?;
+    let tcp = super::connect_stream(engine, target, &at).await?;
     let tls_name = if node.host.parse::<std::net::IpAddr>().is_ok() {
         target.at.host.clone()
     } else {

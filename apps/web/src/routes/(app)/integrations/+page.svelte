@@ -20,6 +20,7 @@
 		Database,
 		FileCode,
 		HardDrive,
+		Network,
 		Plus,
 		Search,
 		Sparkles,
@@ -29,6 +30,7 @@
 	import AddDatabase from '#lib/integrations/AddDatabase.svelte';
 	import AddAiProvider from '#lib/integrations/AddAiProvider.svelte';
 	import AddStorage from '#lib/integrations/AddStorage.svelte';
+	import AddGraphqlApi from '#lib/integrations/AddGraphqlApi.svelte';
 	import Chip from '#lib/lists/Chip.svelte';
 	import VersionTag from '#lib/lists/VersionTag.svelte';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -192,6 +194,12 @@
 	let databaseOpen = $state(false);
 	$effect(() => {
 		if (form && 'databaseMessage' in form && form.databaseMessage) databaseOpen = true;
+	});
+
+	// Adding a GraphQL API (sc-356).
+	let graphqlOpen = $state(false);
+	$effect(() => {
+		if (form && 'graphqlMessage' in form && form.graphqlMessage) graphqlOpen = true;
 	});
 
 	// Adding an MCP server.
@@ -452,6 +460,10 @@
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Cable size={14} />MCP tools
 									</span>
+								{:else if i.kind === 'graphql'}
+									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+										<Network size={14} />GraphQL
+									</span>
 								{:else if i.kind === 'ai'}
 									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
 										<Sparkles size={14} />AI provider
@@ -541,7 +553,14 @@
 		<p class="text-[11.5px] font-bold tracking-[0.08em] text-fg-subtle uppercase">
 			Adds to workflows
 		</p>
-		{#if current.kind === 'mcp'}
+		{#if current.kind === 'graphql'}
+			<p class="text-[13.5px]">
+				A GraphQL API: workflows send it queries and mutations with <b>GraphQL request</b> steps, as
+				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
+					api: {current.key}
+				</code>.
+			</p>
+		{:else if current.kind === 'mcp'}
 			<p class="text-[13.5px]">
 				An MCP server: workflows call its tools with <b>Call an MCP Server</b> steps, as
 				<code class="rounded bg-surface-sunken px-1 font-mono text-[12.5px]">
@@ -616,7 +635,7 @@
 	bind:open={adding}
 	size="wide"
 	title="Add Integration"
-	description="Integration packs from your registries, any API with an OpenAPI spec, an MCP server, an AI provider or storage."
+	description="Integration packs from your registries, any API with an OpenAPI spec, a GraphQL API, an MCP server, an AI provider or storage."
 >
 	<div class="flex flex-col gap-3">
 		{#if catalog.length}
@@ -719,6 +738,38 @@
 						onclick={() => {
 							adding = false;
 							mcpOpen = true;
+						}}
+					>
+						Add
+					</Button>
+				</div>
+			</div>
+			<div
+				class="flex flex-col gap-2.5 rounded-card border border-dashed border-border-strong bg-surface p-4"
+			>
+				<div class="flex items-center gap-3">
+					<span
+						class="grid size-[34px] place-items-center rounded-lg bg-surface-sunken text-fg-muted"
+					>
+						<Network size={18} />
+					</span>
+					<div>
+						<b class="font-bold">Add a GraphQL API</b>
+						<div class="text-xs text-fg-subtle">Queries for workflows</div>
+					</div>
+				</div>
+				<p class="flex-1 text-[13.5px] text-fg-muted">
+					Any GraphQL endpoint: workflows send it queries with GraphQL request steps, and its
+					connections keep the credentials.
+				</p>
+				<div class="flex">
+					<Button
+						size="sm"
+						class="ml-auto"
+						aria-label="Add a GraphQL API"
+						onclick={() => {
+							adding = false;
+							graphqlOpen = true;
 						}}
 					>
 						Add
@@ -1023,6 +1074,13 @@
 		</div>
 	</form>
 </Dialog>
+
+<AddGraphqlApi
+	bind:open={graphqlOpen}
+	bind:orgId
+	orgs={orgOptions}
+	message={form && 'graphqlMessage' in form ? form.graphqlMessage : null}
+/>
 
 <AddStorage
 	bind:open={storageOpen}
