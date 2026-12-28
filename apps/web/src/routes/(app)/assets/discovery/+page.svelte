@@ -3,7 +3,8 @@
 	import { type SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { Building2, CircleDot, Radar, Shapes, Clock } from '@lucide/svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { Building2, CircleDot, Radar, Shapes, Clock, Plus } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -19,6 +20,9 @@
 		type BadgeTone
 	} from '@usehuxley/ui';
 	import SearchField from '#lib/search/SearchField.svelte';
+	import ScanList from '#lib/discovery/ScanList.svelte';
+	import ProfileEditor from '#lib/discovery/ProfileEditor.svelte';
+	import { scanOpen, scanStatus, METHODS, CREATE_MISSING } from '#lib/discovery/scans.ts';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
@@ -29,8 +33,40 @@
 	let tab = $state(data.tab);
 	let tabs = $derived([
 		{ value: 'review', label: data.counts.new ? `Review (${data.counts.new})` : 'Review' },
-		{ value: 'devices', label: 'Devices' }
+		{ value: 'devices', label: 'Devices' },
+		{ value: 'scans', label: 'Scans' },
+		{ value: 'profiles', label: `Profiles (${data.profiles.length})` }
 	]);
+
+	// While a scan is waiting or running, the Scans tab follows it.
+	let watching = $derived(tab === 'scans' && data.scans.some(scanOpen));
+	$effect(() => {
+		if (!watching) return;
+		const timer = setInterval(() => void invalidateAll(), 10_000);
+		return () => clearInterval(timer);
+	});
+
+	type Profile = (typeof data.profiles)[number];
+	let editing = $state<Profile | null>(null);
+	let editorOpen = $state(false);
+	let editorKey = $state(0);
+	const edit = (p: Profile | null) => {
+		editing = p;
+		editorKey += 1;
+		editorOpen = true;
+	};
+	let deleting = $state<Profile | null>(null);
+	let deleteOpen = $state(false);
+	const methodLabel = (m: string) => METHODS.find((x) => x.value === m)?.label ?? m;
+	const modeLabel = (m: string) => CREATE_MISSING.find((x) => x.value === m)?.label ?? m;
+	/** Why a profile's client won't be scanned, if it won't. */
+	const blocked = (p: Profile) => {
+		const s = data.settings[p.orgId];
+		if (!s) return null;
+		if (!s.clientAllowed) return 'The client switched discovery off';
+		if (!s.enabled) return 'Discovery is off for this client';
+		return null;
+	};
 
 	const done =
 		(after?: () => void): SubmitFunction =>
@@ -102,7 +138,7 @@
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Discovery</h1>
 			<p class="mt-1 max-w-2xl text-[13.5px] text-fg-subtle">
 				Devices found on your clients' networks. Approve them as assets, merge them into assets you
-				have, or ignore them.
+				have, or ignore them. Profiles say what to scan, and with which agent devices.
 			</p>
 		</div>
 		{#if showOrg}
@@ -269,7 +305,7 @@
 						{/each}
 					</ul>
 				{/if}
-			{:else}
+			{:else if value === 'devices'}
 				<div class="mb-2.5 flex flex-wrap items-center gap-2" role="search">
 					<SearchBox
 						label="Search devices"
@@ -407,6 +443,107 @@
 						</table>
 					</div>
 				{/if}
+			{:else if value === 'scans'}
+				{#if data.scans.length === 0}
+					<EmptyState
+						title="No scans yet"
+						description="Scans show here once a profile is scanned, by hand or on its nightly schedule."
+					>
+						{#snippet icon()}<Radar size={20} />{/snippet}
+					</EmptyState>
+				{:else}
+					{#if watching}
+						<p class="mb-2 text-xs text-fg-subtle" aria-live="polite">
+							Following the scans in progress.
+						</p>
+					{/if}
+					<ScanList scans={data.scans} {showOrg} />
+				{/if}
+			{:else if value === 'profiles'}
+				{#if data.canManage}
+					<div class="mb-2.5 flex justify-end">
+						<Button variant="primary" onclick={() => edit(null)}>
+							<Plus size={16} /> New Profile
+						</Button>
+					</div>
+				{/if}
+				{#if data.profiles.length === 0}
+					<EmptyState
+						title="No profiles yet"
+						description="A profile says which networks to scan for a client, and which of its agent devices scan them."
+					>
+						{#snippet icon()}<Radar size={20} />{/snippet}
+					</EmptyState>
+				{:else}
+					<ul class="flex flex-col gap-2" aria-label="Discovery profiles">
+						{#each data.profiles as p (p.id)}
+							{@const why = blocked(p)}
+							<li class="rounded-card border border-border bg-surface p-3" aria-label={p.name}>
+								<div class="flex flex-wrap items-start gap-3">
+									<div class="min-w-0 flex-1">
+										<p class="flex flex-wrap items-center gap-2 font-bold text-fg">
+											{p.name}
+											{#if !p.enabled}<Badge tone="neutral">Off</Badge>{/if}
+											{#if why}<Badge tone="warning">{why}</Badge>{/if}
+											{#if p.collectors.length === 0}<Badge tone="warning">No Collector</Badge>{/if}
+										</p>
+										<p class="text-[13px] text-fg-muted">
+											{p.orgName}{p.siteName ? ` · ${p.siteName}` : ''}
+										</p>
+										<p class="mt-1 font-mono text-xs text-fg-subtle">
+											{p.ranges.join(', ')}{p.exclude.length
+												? ` · not ${p.exclude.join(', ')}`
+												: ''}
+										</p>
+										<p class="mt-1 text-xs text-fg-subtle">
+											{p.methods.map(methodLabel).join(', ')} · {p.ratePps} a second ·
+											{p.collectors.length}
+											{p.collectors.length === 1 ? 'collector' : 'collectors'} · New devices: {modeLabel(
+												p.createMissing
+											)}
+										</p>
+										{#if p.lastScan}
+											{@const st = scanStatus(p.lastScan)}
+											<p class="mt-1 flex items-center gap-1.5 text-xs text-fg-subtle">
+												Last scan {new Date(p.lastScan.createdAt).toLocaleString()}
+												<Badge tone={st.tone}>{st.label}</Badge>
+												{p.lastScan.hosts}
+												{p.lastScan.hosts === 1 ? 'host' : 'hosts'}
+											</p>
+										{/if}
+									</div>
+									{#if data.canManage}
+										<div class="flex flex-wrap items-center gap-2">
+											<form method="POST" action="?/scanProfile" use:enhance={done()}>
+												<input type="hidden" name="id" value={p.id} />
+												<Button
+													type="submit"
+													size="sm"
+													variant="primary"
+													disabled={!p.enabled || p.collectors.length === 0 || Boolean(why)}
+													aria-label="Scan {p.name} now"
+												>
+													Scan Now
+												</Button>
+											</form>
+											<Button size="sm" variant="secondary" onclick={() => edit(p)}>Edit</Button>
+											<Button
+												size="sm"
+												variant="ghost"
+												onclick={() => {
+													deleting = p;
+													deleteOpen = true;
+												}}
+											>
+												Delete
+											</Button>
+										</div>
+									{/if}
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			{/if}
 		{/snippet}
 	</Tabs>
@@ -464,6 +601,35 @@
 				<Button variant="ghost" onclick={() => (ignoreOpen = false)}>Cancel</Button>
 				<Button type="submit" variant="primary">Ignore</Button>
 			</div>
+		</form>
+	{/if}
+</Dialog>
+
+{#key editorKey}
+	<ProfileEditor
+		bind:open={editorOpen}
+		profile={editing}
+		orgs={data.orgs}
+		orgId={data.orgId}
+		done={done(() => (editorOpen = false))}
+	/>
+{/key}
+
+<Dialog
+	bind:open={deleteOpen}
+	title={deleting ? `Delete ${deleting.name}` : 'Delete'}
+	description="Its scans and the devices they found are kept."
+>
+	{#if deleting}
+		<form
+			method="POST"
+			action="?/deleteProfile"
+			use:enhance={done(() => (deleteOpen = false))}
+			class="flex justify-end gap-2"
+		>
+			<input type="hidden" name="id" value={deleting.id} />
+			<Button variant="ghost" onclick={() => (deleteOpen = false)}>Cancel</Button>
+			<Button type="submit" variant="danger">Delete</Button>
 		</form>
 	{/if}
 </Dialog>
