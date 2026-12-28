@@ -204,6 +204,13 @@
 		timed_out: 'danger'
 	};
 	const when = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : 'never');
+	const SCAN_TONE: Record<string, 'success' | 'warning' | 'danger' | 'neutral' | 'info'> = {
+		succeeded: 'success',
+		running: 'info',
+		failed: 'danger',
+		rejected: 'danger',
+		timed_out: 'warning'
+	};
 	const CEILING = {
 		inventory: 'Inventory only: no code can run',
 		scripts: 'Approved scripts',
@@ -358,6 +365,76 @@
 			</p>
 		{/if}
 	</Card>
+
+	{#if data.discovery}
+		{@const d = data.discovery}
+		<Card
+			title="Network Discovery"
+			description="Your provider can have your agent devices scan your networks for printers, switches, cameras and other devices that can't run the agent. A device scans only the networks its own config allows. Switch it off and no scans run here, whatever your provider has set up."
+		>
+			<div class="flex flex-col gap-3 text-sm">
+				<p class="flex flex-wrap items-center gap-2 text-fg">
+					{#if !d.allowed}
+						<Badge tone="neutral">Switched Off by You</Badge>
+					{:else if d.providerEnabled}
+						<Badge tone="success">On</Badge>
+					{:else}
+						<Badge tone="neutral">Not Turned On by Your Provider</Badge>
+					{/if}
+					{d.collectors.length}
+					{d.collectors.length === 1 ? 'device can' : 'devices can'} scan here.
+				</p>
+				{#if d.canManage}
+					<form method="POST" action="?/discovery" use:enhance class="flex flex-col gap-2">
+						<label class="flex items-center gap-2">
+							<input type="checkbox" name="allowed" checked={d.allowed} />
+							Allow network discovery on our networks
+						</label>
+						<div><Button type="submit" size="sm">Save</Button></div>
+						{#if form?.discovery}<p class="text-fg-muted" role="status">{form.discovery}</p>{/if}
+					</form>
+				{/if}
+				{#if d.scans.length}
+					<h3 class="mt-1 font-semibold text-fg">Latest Scans</h3>
+					<ul class="flex flex-col divide-y divide-border" aria-label="Network scans">
+						{#each d.scans.slice(0, 10) as scan (scan.id)}
+							<li class="flex flex-col gap-0.5 py-2">
+								<p class="text-fg">
+									{scan.profileName ?? 'Scan'}{scan.deviceHostname
+										? ` on ${scan.deviceHostname}`
+										: ''}
+									<Badge tone={SCAN_TONE[scan.status] ?? 'neutral'}>
+										{scan.status.replace('_', ' ')}
+									</Badge>
+								</p>
+								<p class="text-xs text-fg-muted">
+									{when(scan.createdAt)} · {scan.ranges.join(', ')} · {scan.hosts}
+									{scan.hosts === 1 ? 'host' : 'hosts'} found
+									{#if scan.reason}· {scan.reason}{/if}
+								</p>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if d.devices.length}
+					<h3 class="mt-1 font-semibold text-fg">Devices Found ({d.devices.length})</h3>
+					<ul class="flex flex-col divide-y divide-border" aria-label="Devices found">
+						{#each d.devices as device (device.id)}
+							<li class="flex flex-wrap items-baseline justify-between gap-2 py-1.5">
+								<span class="text-fg">
+									{device.displayName}
+									<span class="text-xs text-fg-muted">
+										{[device.typeName, device.vendor].filter(Boolean).join(' · ')}
+									</span>
+								</span>
+								<span class="font-mono text-xs text-fg-muted">{device.ips.join(', ')}</span>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		</Card>
+	{/if}
 
 	<Card
 		title="Runs on Your Devices"

@@ -109,7 +109,7 @@ A scan runs on one of the client's agent devices, its **collector**, only when a
 
 1. **The device's own config.** Its `agent.toml` has a `[discovery]` section with an `allow` list of the networks it may scan (see [Network discovery from a device](agents.md#network-discovery-from-a-device); the installers can write it). Huxley can't add to the list or switch it on.
 2. **The signed agent policy.** In **Settings → Huxley Agent**, tick **Allow network discovery** under the provider's policy rules, then sign the new policy with `huxley-root` and upload it. A client that switches discovery off is left out of the next policy.
-3. **The client's opt-in**, off by default: `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}` (`discovery:manage`).
+3. **The client's opt-in**, off by default. Switch **Network Discovery** on in the client's **Assets** tab (`discovery:manage`), or `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}`. The card also says when the client has switched it off in the portal.
 4. **The client hasn't switched it off.** A client's portal admins can switch discovery off for their organization (see [The client's off switch](#the-clients-off-switch)). That wins over everything above.
 
 The device scans only the parts of a scan's ranges its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), and tries a TCP connection to each port. It never sends exploits, guesses passwords or changes anything. Each scan sends at most its rate in probes a second (never more than the device's own `max_rate_pps`), and stops after its longest run time.
@@ -118,7 +118,7 @@ When the scan has finished and its results are in, Huxley raises `discovery.scan
 
 ### Profiles
 
-A **profile** says what to scan for a client, usually at one of its sites:
+A **profile** says what to scan for a client, usually at one of its sites. They're under **Assets → Discovery → Profiles**: **New Profile** makes one (`discovery:manage`), and each profile has **Scan Now**, **Edit** and **Delete**. A profile whose client isn't opted in, or has switched discovery off, says so. In the editor, add collectors from the client's agent devices and put them in order; each shows whether it's ready, offline, busy or has no `[discovery]` in its config.
 
 | Setting | What it does |
 |---|---|
@@ -135,6 +135,8 @@ A **profile** says what to scan for a client, usually at one of its sites:
 A profile's collectors are always its client's own agent devices: a device of the provider's is never a client's collector. A scan goes to the first collector that's **ready**: active, checked in within the last 3 minutes, with `[discovery]` in its config, and not busy with another scan. If it doesn't take the scan within the profile's hand-on time, the scan goes to the next ready collector that hasn't had it, and the first one's is marked expired. When none is left, the scan waits for its collector until it expires (10 minutes after it was made).
 
 The best collector is a server that's always on, at the site, with the site's networks in its allow list.
+
+**Assets → Discovery → Scans** lists the latest scans: the profile and client, the collector, the ranges and any the device refused, the status (a scan passed to the next collector shows **Handed On**), and how many hosts it found. While a scan is waiting or running the tab updates itself. An endpoint's page (**Endpoints → device**) has a **Discovery** card: whether its config allows scanning, how many networks and how fast, whether it can ping, and its latest scans.
 
 Every change to a profile is audited (`discovery.profile_created`, `discovery.profile_updated` with what changed, `discovery.profile_deleted`).
 
