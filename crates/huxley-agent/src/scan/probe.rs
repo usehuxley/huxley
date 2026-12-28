@@ -143,10 +143,17 @@ mod tests {
             http_server(stream.unwrap(), ip).await.as_deref(),
             Some("test-httpd")
         );
-        // A port nobody listens on is refused.
+        // A port nobody listens on is refused. Windows retries a refused
+        // connect for about two seconds before it gives up, longer than
+        // the probe waits, so there it looks silent.
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let closed_port = closed.local_addr().unwrap().port();
         drop(closed);
-        assert_eq!(tcp(ip, closed_port).await.0, Port::Closed);
+        let found = tcp(ip, closed_port).await.0;
+        if cfg!(windows) {
+            assert_ne!(found, Port::Open);
+        } else {
+            assert_eq!(found, Port::Closed);
+        }
     }
 }
