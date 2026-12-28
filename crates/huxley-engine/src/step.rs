@@ -154,9 +154,11 @@ impl Engine {
             .and_then(huxley_hwf::duration::parse)
             .unwrap_or(DEFAULT_STEP_TIMEOUT);
         let input = record.input.clone().unwrap_or(Json::Null);
+        // Boxed: `execute` has an arm per step type, and in debug builds
+        // its future is big enough to overflow a 2 MB test stack inline.
         let executed = match tokio::time::timeout(
             timeout,
-            self.execute(step, &input, run_id, run.org_id, &record),
+            Box::pin(self.execute(step, &input, run_id, run.org_id, &record)),
         )
         .await
         {
