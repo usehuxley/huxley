@@ -4236,6 +4236,68 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.discovery.approve';
+			with: DiscoveryApprove;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.ignore';
+			with: DiscoveryIgnore;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.story.move';
 			with: StoryMove;
 	  }
@@ -6785,6 +6847,37 @@ export interface DiscoveryListDevices {
 	site_id?: unknown;
 	status?: unknown;
 	suggested_type?: unknown;
+}
+/**
+ * Discovered devices kept as assets (`core.discovery.approve`):
+ * `device_ids` (up to 200) each become a new asset of `type_key` (default:
+ * its suggested type), or one device is merged into the existing asset
+ * `merge_into`. The run's identity (the person who started it, or the
+ * workflow's run-as service account) needs `discovery:review` at each
+ * device's organization. Raises `discovery.device_approved`. Output: `{
+ * devices, problems: [{ id, reason }] }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryApprove".
+ */
+export interface DiscoveryApprove {
+	device_ids: unknown;
+	merge_into?: unknown;
+	type_key?: unknown;
+}
+/**
+ * Discovered devices set aside (`core.discovery.ignore`): `device_ids`
+ * (up to 200), with an optional `reason`. They leave the review queue,
+ * and scans stop updating their assets. The run's identity needs
+ * `discovery:review`, as for `core.discovery.approve`. Raises
+ * `discovery.device_ignored`. Output: `{ devices, problems }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryIgnore".
+ */
+export interface DiscoveryIgnore {
+	device_ids: unknown;
+	reason?: unknown;
 }
 /**
  * A story to move (`core.story.move`), to `state_id`, or to the first

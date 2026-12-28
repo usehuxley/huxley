@@ -315,4 +315,141 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         Ok(json!({ "devices": devices }))
     }
+
+    /// `core.discovery.approve` and `core.discovery.ignore`: each device
+    /// decided on its own, as the run's identity, which needs
+    /// `discovery:review` where the device is.
+    #[allow(clippy::too_many_lines)] // one pass per device, kept together
+    pub(crate) async fn discovery_decide(
+        &self,
+        run_id: Uuid,
+        org_id: Uuid,
+        approve: bool,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let ids = device_ids(input)?;
+        let merge_into = id(input, "merge_into")?;
+        if merge_into.is_some() && ids.len() != 1 {
+            return Err(error("input", "merge_into takes one device"));
+        }
+        let text = |key: &str| match &input[key] {
+            Json::Null => Ok(None),
+            Json::String(s) => Ok(Some(s.clone())),
+            _ => Err(error("input", format!("{key} is text"))),
+        };
+        let type_key = text("type_key")?;
+        let reason = text("reason")?;
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let actor: Option<Uuid> = sqlx::query_scalar("SELECT actor_id FROM runs WHERE id = $1")
+            .bind(run_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(internal)?
+            .flatten();
+        let orgs: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT id, org_id FROM discovered_devices WHERE id = ANY($1)")
+                .bind(&ids)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(internal)?;
+        let principal = match actor {
+            Some(actor) => Some(
+                huxley_authz::load_principal(&mut tx, actor)
+                    .await
+                    .map_err(internal)?,
+            ),
+            None => None,
+        };
+        tx.commit().await.map_err(internal)?;
+        let mut devices = Vec::new();
+        let mut problems = Vec::new();
+        for device in ids {
+            let Some(&(_, org)) = orgs
+                .iter()
+                .find(|(d, o)| *d == device && subtree.contains(o))
+            else {
+                problems.push(json!({ "id": device, "reason": "there's no such device here" }));
+                continue;
+            };
+            self.discovery_module_on(org).await?;
+            let Some(principal) = &principal else {
+                return Err(error(
+                    "forbidden",
+                    "deciding on discovered devices needs a run with an identity: start it yourself, or set the workflow's run-as service account",
+                ));
+            };
+            let mut tx = begin_scoped(self.db(), &OrgScope::System)
+                .await
+                .map_err(internal)?;
+            let path = huxley_authz::org_path(&mut tx, org)
+                .await
+                .map_err(internal)?;
+            if !principal.can_at_path(huxley_authz::permissions::DISCOVERY_REVIEW, &path) {
+                return Err(error(
+                    "forbidden",
+                    "the run's identity may not review discovered devices there (it needs discovery:review)",
+                ));
+            }
+            let ctx = RequestContext::system(Via::Workflow);
+            let done = if approve {
+                huxley_discovery::decide::approve(
+                    &mut tx,
+                    &ctx,
+                    device,
+                    &huxley_discovery::decide::ApproveInput {
+                        type_key: type_key.clone(),
+                        merge_into,
+                        version: None,
+                    },
+                )
+                .await
+            } else {
+                huxley_discovery::decide::ignore(
+                    &mut tx,
+                    &ctx,
+                    device,
+                    &huxley_discovery::decide::IgnoreInput {
+                        reason: reason.clone(),
+                        version: None,
+                    },
+                )
+                .await
+            };
+            match done {
+                Ok(d) => {
+                    tx.commit().await.map_err(internal)?;
+                    devices.push(serde_json::to_value(d).map_err(internal)?);
+                }
+                Err(huxley_discovery::DiscoveryError::Invalid(why)) => {
+                    problems.push(json!({ "id": device, "reason": why }));
+                }
+                Err(e) => return Err(discovery_error(e)),
+            }
+        }
+        Ok(json!({ "devices": devices, "problems": problems }))
+    }
+}
+
+/// Device IDs from a list of IDs (or of objects with an `id`), at most 200.
+fn device_ids(input: &Json) -> Result<Vec<Uuid>, Json> {
+    let wrong = || error("input", "device_ids is a list of discovered devices' ids");
+    let list = match &input["device_ids"] {
+        Json::Array(items) => items.clone(),
+        Json::String(s) => vec![Json::String(s.clone())],
+        _ => return Err(wrong()),
+    };
+    if list.is_empty() || list.len() > 200 {
+        return Err(error("input", "device_ids has 1 to 200 devices"));
+    }
+    list.iter()
+        .map(|v| {
+            v.as_str()
+                .or_else(|| v["id"].as_str())
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(wrong)
+        })
+        .collect()
 }

@@ -855,6 +855,12 @@ pub enum Step {
     /// Devices network discovery found.
     #[serde(rename = "core.discovery.list_devices")]
     DiscoveryListDevices(DiscoveryListDevicesStep),
+    /// Keep discovered devices as assets (new ones, or merged into one).
+    #[serde(rename = "core.discovery.approve")]
+    DiscoveryApprove(DiscoveryApproveStep),
+    /// Set discovered devices aside.
+    #[serde(rename = "core.discovery.ignore")]
+    DiscoveryIgnore(DiscoveryIgnoreStep),
     /// Move a story to another state (the `development` module).
     #[serde(rename = "core.story.move")]
     StoryMove(StoryMoveStep),
@@ -1772,6 +1778,16 @@ step!(DiscoveryListDevicesStep {
     pub devices: DiscoveryListDevices,
 });
 
+step!(DiscoveryApproveStep {
+    #[serde(rename = "with")]
+    pub approve: DiscoveryApprove,
+});
+
+step!(DiscoveryIgnoreStep {
+    #[serde(rename = "with")]
+    pub ignore: DiscoveryIgnore,
+});
+
 step!(StoryMoveStep {
     #[serde(rename = "with")]
     pub story: StoryMove,
@@ -2039,6 +2055,8 @@ impl Step {
             DiscoveryIngest,
             DiscoveryReconcile,
             DiscoveryListDevices,
+            DiscoveryApprove,
+            DiscoveryIgnore,
             StoryMove,
             StoryUpdate,
             SalesOrderFromQuote,
@@ -2179,6 +2197,8 @@ impl Step {
             Self::DiscoveryIngest(_) => "core.discovery.ingest",
             Self::DiscoveryReconcile(_) => "core.discovery.reconcile",
             Self::DiscoveryListDevices(_) => "core.discovery.list_devices",
+            Self::DiscoveryApprove(_) => "core.discovery.approve",
+            Self::DiscoveryIgnore(_) => "core.discovery.ignore",
             Self::StoryMove(_) => "core.story.move",
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
@@ -3946,6 +3966,36 @@ pub struct DiscoveryListDevices {
     pub missing: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Value>,
+}
+
+/// Discovered devices kept as assets (`core.discovery.approve`):
+/// `device_ids` (up to 200) each become a new asset of `type_key` (default:
+/// its suggested type), or one device is merged into the existing asset
+/// `merge_into`. The run's identity (the person who started it, or the
+/// workflow's run-as service account) needs `discovery:review` at each
+/// device's organization. Raises `discovery.device_approved`. Output: `{
+/// devices, problems: [{ id, reason }] }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryApprove {
+    pub device_ids: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_key: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_into: Option<Value>,
+}
+
+/// Discovered devices set aside (`core.discovery.ignore`): `device_ids`
+/// (up to 200), with an optional `reason`. They leave the review queue,
+/// and scans stop updating their assets. The run's identity needs
+/// `discovery:review`, as for `core.discovery.approve`. Raises
+/// `discovery.device_ignored`. Output: `{ devices, problems }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryIgnore {
+    pub device_ids: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Value>,
 }
 
 /// A story to move (`core.story.move`), to `state_id`, or to the first

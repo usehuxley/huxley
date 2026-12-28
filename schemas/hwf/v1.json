@@ -667,6 +667,31 @@
       ],
       "type": "object"
     },
+    "DiscoveryApprove": {
+      "additionalProperties": false,
+      "description": "Discovered devices kept as assets (`core.discovery.approve`):\n`device_ids` (up to 200) each become a new asset of `type_key` (default:\nits suggested type), or one device is merged into the existing asset\n`merge_into`. The run's identity (the person who started it, or the\nworkflow's run-as service account) needs `discovery:review` at each\ndevice's organization. Raises `discovery.device_approved`. Output: `{\ndevices, problems: [{ id, reason }] }`.",
+      "properties": {
+        "device_ids": true,
+        "merge_into": true,
+        "type_key": true
+      },
+      "required": [
+        "device_ids"
+      ],
+      "type": "object"
+    },
+    "DiscoveryIgnore": {
+      "additionalProperties": false,
+      "description": "Discovered devices set aside (`core.discovery.ignore`): `device_ids`\n(up to 200), with an optional `reason`. They leave the review queue,\nand scans stop updating their assets. The run's identity needs\n`discovery:review`, as for `core.discovery.approve`. Raises\n`discovery.device_ignored`. Output: `{ devices, problems }`.",
+      "properties": {
+        "device_ids": true,
+        "reason": true
+      },
+      "required": [
+        "device_ids"
+      ],
+      "type": "object"
+    },
     "DiscoveryIngest": {
       "additionalProperties": false,
       "description": "Devices fed into network discovery (`core.discovery.ingest`) from\nsomewhere other than a collector's scan: a DHCP server's leases, a\nvendor's API. `hosts` is a list in the discovery results format (each\n`{ ip, macs: [{ mac, via }], hostname, open_tcp, snmp, mdns, ssdp,\nnetbios }`; `via` is `dhcp` or `api` for imports). They're kept as a\nscan of `org_id` (default: the run's organization, or one below it) at\n`site_id`, named by `source` (default `import`), and matched to\ndevices found before and to assets at once. `create_missing` is\n`review` (default: new devices wait for review), `auto` (sure ones\nbecome assets) or `never`. Raises `discovery.device_found`,\n`discovery.device_changed` and `discovery.review_needed`. Output: `{\nscanId, found, new, changed, linked, created, review, deviceIds }`.",
@@ -10456,6 +10481,140 @@
           "required": [
             "type",
             "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Keep discovered devices as assets (new ones, or merged into one).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.discovery.approve",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/DiscoveryApprove"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Set discovered devices aside.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.discovery.ignore",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/DiscoveryIgnore"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
           ],
           "type": "object"
         },

@@ -877,6 +877,53 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.discovery.approve',
+		label: 'Approve discovered devices',
+		description:
+			'Keep discovered devices as assets: new ones of their suggested type, or one merged into an existing asset. Needs a run identity with discovery:review.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { device_ids: ['{{ trigger.payload.deviceId }}'] } },
+		fields: [
+			{
+				path: 'with.device_ids',
+				label: 'Devices',
+				kind: 'expression',
+				hint: 'A list of discovered devices’ ids (up to 200)'
+			},
+			{
+				path: 'with.type_key',
+				label: 'Type',
+				kind: 'expression',
+				hint: 'An asset type’s key, e.g. switch (default: the suggested type)'
+			},
+			{
+				path: 'with.merge_into',
+				label: 'Merge into',
+				kind: 'expression',
+				hint: 'An existing asset’s id (one device only)'
+			}
+		]
+	},
+	{
+		type: 'core.discovery.ignore',
+		label: 'Ignore discovered devices',
+		description:
+			'Set discovered devices aside: out of the review queue, and scans stop updating their assets. Needs a run identity with discovery:review.',
+		group: 'Actions',
+		module: 'cmdb',
+		template: { with: { device_ids: ['{{ trigger.payload.deviceId }}'] } },
+		fields: [
+			{
+				path: 'with.device_ids',
+				label: 'Devices',
+				kind: 'expression',
+				hint: 'A list of discovered devices’ ids (up to 200)'
+			},
+			{ path: 'with.reason', label: 'Reason', kind: 'expression', hint: 'e.g. Guest phone' }
+		]
+	},
+	{
 		type: 'core.story.move',
 		label: 'Move a story',
 		description: 'Move a Development story to a state, or to the first state of a category.',

@@ -4413,6 +4413,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/assets/{id}/network': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An asset's network details: its discovered devices and the MAC
+		 *     addresses and SNMP engine IDs that recognise it (`asset:read`).
+		 */
+		get: operations['asset_network'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/assets/{id}/relationships': {
 		parameters: {
 			query?: never;
@@ -7130,6 +7150,125 @@ export interface paths {
 		get: operations['list_dev_work_types'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/devices': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Devices network discovery found that you can see (`discovery:read`),
+		 *     most recently seen first.
+		 */
+		get: operations['list_discovered_devices'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/devices/bulk': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Approves or ignores several found devices (`discovery:review` at each
+		 *     one's organization). Each is its own change: one that can't be done is
+		 *     listed in `problems`, and the rest go ahead.
+		 */
+		post: operations['decide_discovered_devices'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/devices/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** A device network discovery found (`discovery:read`). */
+		get: operations['get_discovered_device'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/devices/{id}/approve': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Keeps a found device as an asset (`discovery:review`): a new one of
+		 *     `typeKey` (default: the suggested type), or `mergeInto` an existing
+		 *     asset of its organization, whose values set by hand stay.
+		 */
+		post: operations['approve_discovered_device'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/devices/{id}/ignore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Sets a found device aside (`discovery:review`): out of the review
+		 *     queue, and scans stop updating its asset.
+		 */
+		post: operations['ignore_discovered_device'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/discovery/devices/{id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Brings an ignored device back (`discovery:review`): to review, or kept
+		 *     as its asset again.
+		 */
+		post: operations['restore_discovered_device'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -21787,6 +21926,16 @@ export interface components {
 			name?: string | null;
 			serial_number?: string | null;
 		};
+		/** @description Something that identifies an asset on the network. */
+		AssetIdentifier: {
+			/** @description `mac` or `snmp_engine_id`. */
+			kind: string;
+			/** Format: date-time */
+			lastSeen: string;
+			/** @description Who saw it: `huxley_agent`, `huxley_discovery` or `manual`. */
+			source: string;
+			value: string;
+		};
 		/** @description An asset's fields, for creating it or changing it (all of them). */
 		AssetInput: {
 			/**
@@ -21970,6 +22119,12 @@ export interface components {
 			column: string;
 			/** @description `external_id`, `serial_number`, `hostname` or `name`. */
 			field: string;
+		};
+		/** @description What network discovery knows of an asset. */
+		AssetNetwork: {
+			/** @description The discovered devices kept as this asset (usually one). */
+			devices: components['schemas']['DiscoveredDevice'][];
+			identifiers: components['schemas']['AssetIdentifier'][];
 		};
 		/**
 		 * @description Which organization a row's asset belongs to: the one (at or below the
@@ -25894,6 +26049,152 @@ export interface components {
 		};
 		/** @enum {string} */
 		Direction: 'asc' | 'desc';
+		/** @description A device network discovery found. */
+		DiscoveredDevice: {
+			/** Format: uuid */
+			assetId?: string | null;
+			assetName?: string | null;
+			/**
+			 * Format: int32
+			 * @description 0 to 100.
+			 */
+			confidence: number;
+			displayName: string;
+			/** @description Why it looks like that type. */
+			evidence: components['schemas']['DiscoveryEvidence'][];
+			firmware?: string | null;
+			/** Format: date-time */
+			firstSeen: string;
+			hostname?: string | null;
+			/** Format: uuid */
+			id: string;
+			ignoredReason?: string | null;
+			ips: string[];
+			/** Format: uuid */
+			lastScanId?: string | null;
+			/** Format: date-time */
+			lastSeen: string;
+			macs: components['schemas']['DiscoveredDeviceMac'][];
+			/** Format: date-time */
+			missingSince?: string | null;
+			model?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
+			/**
+			 * Format: uuid
+			 * @description An asset with the same name, offered for review (never merged by
+			 *     itself).
+			 */
+			possibleAssetId?: string | null;
+			possibleAssetName?: string | null;
+			primaryMac?: string | null;
+			serial?: string | null;
+			/** @description What it offers: `{ openTcp, http, mdns, ssdp, netbios, snmp }`. */
+			services: Record<string, never>;
+			/** Format: uuid */
+			siteId?: string | null;
+			siteName?: string | null;
+			snmpEngineId?: string | null;
+			/**
+			 * @description `new` (waiting for review), `approved` (kept as an asset),
+			 *     `ignored`, or `managed` (an agent's own asset).
+			 */
+			status: string;
+			/** @description The asset type key it looks like, e.g. `switch`. */
+			suggestedType: string;
+			suggestedTypeName?: string | null;
+			sysDescr?: string | null;
+			sysName?: string | null;
+			sysObjectId?: string | null;
+			vendor?: string | null;
+			/** Format: int32 */
+			version: number;
+		};
+		/** @description A MAC address seen on a device. */
+		DiscoveredDeviceMac: {
+			mac: string;
+			/** @description Assigned by its maker (randomised ones are never matched on). */
+			universal: boolean;
+			/** @description `neighbour`, `snmp_if`, `fdb`, `nbstat`, `dhcp` or `api`. */
+			via: string;
+		};
+		DiscoveredDevicePage: {
+			counts: components['schemas']['DiscoveryCounts'];
+			items: components['schemas']['DiscoveredDevice'][];
+		};
+		/** @description How to keep a device. */
+		DiscoveryApproveInput: {
+			/**
+			 * Format: uuid
+			 * @description Keep it as this existing asset instead of making one.
+			 */
+			mergeInto?: string | null;
+			/**
+			 * @description The asset type to make (a key, e.g. `switch`); default: the
+			 *     suggested one.
+			 */
+			typeKey?: string | null;
+			/**
+			 * Format: int32
+			 * @description The version you read.
+			 */
+			version?: number | null;
+		};
+		/**
+		 * @description Several devices approved (each as its suggested type, or `typeKey`) or
+		 *     ignored at once.
+		 */
+		DiscoveryBulkInput: {
+			/** @description `approve` or `ignore`. */
+			action: string;
+			/** @description At most 200. */
+			ids: string[];
+			reason?: string | null;
+			typeKey?: string | null;
+		};
+		/** @description A device a bulk decision skipped, and why. */
+		DiscoveryBulkProblem: {
+			/** Format: uuid */
+			id: string;
+			reason: string;
+		};
+		DiscoveryBulkResult: {
+			done: components['schemas']['DiscoveredDevice'][];
+			problems: components['schemas']['DiscoveryBulkProblem'][];
+		};
+		/** @description How many devices have each status (of those you can see). */
+		DiscoveryCounts: {
+			/** Format: int64 */
+			approved: number;
+			/** Format: int64 */
+			ignored: number;
+			/** Format: int64 */
+			managed: number;
+			/** Format: int64 */
+			new: number;
+		};
+		/** @description One reason for a type. */
+		DiscoveryEvidence: {
+			/** @description What it said, e.g. "LLDP capabilities: bridge, router". */
+			detail: string;
+			/**
+			 * @description What was looked at: `lldp`, `sys_services`, `sys_object_id`,
+			 *     `snmp_mib`, `port`, `mdns`, `ssdp`, `http`, `vendor`, `interfaces`.
+			 */
+			signal: string;
+			/** @description The asset type it points to. */
+			type: string;
+			/** Format: int32 */
+			weight: number;
+		};
+		/** @description Why a device is set aside. */
+		DiscoveryIgnoreInput: {
+			/** @description e.g. "Guest phone". */
+			reason?: string | null;
+			/** Format: int32 */
+			version?: number | null;
+		};
 		DisqualifyRequest: {
 			reason: string;
 			/** Format: int32 */
@@ -48438,6 +48739,35 @@ export interface operations {
 			};
 		};
 	};
+	asset_network: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssetNetwork'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	relate_asset: {
 		parameters: {
 			query?: never;
@@ -53889,6 +54219,210 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['WorkType'][];
+				};
+			};
+		};
+	};
+	list_discovered_devices: {
+		parameters: {
+			query?: {
+				/** @description `new` (waiting for review), `approved`, `ignored` or `managed`. */
+				status?: string | null;
+				orgId?: string | null;
+				siteId?: string | null;
+				/** @description A suggested asset type's key, e.g. `switch`. */
+				type?: string | null;
+				/** @description Only devices not seen lately. */
+				missing?: boolean | null;
+				/** @description Name, hostname, IP, MAC, vendor or model contains this. */
+				q?: string | null;
+				/** @description Default 200, at most 1000. */
+				limit?: number | null;
+				offset?: number | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveredDevicePage'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	decide_discovered_devices: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DiscoveryBulkInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryBulkResult'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_discovered_device: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveredDevice'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	approve_discovered_device: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DiscoveryApproveInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveredDevice'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	ignore_discovered_device: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DiscoveryIgnoreInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveredDevice'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	restore_discovered_device: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveredDevice'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};

@@ -7,14 +7,15 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const client = api(event);
 	const path = { params: { path: { id: event.params.id } } };
-	const [asset, impact, types, map, tickets, warranties, formats] = await Promise.all([
+	const [asset, impact, types, map, tickets, warranties, formats, network] = await Promise.all([
 		client.GET('/api/v1/assets/{id}', path),
 		client.GET('/api/v1/assets/{id}/impact', path),
 		client.GET('/api/v1/asset-types'),
 		client.GET('/api/v1/assets/{id}/map', path),
 		client.GET('/api/v1/assets/{id}/tickets', path),
 		client.GET('/api/v1/assets/{id}/warranties', path),
-		client.GET('/api/v1/asset-labels/formats')
+		client.GET('/api/v1/asset-labels/formats'),
+		client.GET('/api/v1/assets/{id}/network', path)
 	]);
 	if (!asset.data) error(asset.response.status === 404 ? 404 : 503, 'Could not load the asset.');
 	// Assets it can relate to: those of its organization (search narrows).
@@ -39,6 +40,7 @@ export const load: PageServerLoad = async (event) => {
 		tickets: tickets.data ?? [],
 		warranties: warranties.data ?? [],
 		labelFormats: formats.data ?? [],
+		network: network.data ?? null,
 		type: (types.data ?? []).find((t) => t.id === asset.data.typeId) ?? null,
 		candidates
 	};

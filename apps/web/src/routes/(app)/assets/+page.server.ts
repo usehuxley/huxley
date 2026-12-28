@@ -51,7 +51,8 @@ export const load: PageServerLoad = async (event) => {
 		labelFormats: formats.data ?? [],
 		orgs: (orgs.data ?? []).map((o) => ({ value: o.id, label: o.name })),
 		canWrite: user.grantedPermissions.includes('asset:write'),
-		canConfigure: user.grantedPermissions.includes('cmdb:configure')
+		canConfigure: user.grantedPermissions.includes('cmdb:configure'),
+		canDiscover: user.grantedPermissions.includes('discovery:read')
 	};
 };
 

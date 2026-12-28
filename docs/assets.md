@@ -106,7 +106,7 @@ Linking needs permission to work the ticket (`ticket:write`) and to see the asse
 
 ### Asset types
 
-Huxley comes with Workstation, Server, Switch, Router, Firewall, Access Point, Other Network Device, Printer, UPS, NAS, Camera, VoIP Phone, IoT Device, Mobile Device, SaaS Tenant, License, Domain, Certificate, Application, Unidentified Device and Other. Each type has an icon that lists and maps show. The network types (Switch to Unidentified Device) are the ones [network discovery](discovery.md) suggests for devices it finds.
+Huxley comes with Workstation, Server, Switch, Router, Firewall, Access Point, Other Network Device, Printer, UPS, NAS, Camera, VoIP Phone, IoT Device, Mobile Device, SaaS Tenant, License, Domain, Certificate, Application, Unidentified Device and Other. Each type has an icon that lists and maps show. The network types (Switch to Unidentified Device) are the ones [network discovery](discovery.md) suggests for devices it finds. Devices it finds wait under **Assets → Discovery** for you to approve, merge or ignore; assets it knows show a **Network** card.
 
 1. Go to **Clients → Assets** and click **Asset Types** (needs `cmdb:configure`).
 2. Click **New Type**, or **Edit** on an existing one.
