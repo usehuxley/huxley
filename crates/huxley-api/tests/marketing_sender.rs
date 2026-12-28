@@ -68,8 +68,19 @@ async fn setup(pools: TestPools) -> Setup {
             ],
         ),
         (
+            "spf.provider.example".to_owned(),
+            vec!["v=spf1 ip4:192.0.2.0/24 include:more.provider.example -all".to_owned()],
+        ),
+        (
+            "more.provider.example".to_owned(),
+            vec!["v=spf1 ip6:2001:db8::/32 -all".to_owned()],
+        ),
+        (
             "s1._domainkey.mail.example".to_owned(),
-            vec!["v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEB".to_owned()],
+            vec![format!(
+                "v=DKIM1; k=rsa; p={}",
+                include_str!("../../huxley-marketing/testdata/dkim/rsa1536.b64").trim()
+            )],
         ),
     ])));
     state.dns_check = Arc::new(huxley_api::marketing_sender_routes::DnsCheck::new(
@@ -280,6 +291,12 @@ async fn the_marketing_mailer_and_the_dns_check() {
         check["spf"]["found"],
         json!(["v=spf1 include:spf.provider.example ~all"])
     );
+    // The include chain is followed and counted (sc-376).
+    assert_eq!(check["spf"]["lookups"], 2, "{check}");
+    assert_eq!(
+        check["spf"]["followed"][1], "more.provider.example: v=spf1 ip6:2001:db8::/32 -all",
+        "{check}"
+    );
     assert!(check["dkim"].is_null(), "{check}");
     assert_eq!(check["dmarc"]["status"], "missing", "{check}");
     assert_eq!(check["dmarc"]["name"], "_dmarc.mail.example");
@@ -297,7 +314,10 @@ async fn the_marketing_mailer_and_the_dns_check() {
             Some(json!({ "dkimSelector": "S1" })),
         )
         .await;
-    assert_eq!(check["dkim"]["status"], "ok", "{check}");
+    // A 1536-bit key: a warning (sc-376).
+    assert_eq!(check["dkim"]["status"], "warning", "{check}");
+    assert_eq!(check["dkim"]["keyBits"], 1536, "{check}");
+    assert_eq!(check["dkim"]["keyType"], "rsa", "{check}");
     assert_eq!(check["dkim"]["name"], "s1._domainkey.mail.example");
     // Only TXT records of a domain Huxley sends or receives for, with a
     // plain selector.

@@ -62,8 +62,9 @@ Not in scope: OS fingerprinting by packet crafting, SYN or UDP port scanning, ba
 
 ### 2. Which agent scans: collectors
 
-- A **discovery profile** belongs to an organization (a client) and usually a CRM site. It names its **collectors**: ordered agent devices of that org or one of its ancestors (the same `for_org` rule as ADR-151 tunnels). Each collector must report discovery as enabled in its heartbeat.
+- A **discovery profile** belongs to an organization (a client) and usually a CRM site. It names its **collectors**: up to 8 ordered agent devices of **that organization only** (amended in D4: a provider's device is never a client's collector, shared or not, so nobody at a client can point a scan at the provider's network; the device's signed job also names its own organization, which the core checks). Each collector must report discovery as enabled in its heartbeat.
 - `core.discovery.scan` sends the job to the first collector that is online (heartbeat within 3 minutes) and has discovery enabled. If the job isn't picked up within `pickup_secs` (default 120), it is reissued to the next collector, with a new job ID. The old one expires on the device anyway.
+  - D4: the server's agent upkeep does the reissuing (so scans started with `wait: false` and from the API fail over too), once per collector in a chain (`discovery_scans.chain_id`). The old scan is marked `expired` with `reissued_as`, isn't announced, and takes no more reports or results.
 - One running scan per collector. Profiles at a site with no collector show "No collector" in the UI.
 - Suggested collector: the site's agent devices with `[discovery]` on, a server preferred over a workstation, and always on.
 

@@ -566,6 +566,9 @@ impl<'a> Walker<'a> {
             | Step::DiscoveryListDevices(_)
             | Step::DiscoveryApprove(_)
             | Step::DiscoveryIgnore(_)
+            | Step::DiscoveryScan(_)
+            | Step::DiscoveryListProfiles(_)
+            | Step::DiscoveryMissingDevices(_)
             | Step::StoryMove(_)
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
@@ -1270,6 +1273,9 @@ fn with_block(step: &Step) -> Json {
         Step::DiscoveryListDevices(s) => serde_json::to_value(&s.devices),
         Step::DiscoveryApprove(s) => serde_json::to_value(&s.approve),
         Step::DiscoveryIgnore(s) => serde_json::to_value(&s.ignore),
+        Step::DiscoveryScan(s) => serde_json::to_value(&s.scan),
+        Step::DiscoveryListProfiles(s) => serde_json::to_value(&s.profiles),
+        Step::DiscoveryMissingDevices(s) => serde_json::to_value(&s.missing),
         Step::StoryMove(s) => serde_json::to_value(&s.story),
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),

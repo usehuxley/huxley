@@ -10,7 +10,7 @@ use axum::extract::{Form, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use huxley_email::{
-    EmailConfig, EmailError, EmailTransport, GraphConfig, Mailer, Reply, action_email,
+    EmailConfig, EmailError, EmailTransport, GraphConfig, Mailer, Reply, Sender, action_email,
 };
 use secrecy::SecretString;
 use serde_json::{Value, json};
@@ -130,6 +130,42 @@ async fn mail_goes_out_through_graph_as_the_from_mailbox() {
     assert!(mime.contains("To: ada@acme.example"), "{mime}");
     assert!(mime.contains("Subject: Sign in to Huxley"), "{mime}");
     assert!(mime.contains("huxley@contoso.example>"), "{mime}");
+}
+
+/// Campaign email (sc-376): Graph can't take a return path, so it's
+/// dropped, but the Message-ID and the bounce token header go in the MIME,
+/// which Exchange Online sends on as it is.
+#[tokio::test]
+async fn a_campaign_send_keeps_its_message_id_and_bounce_token() {
+    let (base, state) = mock().await;
+    let mailer = mailer(&base);
+    assert!(!mailer.keeps_return_path());
+    let mut email = action_email(
+        "ada@acme.example",
+        "News",
+        "Hi",
+        "Body",
+        "Go",
+        "https://x/",
+        "",
+    );
+    email.sender = Some(Sender {
+        from: "News <news@contoso.example>".into(),
+        reply_to: None,
+        return_path: Some("bounces+00ff@contoso.example".into()),
+        bounce_token: Some("00ff".into()),
+    });
+    email.message_id = Some("hxm.00ff@contoso.example".into());
+    mailer.send(email).await.unwrap();
+    let graph = state.lock().unwrap();
+    let (user, _, _, mime) = &graph.sent[0];
+    assert_eq!(user, "news@contoso.example");
+    assert!(
+        mime.contains("Message-ID: <hxm.00ff@contoso.example>"),
+        "{mime}"
+    );
+    assert!(mime.contains("X-Huxley-Bounce-Token: 00ff"), "{mime}");
+    assert!(!mime.contains("bounces+00ff"), "{mime}");
 }
 
 #[tokio::test]

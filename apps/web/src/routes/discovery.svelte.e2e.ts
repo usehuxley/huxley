@@ -194,4 +194,87 @@ test.describe('network discovery', () => {
 		await expect(network).toContainText(`00:c0:b7:00:${octets(stamp)}`);
 		await expect(page.getByText('10.42.0.20').first()).toBeVisible();
 	});
+
+	test('a client is opted in and its profiles are made, changed and deleted', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const made = await api.post('/api/v1/orgs', {
+			data: {
+				parentId: orgs.find((o) => o.parentId === null)!.id,
+				kind: 'client',
+				name: `Scanned ${stamp}`
+			}
+		});
+		const { id: client } = (await made.json()) as { id: string };
+		await api.dispose();
+		await signIn(page);
+
+		// The client's Assets tab: network discovery is off until it's opted in.
+		await gotoHydrated(page, `/clients/${client}?tab=assets`);
+		const toggle = page.getByRole('switch', { name: 'Network discovery for this client' });
+		await expect(toggle).not.toBeChecked();
+		await toggle.check();
+		await expect(page.getByText('Network discovery is on for this client.')).toBeVisible();
+		await gotoHydrated(page, `/clients/${client}?tab=assets`);
+		await expect(toggle).toBeChecked();
+		await page.getByRole('link', { name: 'Set Up Profiles' }).click();
+		await expect(page.getByRole('tab', { name: 'Profiles (0)' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+
+		// A profile for it; the client has no agent devices to collect with yet.
+		await page.getByRole('button', { name: 'New Profile' }).click();
+		const editor = page.getByRole('dialog', { name: 'New Discovery Profile' });
+		await editor.getByLabel('Client').selectOption({ label: `Scanned ${stamp}` });
+		await expect(editor.getByText('This client has no agent devices yet.')).toBeVisible();
+		await editor.getByLabel('Name', { exact: true }).fill(`Office ${stamp}`);
+		await editor.getByLabel('Ranges').fill('192.168.50.0/24');
+		await editor.getByLabel('Exclude').fill('192.168.50.128/25');
+		await editor.getByLabel('Ping').uncheck();
+		await editor.getByRole('textbox', { name: 'TCP Ports' }).fill('22, 443');
+		await editor.getByRole('button', { name: 'Save Profile' }).click();
+		await expect(page.getByText(`Office ${stamp} saved.`)).toBeVisible();
+		const profile = page
+			.getByRole('list', { name: 'Discovery profiles' })
+			.getByRole('listitem', { name: `Office ${stamp}` });
+		await expect(profile).toContainText('192.168.50.0/24 · not 192.168.50.128/25');
+		await expect(profile).not.toContainText('Ping');
+		await expect(profile.getByText('No Collector')).toBeVisible();
+		await expect(profile.getByRole('button', { name: `Scan Office ${stamp} now` })).toBeDisabled();
+
+		// A bad range is refused and says why.
+		await profile.getByRole('button', { name: 'Edit' }).click();
+		const edit = page.getByRole('dialog', { name: `Edit Office ${stamp}` });
+		await edit.getByLabel('Ranges').fill('not-a-network');
+		await edit.getByRole('button', { name: 'Save Profile' }).click();
+		await expect(page.getByText(/not-a-network/).last()).toBeVisible();
+		await edit.getByLabel('Ranges').fill('192.168.60.0/24');
+		await edit.getByLabel('Exclude').fill('');
+		await edit.getByRole('button', { name: 'Save Profile' }).click();
+		await expect(page.getByText(`Office ${stamp} saved.`)).toBeVisible();
+		await expect(profile).toContainText('192.168.60.0/24');
+
+		// No scans have run.
+		await page.getByRole('tab', { name: 'Scans' }).click();
+		await expect(page.getByText('No scans yet')).toBeVisible();
+
+		// Deleted.
+		await page.getByRole('tab', { name: /^Profiles/ }).click();
+		await profile.getByRole('button', { name: 'Delete' }).click();
+		await page
+			.getByRole('dialog', { name: `Delete Office ${stamp}` })
+			.getByRole('button', { name: 'Delete' })
+			.click();
+		await expect(page.getByText('Profile deleted. Its scans are kept.')).toBeVisible();
+		await expect(page.getByText('No profiles yet')).toBeVisible();
+	});
 });

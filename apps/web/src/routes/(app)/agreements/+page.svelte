@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
+	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { CircleDot, Plus } from '@lucide/svelte';
 	import { Badge, Button, Card, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
@@ -9,6 +10,7 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	let packMessage = $derived(form && 'packMessage' in form ? (form.packMessage ?? null) : null);
 	let dialog: { start: (a: null) => void } | undefined = $state();
 
 	// svelte-ignore state_referenced_locally
@@ -39,6 +41,16 @@
 <PageTitle title="Agreements" />
 
 <div class="flex flex-col gap-5">
+	{#if packMessage || data.setup.packs.some((p) => !p.active)}
+		<div class="flex flex-col gap-2">
+			<ModulePacksBanner
+				module="contracts"
+				packs={data.setup.packs}
+				canInstall={data.setup.canInstall}
+				message={packMessage}
+			/>
+		</div>
+	{/if}
 	<div class="flex flex-wrap items-start justify-between gap-4">
 		<div>
 			<h1 class="text-[26px] leading-tight font-extrabold tracking-tight text-fg">Agreements</h1>
