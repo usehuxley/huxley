@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, request, test, type Page } from '@playwright/test';
 import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
 import { encryptForRequest } from '@usehuxley/ui/secret-links';
@@ -152,6 +153,59 @@ test.describe('credential vault', () => {
 		expect((await download).suggestedFilename()).toBe('vpn.pem');
 		await reloadHydrated(page);
 		await expect(page.getByRole('list', { name: 'Passwords' })).toContainText('Last revealed');
+	});
+
+	test('a file is uploaded from Edit, downloaded and replaced', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const client = await setUp(stamp);
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const made = await api.post('/api/v1/vault/items', {
+			data: { orgId: client, name: `Router ${stamp}`, kind: 'other' }
+		});
+		expect(made.status(), await made.text()).toBe(201);
+		await api.dispose();
+
+		await signIn(page);
+		await gotoHydrated(page, `/clients/${client}?tab=vault`);
+		const list = page.getByRole('list', { name: 'Passwords' });
+		await expect(list).toContainText(`Router ${stamp}`);
+		await page.getByRole('button', { name: `Edit Router ${stamp}` }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('File', { exact: true }).setInputFiles({
+			name: 'router.conf',
+			mimeType: 'text/plain',
+			buffer: Buffer.from(`config-${stamp}`)
+		});
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Saved.')).toBeVisible();
+		await expect(list).toContainText('router.conf');
+		await expect(page.locator('body')).not.toContainText(`config-${stamp}`);
+
+		// Downloaded as it was sent.
+		await list.getByRole('button', { name: `Download the file of Router ${stamp}` }).click();
+		await page.getByLabel('Reason').fill('Restoring the router');
+		const download = page.waitForEvent('download');
+		await page.getByRole('dialog').getByRole('button', { name: 'Download' }).click();
+		const file = await download;
+		expect(file.suggestedFilename()).toBe('router.conf');
+		const path = await file.path();
+		expect(readFileSync(path, 'utf8')).toBe(`config-${stamp}`);
+
+		// Another file replaces it.
+		await page.getByRole('button', { name: `Edit Router ${stamp}` }).click();
+		await expect(page.getByRole('dialog').getByText('Replaces router.conf')).toBeVisible();
+		await page
+			.getByRole('dialog')
+			.getByLabel('File', { exact: true })
+			.setInputFiles({ name: 'router-v2.conf', mimeType: 'text/plain', buffer: Buffer.from('v2') });
+		await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+		await expect(list).toContainText('router-v2.conf');
+		await reloadHydrated(page);
+		await expect(page.getByRole('list', { name: 'Passwords' })).toContainText('router-v2.conf');
 	});
 
 	test("a client's documentation lists its articles", async ({ page }) => {

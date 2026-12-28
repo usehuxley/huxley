@@ -18456,6 +18456,28 @@ export interface paths {
 		patch: operations['update_vault_item'];
 		trace?: never;
 	};
+	'/api/v1/vault/items/{id}/file': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Puts a file on an item (`vault:manage`, sc-359), replacing any it held:
+		 *     multipart, with the file in `file`. Sealed with the organization's
+		 *     data key like a secret request's file (at most 10 MiB); the audit
+		 *     record has its name and size, never its bytes.
+		 */
+		post: operations['upload_vault_file'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/vault/items/{id}/file/reveal': {
 		parameters: {
 			query?: never;
@@ -76351,6 +76373,56 @@ export interface operations {
 				};
 			};
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	upload_vault_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		/** @description `file`: the file */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VaultItemView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			413: {
 				headers: {
 					[name: string]: unknown;
 				};
