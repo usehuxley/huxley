@@ -238,9 +238,10 @@ impl Engine {
             Step::HttpRequest(_) => crate::pages::request_step(&self.egress, input, false)
                 .await
                 .into(),
-            Step::GraphqlRequest(_) => crate::pages::request_step(&self.egress, input, true)
-                .await
-                .into(),
+            Step::GraphqlRequest(_) => match self.graphql_step(run_id, org_id, input).await {
+                Ok(result) => result.into(),
+                Err(e) => Executed::Failed(error("internal", e.to_string())),
+            },
             Step::FeedRead(_) => crate::feed::read(&self.egress, input).await.into(),
             Step::IntegrationAction(_) => match self.call_action(run_id, org_id, input).await {
                 Ok(Ok(output)) => Executed::Done(output),

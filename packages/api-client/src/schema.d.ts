@@ -9829,6 +9829,71 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/graphql': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds a GraphQL API as an integration (`integration:manage` there). Its
+		 *     connections then hold the credentials, as for any integration;
+		 *     `graphql.request` steps call it with `api: <key>`.
+		 */
+		post: operations['create_graphql_api'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql/apis': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The GraphQL APIs workflows in an organization can call (the nearest
+		 *     integration with each key, when it's a GraphQL API), with the
+		 *     connections it can use. For the workflow editor.
+		 */
+		get: operations['list_available_graphql_apis'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql/schema': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A GraphQL API's queries and mutations, introspected now through the
+		 *     connection a workflow in the organization would use, each with a
+		 *     template to start from. It calls the API with the connection's
+		 *     credentials, so it needs `workflow:write` there, as a test run would.
+		 *     Never cached: what a schema shows can depend on the connection.
+		 */
+		get: operations['read_graphql_schema'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/mcp': {
 		parameters: {
 			query?: never;
@@ -11608,6 +11673,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/marketing/mailer': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Marketing email's own mailer account, if one is set up. `enabled`
+		 *     says whether marketing email can go out at all (through it, or the
+		 *     system mailer).
+		 */
+		get: operations['get_marketing_mailer'];
+		/** Saves marketing email's own mailer account; it's used at once. */
+		put: operations['put_marketing_mailer'];
+		post?: never;
+		/** Removes it: marketing email goes through the system mailer again. */
+		delete: operations['delete_marketing_mailer'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/mailer/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Tries settings without saving them: connects, signs in, and sends a
+		 *     test message. Leave `secret` out to use the saved one.
+		 */
+		post: operations['test_marketing_mailer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/marketing/settings': {
 		parameters: {
 			query?: never;
@@ -11618,6 +11726,28 @@ export interface paths {
 		get: operations['get_marketing_settings'];
 		put: operations['update_marketing_settings'];
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/marketing/settings/dns-check': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Looks up the sending domain's SPF, DKIM and DMARC records and says
+		 *     what's missing. Only for a domain Huxley sends or receives for (the
+		 *     mailers', the mailboxes', or one added to the sending domains); 10
+		 *     checks a minute per person.
+		 */
+		post: operations['check_marketing_sender_dns'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -18456,6 +18586,28 @@ export interface paths {
 		patch: operations['update_vault_item'];
 		trace?: never;
 	};
+	'/api/v1/vault/items/{id}/file': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Puts a file on an item (`vault:manage`, sc-359), replacing any it held:
+		 *     multipart, with the file in `file`. Sealed with the organization's
+		 *     data key like a secret request's file (at most 10 MiB); the audit
+		 *     record has its name and size, never its bytes.
+		 */
+		post: operations['upload_vault_file'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/vault/items/{id}/file/reveal': {
 		parameters: {
 			query?: never;
@@ -24497,6 +24649,7 @@ export interface components {
 			 *     below it.
 			 */
 			orgId?: string | null;
+			signup?: components['schemas']['LinkSignup'] | null;
 		};
 		CreateLocationRequest: {
 			location: components['schemas']['InventoryLocationInput'];
@@ -27344,6 +27497,106 @@ export interface components {
 			 */
 			user?: string | null;
 		};
+		/** @description A GraphQL API a workflow in some organization can call: for pickers. */
+		GraphqlApiOption: {
+			/**
+			 * @description The connections the organization can use: its own, then shared
+			 *     ones above it. The first is what a step without `connection` uses.
+			 */
+			connections: components['schemas']['McpConnectionOption'][];
+			description?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** @description What a step's `api` says. */
+			key: string;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description Its endpoint (connections may use another). */
+			url?: string | null;
+		};
+		/**
+		 * @description A new GraphQL API: written as a GraphQL API document and imported like
+		 *     a spec.
+		 */
+		GraphqlApiRequest: {
+			/** @description How its connections authenticate. */
+			auth: components['schemas']['GraphqlAuth'];
+			description?: string | null;
+			/** @description Defaults to one made from the name. */
+			key?: string | null;
+			name: string;
+			/** Format: uuid */
+			orgId: string;
+			/** @description The API's endpoint, e.g. `https://api.example.com/graphql`. */
+			url: string;
+		};
+		GraphqlArgument: {
+			description?: string | null;
+			name: string;
+			required: boolean;
+			/** @description In GraphQL notation, e.g. `ID!`. */
+			type: string;
+		};
+		/** @description How a new GraphQL API's connections authenticate (Add GraphQL API). */
+		GraphqlAuth:
+			| {
+					/** @enum {string} */
+					type: 'none';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'bearer';
+			  }
+			| {
+					name: string;
+					/** @enum {string} */
+					type: 'header';
+			  }
+			| {
+					/** @enum {string} */
+					type: 'basic';
+			  }
+			| {
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2ClientCredentials';
+			  }
+			| {
+					authorizationUrl: string;
+					scopes?: string[];
+					tokenUrl: string;
+					/** @enum {string} */
+					type: 'oauth2';
+			  };
+		/** @description One root field: a query or a mutation. */
+		GraphqlOperation: {
+			args: components['schemas']['GraphqlArgument'][];
+			description?: string | null;
+			name: string;
+			/** @description What it returns, in GraphQL notation, e.g. `[Issue!]!`. */
+			returns: string;
+			/**
+			 * @description A query (or mutation) that calls it, with a variable per argument
+			 *     and a selection of the returned type's simple fields.
+			 */
+			template: string;
+			/** @description The template's variables: each argument, `null` to fill in. */
+			variables: Record<string, never>;
+		};
+		/** @description A schema's operations, for the editor. */
+		GraphqlSchema: {
+			/**
+			 * Format: uuid
+			 * @description The connection it was read through.
+			 */
+			connectionId: string;
+			mutations: components['schemas']['GraphqlOperation'][];
+			queries: components['schemas']['GraphqlOperation'][];
+			/** @description More operations than were kept. */
+			truncated: boolean;
+		};
 		GrcVendor: {
 			criticality: components['schemas']['GrcVendorCriticality'];
 			dataHandled?: string | null;
@@ -28013,6 +28266,7 @@ export interface components {
 			authKinds: string[];
 			/**
 			 * @description `api` (from an OpenAPI spec), `mcp` (an MCP server, ADR-137),
+			 *     `graphql` (a GraphQL API, ADR-159),
 			 *     `ai` (an AI provider, ADR-140), `storage` (S3 or Azure Blob,
 			 *     ADR-142) or `database` (ADR-143).
 			 */
@@ -29062,6 +29316,12 @@ export interface components {
 			/** Format: uuid */
 			articleId: string;
 		};
+		/** @description A sign-up form, and which of this form's fields it takes. */
+		LinkSignup: {
+			fields: components['schemas']['SignupFields'];
+			/** Format: uuid */
+			formId: string;
+		};
 		/** @description The teams a link can be narrowed to, by name. */
 		LinkTeam: {
 			/** Format: uuid */
@@ -29089,6 +29349,12 @@ export interface components {
 			orgId: string;
 			/** Format: date-time */
 			revokedAt?: string | null;
+			signupFields?: components['schemas']['SignupFields'] | null;
+			/**
+			 * Format: uuid
+			 * @description The marketing sign-up form people may also sign up on (sc-337).
+			 */
+			signupFormId?: string | null;
 		};
 		/** @description Another ticket linked to this one. */
 		LinkedTicket: {
@@ -29430,6 +29696,41 @@ export interface components {
 		MarketingContactIds: {
 			contactIds: string[];
 		};
+		/** @description What the check found. */
+		MarketingDnsCheck: {
+			dkim?: components['schemas']['MarketingDnsRecord'] | null;
+			dmarc: components['schemas']['MarketingDnsRecord'];
+			domain: string;
+			spf: components['schemas']['MarketingDnsRecord'];
+		};
+		/** @description What to check. */
+		MarketingDnsCheckRequest: {
+			/**
+			 * @description The DKIM selector your mail provider gave you (e.g. `selector1`);
+			 *     without one, DKIM isn't checked.
+			 */
+			dkimSelector?: string | null;
+			/**
+			 * @description The domain: one Huxley sends or receives for. Default: the saved
+			 *     From address's.
+			 */
+			domain?: string | null;
+		};
+		/** @description One record checked. */
+		MarketingDnsRecord: {
+			/** @description What to do, when it isn't `ok`. */
+			advice?: string | null;
+			/** @description The matching TXT records found. */
+			found: string[];
+			/** @description The name looked up, e.g. `_dmarc.example.com`. */
+			name: string;
+			status: components['schemas']['MarketingDnsStatus'];
+		};
+		/**
+		 * @description How a record looks.
+		 * @enum {string}
+		 */
+		MarketingDnsStatus: 'ok' | 'warning' | 'missing' | 'error';
 		MarketingList: {
 			/** Format: date-time */
 			createdAt: string;
@@ -33001,6 +33302,7 @@ export interface components {
 			schema: {
 				[key: string]: unknown;
 			};
+			signup?: components['schemas']['PublicSignup'] | null;
 			ui: {
 				[key: string]: unknown;
 			};
@@ -33015,10 +33317,19 @@ export interface components {
 			/** Format: int32 */
 			score?: number | null;
 		};
+		/** @description A sign-up offered with the form. */
+		PublicSignup: {
+			/** @description What people agree to, by the box they tick. */
+			consentText: string;
+			/** @description The field the email address comes from. */
+			emailField: string;
+		};
 		PublicSubmission: {
 			answers: {
 				[key: string]: unknown;
 			};
+			/** @description They ticked the sign-up's consent box (links with a sign-up). */
+			consent?: boolean;
 		};
 		/** @description A survey as its answer link shows it. */
 		PublicSurvey: {
@@ -33617,6 +33928,8 @@ export interface components {
 		};
 		/** @description Only that it was received: nothing about the runs. */
 		Received: {
+			/** @description A sign-up was made and waits for the emailed confirmation link. */
+			confirmEmail?: boolean;
 			received: boolean;
 		};
 		/** @enum {string} */
@@ -36874,6 +37187,14 @@ export interface components {
 			 * @description When the client was last asked to sign, if they haven't since.
 			 */
 			requestedAt?: string | null;
+		};
+		/** @description Which of the form's fields a sign-up takes its values from. */
+		SignupFields: {
+			company?: string | null;
+			/** @description The email address (required). */
+			email: string;
+			firstName?: string | null;
+			lastName?: string | null;
 		};
 		SimilarTickets: {
 			/**
@@ -58801,6 +59122,101 @@ export interface operations {
 			};
 		};
 	};
+	create_graphql_api: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlApiRequest'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_available_graphql_apis: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlApiOption'][];
+				};
+			};
+		};
+	};
+	read_graphql_schema: {
+		parameters: {
+			query: {
+				/** @description The organization a workflow belongs to. */
+				orgId: string;
+				/** @description The GraphQL API's integration key. */
+				api: string;
+				/** @description A connection key; default the nearest the organization can use. */
+				connection?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlSchema'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	create_mcp_server: {
 		parameters: {
 			query?: never;
@@ -62546,6 +62962,120 @@ export interface operations {
 			};
 		};
 	};
+	get_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailSettingsView'];
+				};
+			};
+		};
+	};
+	put_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EmailSettingsRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailSettingsView'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_marketing_mailer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['EmailTestRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['EmailTestResult'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_marketing_settings: {
 		parameters: {
 			query?: never;
@@ -62584,6 +63114,45 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['MarketingSettings'];
+				};
+			};
+		};
+	};
+	check_marketing_sender_dns: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MarketingDnsCheckRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['MarketingDnsCheck'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -76351,6 +76920,56 @@ export interface operations {
 				};
 			};
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	upload_vault_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		/** @description `file`: the file */
+		requestBody?: {
+			content: {
+				'multipart/form-data': unknown;
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['VaultItemView'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			413: {
 				headers: {
 					[name: string]: unknown;
 				};

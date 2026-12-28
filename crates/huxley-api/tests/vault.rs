@@ -2,6 +2,7 @@
 //! who may see, reveal and manage client secrets, and the reveal trail.
 
 use axum::body::Body;
+use base64::Engine as _;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt as _;
 use huxley_api::{ApiConfig, AppState, router};
@@ -444,4 +445,111 @@ async fn script_slots_allow_only_items_you_can_see_with_a_secret() {
     let (status, body) = draft(&admin, &[&ours]).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["draft"]["secrets"], slots(&[&ours]));
+}
+
+/// Uploads `data` as an item's file (multipart, sc-359).
+async fn upload(s: &Setup, cookie: &str, id: &str, name: &str, data: &[u8]) -> (StatusCode, Value) {
+    let boundary = "huxley-vault-test-boundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/x-pem-file\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(data);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let req = Request::post(format!("/api/v1/vault/items/{id}/file"))
+        .header("x-requested-with", "huxley")
+        .header("cookie", cookie)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let res = s.app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn managers_upload_a_file_from_edit_and_others_cannot() {
+    let Some(s) = setup().await else { return };
+    let p = people(&s).await;
+    let item = s
+        .ok(
+            &p.tech,
+            "POST",
+            "/api/v1/vault/items",
+            Some(json!({ "orgId": s.provider, "name": "VPN certificate", "kind": "other" })),
+        )
+        .await;
+    let id = item["id"].as_str().unwrap().to_owned();
+    let pem = b"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+
+    // Readers can't, nor can a technician of another client.
+    for cookie in [&p.reader, &p.outsider] {
+        let (status, _) = upload(&s, cookie, &id, "vpn.pem", pem).await;
+        assert!(
+            matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+            "{status}"
+        );
+    }
+
+    // A technician (vault:manage) can: the item shows its name and size,
+    // never its bytes, and it downloads as sent.
+    let (status, after) = upload(&s, &p.tech, &id, "C:\\certs\\vpn.pem", pem).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["fileName"], "vpn.pem");
+    assert_eq!(after["fileSize"], pem.len());
+    assert!(!after.to_string().contains("BEGIN CERTIFICATE"));
+    let file = s
+        .ok(
+            &p.tech,
+            "POST",
+            &format!("/api/v1/vault/items/{id}/file/reveal"),
+            Some(json!({ "reason": "Setting up the VPN" })),
+        )
+        .await;
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(file["data"].as_str().unwrap())
+            .unwrap(),
+        pem
+    );
+
+    // The audit record has the name and size, not the bytes.
+    let (details,): (Value,) = sqlx::query_as(
+        "SELECT details FROM audit_events WHERE action = 'vault.item_updated' AND target_id = $1 \
+          AND details->>'file' = 'set' ORDER BY occurred_at DESC, id DESC LIMIT 1",
+    )
+    .bind(Uuid::parse_str(&id).unwrap())
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        (details["fileName"].as_str(), details["fileSize"].as_u64()),
+        (Some("vpn.pem"), Some(pem.len() as u64))
+    );
+    assert!(!details.to_string().contains("BEGIN CERTIFICATE"));
+
+    // Nothing to keep, and too large, are refused.
+    let (status, _) = upload(&s, &p.tech, &id, "empty.txt", b"").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let big = vec![b'x'; huxley_vault::MAX_FILE_BYTES + 1];
+    let (status, _) = upload(&s, &p.tech, &id, "big.bin", &big).await;
+    assert!(
+        matches!(
+            status,
+            StatusCode::PAYLOAD_TOO_LARGE | StatusCode::UNPROCESSABLE_ENTITY
+        ),
+        "{status}"
+    );
+    // The file it held is still there.
+    let kept = s
+        .ok(&p.tech, "GET", &format!("/api/v1/vault/items/{id}"), None)
+        .await;
+    assert_eq!(kept["fileName"], "vpn.pem");
 }

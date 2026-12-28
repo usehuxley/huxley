@@ -122,6 +122,10 @@ pub struct Email {
     /// Sent from another address than the instance's (campaign email's
     /// marketing sender). Ignored for replies, which bring their own.
     pub sender: Option<Sender>,
+    /// The message's own Message-ID, without angle brackets (campaign
+    /// email, so bounce reports can be matched to it). None: one is made
+    /// up. Ignored for replies, which bring their own.
+    pub message_id: Option<String>,
 }
 
 /// Who a message is from, in place of the instance's From.
@@ -132,7 +136,8 @@ pub struct Sender {
     /// Where replies go, if not to `from`.
     pub reply_to: Option<String>,
     /// The envelope sender (`Return-Path`), where bounce reports go. SMTP
-    /// only: Microsoft Graph sends from the From mailbox.
+    /// only: Microsoft Graph sends from the From mailbox (see
+    /// [`Mailer::keeps_return_path`]).
     pub return_path: Option<String>,
 }
 
@@ -174,6 +179,11 @@ enum Transport {
     Memory(Arc<Mutex<Vec<Email>>>),
     /// Whatever mailer was last set on its [`LiveMailer`].
     Live(Arc<RwLock<Mailer>>),
+    /// The first while it's enabled, else the second ([`Mailer::or`]).
+    Fallback(Arc<(Mailer, Mailer)>),
+    /// Set up, but its settings can't be used: every send fails, rather
+    /// than falling back ([`Mailer::broken`]).
+    Broken(Arc<String>),
     Disabled,
 }
 
@@ -191,6 +201,8 @@ impl std::fmt::Debug for Mailer {
             Transport::Graph(_) => "graph",
             Transport::Memory(_) => "memory",
             Transport::Live(_) => "live",
+            Transport::Fallback(_) => "fallback",
+            Transport::Broken(_) => "broken",
             Transport::Disabled => "disabled",
         };
         f.debug_struct("Mailer")
@@ -216,7 +228,7 @@ impl LiveMailer {
     pub fn set(&self, mailer: Mailer) {
         // A live mailer inside a live mailer would never resolve.
         let mailer = match mailer.transport {
-            Transport::Live(_) => Mailer::disabled(),
+            Transport::Live(_) | Transport::Fallback(_) => Mailer::disabled(),
             _ => mailer,
         };
         *self
@@ -268,6 +280,15 @@ impl Mailer {
         })
     }
 
+    /// A mailer that's set up but can't be used (`why`): it counts as
+    /// enabled, so a [`Mailer::or`] doesn't fall back, and every send fails.
+    pub fn broken(why: &str) -> Self {
+        Self {
+            transport: Transport::Broken(Arc::new(why.to_owned())),
+            from: unused_from(),
+        }
+    }
+
     pub fn disabled() -> Self {
         Self {
             transport: Transport::Disabled,
@@ -287,13 +308,40 @@ impl Mailer {
         (mailer, store)
     }
 
+    /// Sends with `self` while it's enabled, else with `fallback`: e.g. a
+    /// marketing mailer that falls back to the instance's (sc-337).
+    #[must_use]
+    pub fn or(self, fallback: Mailer) -> Self {
+        Self {
+            transport: Transport::Fallback(Arc::new((self, fallback))),
+            from: unused_from(),
+        }
+    }
+
+    /// The mailer that actually sends: a live mailer's current one, a
+    /// fallback's enabled one.
+    fn resolved(&self) -> Mailer {
+        match &self.transport {
+            Transport::Live(shared) => LiveMailer(shared.clone()).current().resolved(),
+            Transport::Fallback(pair) => {
+                let first = pair.0.resolved();
+                if first.enabled() {
+                    first
+                } else {
+                    pair.1.resolved()
+                }
+            }
+            _ => self.clone(),
+        }
+    }
+
     /// The address it sends from (a live mailer's current one); none when
     /// it doesn't send.
     pub fn from_address(&self) -> Option<String> {
-        match &self.transport {
-            Transport::Disabled => None,
-            Transport::Live(shared) => LiveMailer(shared.clone()).current().from_address(),
-            _ => Some(self.from.email.to_string()),
+        let m = self.resolved();
+        match &m.transport {
+            Transport::Disabled | Transport::Broken(_) => None,
+            _ => Some(m.from.email.to_string()),
         }
     }
 
@@ -301,8 +349,19 @@ impl Mailer {
         match &self.transport {
             Transport::Disabled => false,
             Transport::Live(shared) => LiveMailer(shared.clone()).current().enabled(),
+            Transport::Fallback(pair) => pair.0.enabled() || pair.1.enabled(),
             _ => true,
         }
+    }
+
+    /// Whether messages go out with their [`Sender::return_path`] as the
+    /// envelope sender: SMTP does; Microsoft Graph sends from the From
+    /// mailbox, so bounce reports go there instead.
+    pub fn keeps_return_path(&self) -> bool {
+        matches!(
+            self.resolved().transport,
+            Transport::Smtp(_) | Transport::Memory(_)
+        )
     }
 
     /// Checks that the server accepts a connection and the login (SMTP),
@@ -310,9 +369,10 @@ impl Mailer {
     pub async fn check(&self) -> Result<(), EmailError> {
         match &self.transport {
             Transport::Disabled => Err(EmailError::Disabled),
+            Transport::Broken(why) => Err(EmailError::Send(why.to_string())),
             Transport::Memory(_) => Ok(()),
-            Transport::Live(shared) => {
-                let current = LiveMailer(shared.clone()).current();
+            Transport::Live(_) | Transport::Fallback(_) => {
+                let current = self.resolved();
                 Box::pin(current.check()).await
             }
             Transport::Graph(graph) => graph.token().await.map(|_| ()),
@@ -329,8 +389,9 @@ impl Mailer {
     pub async fn send(&self, email: Email) -> Result<(), EmailError> {
         match &self.transport {
             Transport::Disabled => Err(EmailError::Disabled),
-            Transport::Live(shared) => {
-                let current = LiveMailer(shared.clone()).current();
+            Transport::Broken(why) => Err(EmailError::Send(why.to_string())),
+            Transport::Live(_) | Transport::Fallback(_) => {
+                let current = self.resolved();
                 Box::pin(current.send(email)).await
             }
             Transport::Memory(store) => {
@@ -584,6 +645,12 @@ fn build(from: &Mailbox, email: Email) -> Result<Message, EmailError> {
     let to: Mailbox = email.to.parse().map_err(|_| EmailError::InvalidRecipient)?;
     let to_address = to.email.clone();
     let mut builder = Message::builder().to(to).subject(&email.subject);
+    if let (Some(id), None) = (&email.message_id, &email.reply) {
+        if id.contains(['<', '>', '\r', '\n', ' ', '\t']) || !id.contains('@') {
+            return Err(EmailError::Send("invalid Message-ID".into()));
+        }
+        builder = builder.message_id(Some(format!("<{id}>")));
+    }
     builder = match (&email.reply, &email.sender) {
         (None, None) => builder.from(from.clone()),
         (None, Some(sender)) => {
@@ -757,6 +824,7 @@ pub fn action_email(
         attachments: Vec::new(),
         sender: None,
         list_unsubscribe: None,
+        message_id: None,
     }
 }
 
@@ -864,8 +932,9 @@ mod tests {
         e.sender = Some(Sender {
             from: "\"Acme, News\" <news@acme.example>".into(),
             reply_to: Some("hello@acme.example".into()),
-            return_path: Some("bounces@acme.example".into()),
+            return_path: Some("bounces+ab12@acme.example".into()),
         });
+        e.message_id = Some("hxm.ab12@acme.example".into());
         let message = build(&from, e.clone()).unwrap();
         assert_eq!(
             message
@@ -873,15 +942,67 @@ mod tests {
                 .from()
                 .map(ToString::to_string)
                 .as_deref(),
-            Some("bounces@acme.example")
+            Some("bounces+ab12@acme.example")
         );
         let mime = String::from_utf8(message.formatted()).unwrap();
+        assert!(
+            mime.contains("Message-ID: <hxm.ab12@acme.example>"),
+            "{mime}"
+        );
         assert!(mime.contains("news@acme.example"), "{mime}");
         assert!(mime.contains("Reply-To: hello@acme.example"), "{mime}");
         assert!(!mime.contains("huxley@example.com"), "{mime}");
+        // A header can't be smuggled in through the Message-ID.
+        let mut bad = e.clone();
+        bad.message_id = Some("x@y\r\nBcc: eve@example.com".into());
+        assert!(build(&from, bad).is_err());
         // A bad address is refused, not sent from the instance's.
         e.sender.as_mut().unwrap().from = "not an address".into();
         assert!(build(&from, e).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_fallback_sends_with_the_first_while_it_is_set() {
+        let (first, first_live) = Mailer::live();
+        let (system, sent) = Mailer::memory();
+        let mailer = first.or(system);
+        assert!(mailer.enabled());
+        assert_eq!(mailer.from_address().as_deref(), Some("huxley@example.com"));
+        assert!(mailer.keeps_return_path());
+        let e = action_email("a@example.org", "S", "Hi", "Body", "Go", "https://x/", "F");
+        mailer.send(e.clone()).await.unwrap();
+        assert_eq!(sent.lock().unwrap().len(), 1);
+        // Once the first is set up, it sends instead.
+        let (own, own_sent) = Mailer::memory();
+        first_live.set(own);
+        mailer.send(e.clone()).await.unwrap();
+        assert_eq!(sent.lock().unwrap().len(), 1);
+        assert_eq!(own_sent.lock().unwrap().len(), 1);
+        // Turned off again: back to the second.
+        first_live.set(Mailer::disabled());
+        mailer.send(e).await.unwrap();
+        assert_eq!(sent.lock().unwrap().len(), 2);
+        assert!(!Mailer::disabled().or(Mailer::disabled()).enabled());
+        assert!(!Mailer::disabled().keeps_return_path());
+        // Set up but unusable: no falling back, every send fails.
+        first_live.set(Mailer::broken("the saved secret can't be read"));
+        assert!(mailer.enabled());
+        assert!(mailer.from_address().is_none());
+        assert!(
+            mailer
+                .send(action_email(
+                    "a@example.org",
+                    "S",
+                    "Hi",
+                    "B",
+                    "Go",
+                    "https://x/",
+                    "F"
+                ))
+                .await
+                .is_err()
+        );
+        assert_eq!(sent.lock().unwrap().len(), 2);
     }
 
     // lettre's connection pool needs a runtime to drop in.

@@ -107,6 +107,7 @@ fn organizing_routes() -> Router<AppState> {
         .merge(crate::dev_collab_routes::routes())
         .merge(crate::dev_git_routes::routes())
         .merge(crate::marketing_routes::routes())
+        .merge(crate::marketing_sender_routes::routes())
         .merge(crate::marketing_email_routes::routes())
         .merge(crate::marketing_form_routes::routes())
 }

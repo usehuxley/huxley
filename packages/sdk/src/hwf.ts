@@ -132,6 +132,18 @@ export type Step =
 	  }
 	| {
 			/**
+			 * A GraphQL API added under Integrations, by its key, e.g. `github`
+			 * (this organization's or the nearest one above that has it): the
+			 * request goes to its endpoint with a connection's credentials, and
+			 * `with.url` is left out (sc-356).
+			 */
+			api?: string | null;
+			/**
+			 * With `api`: a connection key. Default: the nearest connection to the
+			 * API that the run's organization can use.
+			 */
+			connection?: string | null;
+			/**
 			 * Record the error as the step's output and carry on.
 			 */
 			continue_on_error?: boolean;
@@ -5568,9 +5580,10 @@ export interface GraphqlRequest {
 	 */
 	query: string;
 	/**
-	 * The GraphQL endpoint, e.g. `https://api.github.com/graphql`.
+	 * The GraphQL endpoint, e.g. `https://api.github.com/graphql`. Left out
+	 * when the step names an `api`: its connection gives the URL.
 	 */
-	url: string;
+	url?: string;
 	/**
 	 * Its variables: an object (values may be expressions).
 	 */
@@ -7398,12 +7411,15 @@ export interface SalesOrderFromQuote {
  * A message the marketing bounce mailbox received, read as a bounce
  * report (`core.marketing.process_bounce`; `email_id` from
  * `email.received`, at the run's organization or below). A permanent
- * failure for an address a campaign email went to in the last 30 days
- * suppresses it and marks those members bounced (raising
- * `marketing.email.bounced`); anything else changes nothing, so a forged
- * report can't suppress others. Each message is read once. Mail from
- * another mailbox fails with `input`. Output: `{ outcome: bounced |
- * delayed | unmatched | not_a_report, bounced: [addresses] }`.
+ * failure counts only if the report names a campaign email Huxley sent:
+ * its VERP return path token or its Message-ID (for emails sent without
+ * a token, such as through Microsoft Graph, an address emailed in the
+ * last 30 days). It suppresses the address and marks the member bounced
+ * (raising `marketing.email.bounced`); anything else changes nothing, so
+ * a forged report can't suppress others. Each message is read once. Mail
+ * from another mailbox fails with `input`. Output: `{ outcome: bounced |
+ * delayed | unmatched | not_a_report, bounced: [addresses], matched_by:
+ * [verp | message_id | recent_recipient] }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "MarketingProcessBounce".

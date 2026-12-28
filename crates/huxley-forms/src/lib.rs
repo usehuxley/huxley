@@ -23,7 +23,7 @@ pub use hints::{
     Choice, LookupContext, LookupUser, MAX_CACHE_SECONDS, OptionCache, OptionsFrom, ShowIf,
     cache_seconds, choices_of, options, resolve_inputs, shown,
 };
-pub use links::{LinkView, TOKEN_PREFIX, create_link, links, open, revoke_link};
+pub use links::{LinkView, SignupFields, TOKEN_PREFIX, create_link, links, open, revoke_link};
 
 /// Who submitted answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

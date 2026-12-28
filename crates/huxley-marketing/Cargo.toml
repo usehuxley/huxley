@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 base64.workspace = true
 getrandom.workspace = true
+hickory-resolver.workspace = true
 huxley-email.workspace = true
 huxley-knowledge.workspace = true
 huxley-mail.workspace = true

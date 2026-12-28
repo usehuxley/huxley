@@ -210,6 +210,17 @@ pub async fn available_servers(
     conn: &mut PgConnection,
     org_id: Uuid,
 ) -> sqlx::Result<Vec<McpServerOption>> {
+    nearest_of_format(conn, org_id, SOURCE_FORMAT).await
+}
+
+/// The nearest integration with each key that `org_id` can use, in this
+/// organization or above, when its current version is of `format`; with
+/// the connections the organization can use. Shared with GraphQL APIs.
+pub(crate) async fn nearest_of_format(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    format: &str,
+) -> sqlx::Result<Vec<McpServerOption>> {
     let rows: Vec<ServerRow> = sqlx::query_as(
         "SELECT * FROM ( \
            SELECT DISTINCT ON (i.key) i.id, i.org_id, i.key, i.name, i.description, \
@@ -222,7 +233,7 @@ pub async fn available_servers(
           WHERE source_format = $2 ORDER BY lower(name), key",
     )
     .bind(org_id)
-    .bind(SOURCE_FORMAT)
+    .bind(format)
     .fetch_all(&mut *conn)
     .await?;
     let mut out = Vec::new();
