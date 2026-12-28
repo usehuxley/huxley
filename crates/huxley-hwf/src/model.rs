@@ -844,6 +844,23 @@ pub enum Step {
     /// module).
     #[serde(rename = "core.agent.sync_inventory")]
     AgentSyncInventory(AgentSyncInventoryStep),
+    // sc-357: network discovery (ADR-158), the `cmdb` module.
+    /// Feed devices into network discovery (a DHCP server's leases, a
+    /// vendor's API) and match them to assets.
+    #[serde(rename = "core.discovery.ingest")]
+    DiscoveryIngest(DiscoveryIngestStep),
+    /// Match a discovery scan's devices to assets again.
+    #[serde(rename = "core.discovery.reconcile")]
+    DiscoveryReconcile(DiscoveryReconcileStep),
+    /// Devices network discovery found.
+    #[serde(rename = "core.discovery.list_devices")]
+    DiscoveryListDevices(DiscoveryListDevicesStep),
+    /// Keep discovered devices as assets (new ones, or merged into one).
+    #[serde(rename = "core.discovery.approve")]
+    DiscoveryApprove(DiscoveryApproveStep),
+    /// Set discovered devices aside.
+    #[serde(rename = "core.discovery.ignore")]
+    DiscoveryIgnore(DiscoveryIgnoreStep),
     /// Move a story to another state (the `development` module).
     #[serde(rename = "core.story.move")]
     StoryMove(StoryMoveStep),
@@ -1835,6 +1852,32 @@ step!(AgentSyncInventoryStep {
     pub sync: AgentSyncInventory,
 });
 
+// sc-357.
+step!(DiscoveryIngestStep {
+    #[serde(rename = "with")]
+    pub ingest: DiscoveryIngest,
+});
+
+step!(DiscoveryReconcileStep {
+    #[serde(rename = "with")]
+    pub reconcile: DiscoveryReconcile,
+});
+
+step!(DiscoveryListDevicesStep {
+    #[serde(default, rename = "with")]
+    pub devices: DiscoveryListDevices,
+});
+
+step!(DiscoveryApproveStep {
+    #[serde(rename = "with")]
+    pub approve: DiscoveryApprove,
+});
+
+step!(DiscoveryIgnoreStep {
+    #[serde(rename = "with")]
+    pub ignore: DiscoveryIgnore,
+});
+
 step!(StoryMoveStep {
     #[serde(rename = "with")]
     pub story: StoryMove,
@@ -2249,6 +2292,11 @@ impl Step {
             AgentGetInventory,
             AgentGetEvidence,
             AgentSyncInventory,
+            DiscoveryIngest,
+            DiscoveryReconcile,
+            DiscoveryListDevices,
+            DiscoveryApprove,
+            DiscoveryIgnore,
             StoryMove,
             StoryUpdate,
             SalesOrderFromQuote,
@@ -2416,6 +2464,11 @@ impl Step {
             Self::AgentGetInventory(_) => "core.agent.get_inventory",
             Self::AgentGetEvidence(_) => "core.agent.get_evidence",
             Self::AgentSyncInventory(_) => "core.agent.sync_inventory",
+            Self::DiscoveryIngest(_) => "core.discovery.ingest",
+            Self::DiscoveryReconcile(_) => "core.discovery.reconcile",
+            Self::DiscoveryListDevices(_) => "core.discovery.list_devices",
+            Self::DiscoveryApprove(_) => "core.discovery.approve",
+            Self::DiscoveryIgnore(_) => "core.discovery.ignore",
             Self::StoryMove(_) => "core.story.move",
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
@@ -4151,6 +4204,98 @@ pub struct AgentSyncInventory {
     pub create_missing: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conflict: Option<Value>,
+}
+
+/// Devices fed into network discovery (`core.discovery.ingest`) from
+/// somewhere other than a collector's scan: a DHCP server's leases, a
+/// vendor's API. `hosts` is a list in the discovery results format (each
+/// `{ ip, macs: [{ mac, via }], hostname, open_tcp, snmp, mdns, ssdp,
+/// netbios }`; `via` is `dhcp` or `api` for imports). They're kept as a
+/// scan of `org_id` (default: the run's organization, or one below it) at
+/// `site_id`, named by `source` (default `import`), and matched to
+/// devices found before and to assets at once. `create_missing` is
+/// `review` (default: new devices wait for review), `auto` (sure ones
+/// become assets) or `never`. Raises `discovery.device_found`,
+/// `discovery.device_changed` and `discovery.review_needed`. Output: `{
+/// scanId, found, new, changed, linked, created, review, deviceIds }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryIngest {
+    pub hosts: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create_missing: Option<Value>,
+}
+
+/// A discovery scan's devices matched to assets again
+/// (`core.discovery.reconcile`), from the results it kept. `create_missing`
+/// as for `core.discovery.ingest` (default: the scan's profile's, or
+/// `review`). A scan at the run's organization or below. Output: as
+/// `core.discovery.ingest`'s.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryReconcile {
+    pub scan_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create_missing: Option<Value>,
+}
+
+/// Devices network discovery found (`core.discovery.list_devices`) at the
+/// run's organization and below, most recently seen first, optionally only
+/// those with a `status` (`new`, `approved`, `ignored` or `managed`), at
+/// `org_id` or `site_id`, of a `suggested_type` (an asset type's key), or
+/// `missing` (not seen lately). `limit` is 1 to 1000 (default 200).
+/// Output: `{ devices }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryListDevices {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_type: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Value>,
+}
+
+/// Discovered devices kept as assets (`core.discovery.approve`):
+/// `device_ids` (up to 200) each become a new asset of `type_key` (default:
+/// its suggested type), or one device is merged into the existing asset
+/// `merge_into`. The run's identity (the person who started it, or the
+/// workflow's run-as service account) needs `discovery:review` at each
+/// device's organization. Raises `discovery.device_approved`. Output: `{
+/// devices, problems: [{ id, reason }] }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryApprove {
+    pub device_ids: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_key: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_into: Option<Value>,
+}
+
+/// Discovered devices set aside (`core.discovery.ignore`): `device_ids`
+/// (up to 200), with an optional `reason`. They leave the review queue,
+/// and scans stop updating their assets. The run's identity needs
+/// `discovery:review`, as for `core.discovery.approve`. Raises
+/// `discovery.device_ignored`. Output: `{ devices, problems }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryIgnore {
+    pub device_ids: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Value>,
 }
 
 /// A story to move (`core.story.move`), to `state_id`, or to the first

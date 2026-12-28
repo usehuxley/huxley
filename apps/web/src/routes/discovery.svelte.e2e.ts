@@ -1,0 +1,197 @@
+import { expect, request, test, type Page } from '@playwright/test';
+import { signInApi, signInPage, gotoHydrated, reloadHydrated } from '@usehuxley/e2e';
+
+// Full-stack: needs the API and the cmdb module (the service-desk preset).
+const ownerEmail = process.env.E2E_EMAIL;
+const ownerPassword = process.env.E2E_PASSWORD;
+const apiUrl = process.env.HUXLEY_API_URL;
+const preset = process.env.E2E_PRESET ?? 'automation';
+
+async function signIn(page: Page) {
+	await signInPage(page, ownerEmail, ownerPassword);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+		/^Good (morning|afternoon|evening), /
+	);
+}
+
+/** Two bytes of a MAC address from the stamp, so each run's devices are its own. */
+const octets = (stamp: string) =>
+	Array.from({ length: 2 }, (_, i) =>
+		((stamp.charCodeAt(stamp.length - 1 - i) * 7 + i) % 256).toString(16).padStart(2, '0')
+	).join(':');
+
+/** A client whose network has a UPS, a switch and a phone, fed in by a workflow: its id. */
+async function setUp(stamp: string) {
+	const api = await request.newContext({
+		baseURL: apiUrl,
+		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+	});
+	await signInApi(api, ownerEmail, ownerPassword);
+	const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+		id: string;
+		parentId: string | null;
+	}[];
+	const client = await api.post('/api/v1/orgs', {
+		data: {
+			parentId: orgs.find((o) => o.parentId === null)!.id,
+			kind: 'client',
+			name: `Discovery ${stamp}`
+		}
+	});
+	const { id } = (await client.json()) as { id: string };
+	const types = (await (await api.get('/api/v1/asset-types')).json()) as {
+		id: string;
+		key: string;
+	}[];
+	const core = await api.post('/api/v1/assets', {
+		data: { orgId: id, typeId: types.find((t) => t.key === 'switch')!.id, name: `Core ${stamp}` }
+	});
+	expect(core.status(), await core.text()).toBe(201);
+	const tail = octets(stamp);
+	const hosts = [
+		{
+			ip: '10.42.0.20',
+			macs: [{ mac: `00:c0:b7:00:${tail}`, via: 'neighbour' }],
+			l2_adjacent: true,
+			snmp: {
+				sys_descr: 'APC Web/SNMP Management Card',
+				sys_object_id: '1.3.6.1.4.1.318.1.3.27',
+				sys_name: `ups-${stamp}`,
+				ups: { model: 'Smart-UPS 1500', firmware: 'UPS 09.3' }
+			}
+		},
+		{
+			ip: '10.42.0.2',
+			macs: [{ mac: `70:10:6f:00:${tail}`, via: 'neighbour' }],
+			l2_adjacent: true,
+			snmp: {
+				sys_descr: 'Aruba JL675A 6100 48G Switch',
+				sys_object_id: '1.3.6.1.4.1.47196.4.1.1.1.200',
+				sys_name: `sw-${stamp}`,
+				sys_services: 6
+			}
+		},
+		{
+			ip: '10.42.0.77',
+			hostname: `phone-${stamp}`,
+			macs: [{ mac: `da:a1:19:00:${tail}`, via: 'neighbour' }],
+			l2_adjacent: true
+		}
+	];
+	const workflow = await api.post('/api/v1/workflows', {
+		data: {
+			orgId: id,
+			document: {
+				apiVersion: 'usehuxley.io/v1',
+				kind: 'Workflow',
+				metadata: { key: `discovery-${stamp}`, name: `Discovery ${stamp}` },
+				spec: {
+					steps: [{ id: 'feed', type: 'core.discovery.ingest', with: { hosts, source: 'import' } }]
+				}
+			}
+		}
+	});
+	expect(workflow.status(), await workflow.text()).toBe(201);
+	const { id: workflowId } = (await workflow.json()) as { id: string };
+	await api.post(`/api/v1/workflows/${workflowId}/publish`, { data: {} });
+	const run = (await (
+		await api.post(`/api/v1/workflows/${workflowId}/runs`, { data: {} })
+	).json()) as { id: string };
+	await expect
+		.poll(
+			async () =>
+				((await (await api.get(`/api/v1/runs/${run.id}`)).json()) as { status: string }).status,
+			{ timeout: 20_000 }
+		)
+		.toBe('succeeded');
+	await api.dispose();
+	return id;
+}
+
+test.describe('network discovery', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'the cmdb module is off in this run');
+
+	test('found devices are approved, merged, ignored and restored', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const client = await setUp(stamp);
+		await signIn(page);
+
+		// From Assets to its Discovery page.
+		await gotoHydrated(page, '/assets');
+		await page.getByRole('link', { name: 'Discovery', exact: true }).first().click();
+		await expect(page.getByRole('heading', { level: 1, name: 'Discovery' })).toBeVisible();
+
+		await gotoHydrated(page, `/assets/discovery?org=${client}`);
+		const queue = page.getByRole('list', { name: 'Devices waiting for review' });
+		await expect(queue.getByRole('listitem')).toHaveCount(3);
+		await expect(page.getByRole('tab', { name: 'Review (3)' })).toBeVisible();
+
+		// The UPS, as what it looks like, with the evidence.
+		const ups = queue.getByRole('listitem', { name: `ups-${stamp}` });
+		await expect(ups).toContainText('UPS');
+		await ups.getByText('Why?').click();
+		await expect(ups.getByRole('list', { name: 'Evidence' })).toContainText('APC');
+		await ups.getByRole('button', { name: 'Approve' }).click();
+		await expect(page.getByText(`ups-${stamp} approved as an asset.`)).toBeVisible();
+		await expect(queue.getByRole('listitem')).toHaveCount(2);
+
+		// The phone: ignored, with a reason.
+		const phone = queue.getByRole('listitem', { name: `phone-${stamp}` });
+		await phone.getByRole('button', { name: 'Ignore' }).click();
+		const ignore = page.getByRole('dialog', { name: `Ignore phone-${stamp}` });
+		await ignore.getByLabel('Reason').fill('Guest phone');
+		await ignore.getByRole('button', { name: 'Ignore' }).click();
+		await expect(page.getByText(`phone-${stamp} ignored.`)).toBeVisible();
+		await expect(queue.getByRole('listitem')).toHaveCount(1);
+
+		// The switch: merged into the asset someone added by hand.
+		const sw = queue.getByRole('listitem', { name: `sw-${stamp}` });
+		await sw.getByRole('button', { name: 'Merge Into Asset' }).click();
+		const merge = page.getByRole('dialog', { name: `Merge sw-${stamp}` });
+		const results = merge.getByRole('listbox', { name: 'Asset results' });
+		await expect(async () => {
+			await merge.getByRole('combobox', { name: 'Asset' }).fill(`Core ${stamp}`);
+			await expect(results.getByRole('option', { name: `Core ${stamp}` })).toBeVisible({
+				timeout: 2000
+			});
+		}).toPass({ timeout: 15_000 });
+		await results.getByRole('option', { name: `Core ${stamp}` }).click();
+		await merge.getByRole('button', { name: 'Merge' }).click();
+		await expect(page.getByText(`sw-${stamp} merged into Core ${stamp}.`)).toBeVisible();
+		await expect(page.getByText('Nothing to review')).toBeVisible();
+
+		// Devices: all three, the ignored one restorable.
+		await page.getByRole('tab', { name: 'Devices' }).click();
+		const table = page.getByRole('table', { name: 'Discovered devices' });
+		await expect(table.getByRole('row')).toHaveCount(4);
+		const phoneRow = table.getByRole('row', { name: new RegExp(`phone-${stamp}`) });
+		await expect(phoneRow.getByText('Ignored')).toBeVisible();
+		await phoneRow.getByRole('button', { name: `Restore phone-${stamp}` }).click();
+		await expect(page.getByText(`phone-${stamp} is back in review.`)).toBeVisible();
+		await reloadHydrated(page);
+		await expect(page.getByRole('tab', { name: 'Review (1)' })).toBeVisible();
+
+		// Back in review, approved as another type through the type picker.
+		await page.getByRole('tab', { name: /^Review/ }).click();
+		const again = queue.getByRole('listitem', { name: `phone-${stamp}` });
+		await again.getByLabel(`Asset type for phone-${stamp}`).selectOption({ label: 'VoIP Phone' });
+		await again.getByRole('button', { name: 'Approve' }).click();
+		await expect(page.getByText(`phone-${stamp} approved as an asset.`)).toBeVisible();
+		await expect(page.getByText('Nothing to review')).toBeVisible();
+
+		// The approved UPS's asset, with its Network card.
+		await gotoHydrated(page, `/assets/discovery?org=${client}&tab=devices`);
+		await page
+			.getByRole('table', { name: 'Discovered devices' })
+			.getByRole('link', { name: `ups-${stamp}` })
+			.click();
+		await expect(page.getByRole('heading', { level: 1, name: `ups-${stamp}` })).toBeVisible();
+		const network = page.getByRole('list', { name: 'Identifiers' });
+		await expect(network).toContainText(`00:c0:b7:00:${octets(stamp)}`);
+		await expect(page.getByText('10.42.0.20').first()).toBeVisible();
+	});
+});

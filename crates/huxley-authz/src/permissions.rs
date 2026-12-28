@@ -118,6 +118,9 @@ permissions! {
     AGENT_RUN = "agent:run", Org, "Run approved scripts on Huxley Agent devices, and see their results";
     AGENT_APPROVE = "agent:approve", Org, "Approve script versions to run on Huxley Agent devices, signing each approval with your passkey";
     CMDB_CONFIGURE = "cmdb:configure", Instance, "Keep asset types and their fields";
+    DISCOVERY_READ = "discovery:read", Org, "See the devices network discovery found, and its scans and profiles";
+    DISCOVERY_REVIEW = "discovery:review", Org, "Approve, merge and ignore devices network discovery found";
+    DISCOVERY_MANAGE = "discovery:manage", Org, "Set up network discovery: profiles, collectors, a client's opt-in, and scanning now";
     VAULT_MANAGE = "vault:manage", Org, "Add, change and delete credential vault items and their secrets";
     SECRET_LINK_CREATE = "secret_link:create", Org, "Make secret links (one-time links for a password or file) for an organization, and see and expire your own";
     SECRET_LINK_MANAGE = "secret_link:manage", Org, "See, expire and delete everyone's secret links at an organization";

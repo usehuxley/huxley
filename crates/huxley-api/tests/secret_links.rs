@@ -467,6 +467,7 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
     assert_eq!(status, StatusCode::OK, "{got}");
     assert_eq!(got["state"], "received");
     assert_eq!(got["canSave"], true);
+    assert_eq!(got["revealedByYou"], false);
     assert!(!got.to_string().contains("n3w-w1fi"), "{got}");
     let (status, _, _) = s
         .call(
@@ -510,6 +511,24 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
         )]
     );
 
+    // Not saved before you've revealed it (sc-378).
+    let (status, _, refused) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/save"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert!(
+        refused["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Reveal the answer first"),
+        "{refused}"
+    );
+
     // Revealed (audited), then saved to the vault item, which ends it.
     let (status, headers, revealed) = s
         .call(
@@ -522,6 +541,15 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
     assert_eq!(status, StatusCode::OK, "{revealed}");
     assert_eq!(headers["cache-control"], "no-store, private");
     assert_eq!(revealed["text"], "n3w-w1fi-pass");
+    let (_, _, got) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(got["revealedByYou"], true);
     let (status, _, saved) = s
         .call(
             Some(&tech),
@@ -624,7 +652,47 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
     )
     .unwrap();
     assert_eq!(keep_until - received, time::Duration::days(30), "{got}");
-    // Saved without revealing it here first: the file goes to the vault.
+    // Someone else's reveal doesn't count (sc-378): an administrator
+    // reveals it, and the technician still can't save it until they do.
+    let admin = s.user("admin", s.provider).await;
+    let (status, _, by_admin) = s
+        .call(
+            Some(&admin),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/reveal"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{by_admin}");
+    assert_eq!(by_admin["file"]["name"], "cert.pfx");
+    let (_, _, got) = s
+        .call(
+            Some(&tech),
+            "GET",
+            &format!("/api/v1/secret-requests/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(got["revealedByYou"], false);
+    let (status, _, refused) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/save"),
+            Some(json!({ "name": "Client certificate" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    let (status, _, _) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/reveal"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Revealed by them: the file goes to the vault.
     let (status, _, saved) = s
         .call(
             Some(&tech),
