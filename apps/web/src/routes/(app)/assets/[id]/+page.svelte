@@ -313,6 +313,52 @@
 					</form>
 				{/if}
 			</Card>
+			{#if data.network && (data.network.devices.length > 0 || data.network.identifiers.length > 0)}
+				<Card title="Network" description="What network discovery and the agent saw.">
+					{#each data.network.devices as d (d.id)}
+						<dl class="grid gap-y-2 text-sm" aria-label="Network">
+							{#if d.ips.length}
+								<div>
+									<dt class="text-fg-muted">IP addresses</dt>
+									<dd class="font-mono text-xs text-fg">{d.ips.join(', ')}</dd>
+								</div>
+							{/if}
+							{#if d.vendor}
+								<div>
+									<dt class="text-fg-muted">Vendor</dt>
+									<dd class="text-fg">{d.vendor}</dd>
+								</div>
+							{/if}
+							{#if d.sysDescr}
+								<div>
+									<dt class="text-fg-muted">Description</dt>
+									<dd class="text-xs break-words text-fg">{d.sysDescr}</dd>
+								</div>
+							{/if}
+							<div>
+								<dt class="text-fg-muted">Last seen</dt>
+								<dd class="text-fg">
+									{new Date(d.lastSeen).toLocaleString()}
+									{#if d.missingSince}<span class="text-warning">· not seen lately</span>{/if}
+									{#if d.siteName}<span class="text-fg-subtle">· {d.siteName}</span>{/if}
+								</dd>
+							</div>
+						</dl>
+					{/each}
+					{#if data.network.identifiers.length}
+						<ul class="mt-3 flex flex-col gap-1 text-xs" aria-label="Identifiers">
+							{#each data.network.identifiers as i (i.kind + i.value)}
+								<li class="flex justify-between gap-2">
+									<span class="font-mono text-fg">{i.value}</span>
+									<span class="text-fg-subtle">
+										{i.kind === 'mac' ? 'MAC' : 'SNMP engine'} · {i.source}
+									</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
+			{/if}
 			{#if data.tickets.length > 0}
 				<Card title="Tickets">
 					<ul class="flex flex-col gap-2 text-sm" aria-label="Asset tickets">

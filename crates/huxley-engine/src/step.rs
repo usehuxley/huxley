@@ -236,6 +236,15 @@ impl Engine {
             Step::DiscoveryListDevices(_) => {
                 self.discovery_list_devices(org_id, input).await.into()
             }
+            Step::DiscoveryApprove(_) | Step::DiscoveryIgnore(_) => self
+                .discovery_decide(
+                    run_id,
+                    org_id,
+                    matches!(step, Step::DiscoveryApprove(_)),
+                    input,
+                )
+                .await
+                .into(),
             Step::StoryMove(_) => self.story_move(org_id, input).await.into(),
             Step::StoryUpdate(_) => self.story_update(org_id, input).await.into(),
             Step::SalesOrderFromQuote(_) => self.sales_order_from_quote(org_id, input).await.into(),

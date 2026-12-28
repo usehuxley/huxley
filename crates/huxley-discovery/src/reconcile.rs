@@ -701,7 +701,7 @@ pub(crate) fn rule(type_id: Uuid, type_attributes: &[String]) -> SourceRule {
     }
 }
 
-async fn type_of(
+pub(crate) async fn type_of(
     conn: &mut PgConnection,
     sql: &str,
     bind: &str,
@@ -742,7 +742,7 @@ pub(crate) async fn update_asset(
         return Ok(());
     };
     mappings::apply_record(conn, ctx, &rule(type_id, &keys), asset, &row(device, o)).await?;
-    remember_identifiers(conn, org, asset, o).await
+    remember_identifiers(conn, org, asset, &identity_macs(o), o.engine_id.as_deref()).await
 }
 
 /// Makes an asset of `type_key` for a device. None if the type is gone.
@@ -765,7 +765,8 @@ pub(crate) async fn create_asset(
     };
     match mappings::create_record(conn, ctx, &rule(type_id, &keys), org, &row(device, o)).await? {
         RecordOutcome::Created(asset) => {
-            remember_identifiers(conn, org, asset, o).await?;
+            remember_identifiers(conn, org, asset, &identity_macs(o), o.engine_id.as_deref())
+                .await?;
             Ok(Some(asset))
         }
         RecordOutcome::Skipped(why) => Err(DiscoveryError::Invalid(why)),
@@ -775,16 +776,16 @@ pub(crate) async fn create_asset(
 
 /// The MACs and engine ID that recognise the asset. Values another asset
 /// already has stay with it.
-async fn remember_identifiers(
+pub(crate) async fn remember_identifiers(
     conn: &mut PgConnection,
     org: Uuid,
     asset: Uuid,
-    o: &Observed,
+    macs: &[String],
+    engine_id: Option<&str>,
 ) -> DiscoveryResult<()> {
-    let mut values: Vec<(&str, String)> =
-        identity_macs(o).into_iter().map(|m| ("mac", m)).collect();
-    if let Some(e) = &o.engine_id {
-        values.push(("snmp_engine_id", e.clone()));
+    let mut values: Vec<(&str, &str)> = macs.iter().map(|m| ("mac", m.as_str())).collect();
+    if let Some(e) = engine_id {
+        values.push(("snmp_engine_id", e));
     }
     for (kind, value) in values {
         sqlx::query(
@@ -795,7 +796,7 @@ async fn remember_identifiers(
         .bind(asset)
         .bind(org)
         .bind(kind)
-        .bind(&value)
+        .bind(value)
         .bind(SOURCE)
         .execute(&mut *conn)
         .await?;

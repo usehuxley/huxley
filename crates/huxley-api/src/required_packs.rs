@@ -56,6 +56,8 @@ pub const PACKS: &[(&str, &str)] = &[
     ("cmdb", "huxley/agent-inventory"),
     ("sales", "huxley/sales-fulfilment"),
     ("marketing", "huxley/marketing-bounces"),
+    // sc-357: telling reviewers about newly discovered devices.
+    ("cmdb", "huxley/network-discovery"),
 ];
 
 /// Whether `key` is one of them.

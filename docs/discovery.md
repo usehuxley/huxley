@@ -53,6 +53,26 @@ How new devices are handled is set per scan (or per import):
 | **Make assets when sure** | Become assets at once when the confidence is 80 or more and the device has a stable identity (a serial number, SNMP engine ID or real MAC address). The rest wait for review. |
 | **Only update linked assets** | Are recorded, but only devices already linked to assets update them. |
 
+## Reviewing found devices
+
+Go to **Assets → Discovery**. You need `discovery:read` to see it, and `discovery:review` to decide.
+
+**Review** lists the devices waiting for review, newest first. Each one shows what it looks like (its suggested asset type and how sure Huxley is), its addresses and maker. Open **Why?** to see the evidence. When an asset has the same name, it says **Might be** that asset. Huxley never merges on a name by itself.
+
+For each device:
+
+- **Approve** makes it an asset of its client, of the type shown. Pick another type first if it's wrong. Later scans keep the asset up to date.
+- **Merge Into Asset** keeps it as an asset you already have: find the asset, and Huxley links the device to it. Values someone set by hand on the asset stay, and discovery fills in what's missing.
+- **Ignore** sets it aside, with a reason if you like (a guest's phone, a lab device). It leaves the queue, and later scans don't bring it back or update its asset.
+
+Pick several devices to **Approve Picked** (each as its suggested type) or **Ignore Picked** at once. Devices that can't be done are listed, and the rest go ahead.
+
+**Devices** lists everything found, with filters for status, type and devices not seen lately. Click a device with an asset to open the asset. An ignored device has **Restore**: it goes back to review, or, if it had an asset, is kept as that asset again.
+
+People who can review get a notification when a scan finds new devices waiting. The **Network discovery** pack (`huxley/network-discovery`) sends it. It's installed with Assets and CMDB; change who's told in its workflow.
+
+An asset that discovery or the agent knows shows a **Network** card, with its addresses, maker, when it was last seen, and the MAC addresses and SNMP engine IDs that recognise it.
+
 ## In workflows
 
 | Step | What it does |
@@ -60,6 +80,10 @@ How new devices are handled is set per scan (or per import):
 | `core.discovery.ingest` | Feeds in devices from elsewhere and matches them. |
 | `core.discovery.reconcile` | Matches a scan's devices again. |
 | `core.discovery.list_devices` | Lists the devices found, by status, site, type or missing. |
+| `core.discovery.approve` | Approves devices as assets, or merges one into an asset. |
+| `core.discovery.ignore` | Ignores devices. |
+
+Approving and ignoring in a workflow happens as the run's identity: the person who started it, or the workflow's run-as service account. That identity needs `discovery:review` where the devices are.
 
 [Workflows](workflows.md#assets-and-the-huxley-agent) has their settings and output.
 
@@ -70,6 +94,8 @@ Trigger events:
 | `discovery.device_found` | A device was seen for the first time. With `deviceId`, `scanId`, `siteId`, `displayName`, `suggestedType`, `confidence`, `ips`, `status` and `assetId`. |
 | `discovery.device_changed` | A device's addresses, hostname or firmware changed. With `changes` (a list of `ips`, `hostname`, `firmware`). |
 | `discovery.review_needed` | A scan found new devices waiting for review. Raised once per scan, with `scanId`, `siteId`, `new` and `deviceIds`. |
+| `discovery.device_approved` | A device was approved or merged. With `deviceId`, `displayName`, `siteId`, `assetId`, `merged` and `typeKey`. |
+| `discovery.device_ignored` | A device was ignored. With `deviceId`, `displayName`, `siteId` and `reason`. |
 
 ## Permissions
 
@@ -78,6 +104,18 @@ Trigger events:
 | `discovery:read` | Seeing what discovery found. Technicians and read-only users have it. |
 | `discovery:review` | Approving, merging and ignoring found devices. Technicians have it. |
 | `discovery:manage` | Setting discovery up. Admins have it. |
+
+## In the API
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/discovery/devices` | The devices you can see, with counts by status. Filter by `status`, `orgId`, `siteId`, `type`, `missing` and `q`. |
+| `GET /api/v1/discovery/devices/{id}` | One device. |
+| `POST /api/v1/discovery/devices/{id}/approve` | Approve it: `typeKey` (default: suggested), or `mergeInto` an asset's id. Send the `version` you read. |
+| `POST /api/v1/discovery/devices/{id}/ignore` | Ignore it, with an optional `reason`. |
+| `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
+| `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
+| `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices and identifiers (`asset:read`). |
 
 ## For administrators
 

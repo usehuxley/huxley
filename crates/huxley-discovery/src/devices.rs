@@ -82,7 +82,7 @@ pub struct DiscoveredDevice {
 
 const SELECT: &str = "SELECT d.id, d.org_id, o.name AS org_name, d.site_id, s.name AS site_name, d.status, d.asset_id, \
     a.name AS asset_name, d.possible_asset_id, p.name AS possible_asset_name, d.display_name, d.hostname, \
-    d.ips::text[] AS ips, d.primary_mac::text AS primary_mac, \
+    ARRAY(SELECT host(i) FROM unnest(d.ips) AS i) AS ips, d.primary_mac::text AS primary_mac, \
     COALESCE((SELECT jsonb_agg(jsonb_build_object('mac', m.mac::text, 'universal', m.universal, 'via', m.via) \
                                ORDER BY m.universal DESC, m.mac) \
                 FROM discovered_device_macs m WHERE m.device_id = d.id), '[]'::jsonb) AS macs, \

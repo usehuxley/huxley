@@ -67,7 +67,9 @@ import {
 	Trash2,
 	Link,
 	Network,
-	Radar
+	Radar,
+	CircleCheck,
+	EyeOff
 } from '@lucide/svelte';
 
 const ICONS: Record<string, typeof Globe> = {
@@ -173,6 +175,8 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.discovery.ingest': Radar,
 	'core.discovery.reconcile': Radar,
 	'core.discovery.list_devices': Network,
+	'core.discovery.approve': CircleCheck,
+	'core.discovery.ignore': EyeOff,
 	'core.story.move': GitBranch,
 	'core.story.update': FilePenLine,
 	'core.sales_order.from_quote': FilePlus,

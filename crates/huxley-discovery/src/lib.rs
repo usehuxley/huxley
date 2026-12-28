@@ -8,11 +8,13 @@
 //! - [`reconcile`]: matching them to devices found before and to assets,
 //!   in one transaction per scan.
 //! - [`devices`]: reading what was found.
+//! - [`decide`]: the review queue's approve, merge and ignore.
 //!
 //! Discovery is part of the `cmdb` module: its steps and pages need
 //! Assets and CMDB on.
 
 pub mod classify;
+pub mod decide;
 pub mod devices;
 pub mod observe;
 pub mod oui;
