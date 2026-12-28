@@ -274,16 +274,24 @@ impl Engine {
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
             Step::SqlQuery(_) | Step::SqlExecute(_) => match self
-                .sql_step(run_id, org_id, matches!(step, Step::SqlExecute(_)), input)
+                .sql_step(
+                    run_id,
+                    &record.step_id,
+                    org_id,
+                    matches!(step, Step::SqlExecute(_)),
+                    input,
+                )
                 .await
             {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },
-            Step::RedisCommand(_) => match Box::pin(self.redis_step(run_id, org_id, input)).await {
-                Ok(result) => result.into(),
-                Err(e) => Executed::Failed(error("internal", e.to_string())),
-            },
+            Step::RedisCommand(_) => {
+                match Box::pin(self.redis_step(run_id, &record.step_id, org_id, input)).await {
+                    Ok(result) => result.into(),
+                    Err(e) => Executed::Failed(error("internal", e.to_string())),
+                }
+            }
             Step::NosqlFind(_)
             | Step::NosqlGet(_)
             | Step::NosqlInsert(_)
@@ -291,7 +299,9 @@ impl Engine {
             | Step::NosqlDelete(_) => {
                 let operation = crate::database::nosql::Operation::of(step.type_name())
                     .unwrap_or(crate::database::nosql::Operation::Find);
-                match Box::pin(self.nosql_step(run_id, org_id, operation, input)).await {
+                match Box::pin(self.nosql_step(run_id, &record.step_id, org_id, operation, input))
+                    .await
+                {
                     Ok(result) => result.into(),
                     Err(e) => Executed::Failed(error("internal", e.to_string())),
                 }

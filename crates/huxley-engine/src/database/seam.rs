@@ -99,6 +99,8 @@ pub(crate) struct Socks {
     /// Why the last tunnel didn't open: the step's failure, rather than
     /// the driver's "proxy refused".
     last_failure: Arc<Mutex<Option<Json>>>,
+    /// The route its tunnels go along, tagged with the step using it.
+    route: Route,
     _stop: DropGuard,
 }
 
@@ -126,6 +128,12 @@ impl Socks {
     pub(crate) fn take_failure(&self) -> Option<Json> {
         self.last_failure.lock().ok()?.take()
     }
+
+    /// Tunnels from now on are for `target`'s run and step: the step that
+    /// took the pooled client using this proxy.
+    pub(crate) fn retag(&self, target: &Target) {
+        self.route.retag(target);
+    }
 }
 
 /// 144 random bits as hex: a proxy user name or password.
@@ -141,7 +149,9 @@ fn secret() -> Result<String, Json> {
 
 impl Engine {
     /// A routed store's HTTP client: through a SOCKS5 proxy of its own
-    /// into tunnels along `route`, kept while it's used.
+    /// into tunnels along `route`. One step uses it at a time, so the
+    /// tunnels it opens carry that step; [`Engine::put_routed_http`] keeps
+    /// it for the next.
     pub(crate) async fn routed_http(
         &self,
         target: &Target,
@@ -150,12 +160,13 @@ impl Engine {
     ) -> Result<(reqwest::Client, Arc<Socks>), Json> {
         let key = target.pool_key();
         let cache = self.databases.routes.http.clone();
-        if let Ok(mut held) = cache.lock() {
+        let pooled = cache.lock().ok().and_then(|mut held| {
             held.retain(|_, (_, _, used)| used.elapsed() < HTTP_IDLE);
-            if let Some((client, socks, used)) = held.get_mut(&key) {
-                *used = Instant::now();
-                return Ok((client.clone(), socks.clone()));
-            }
+            held.remove(&key)
+        });
+        if let Some((client, socks, _)) = pooled {
+            socks.retag(target);
+            return Ok((client, socks));
         }
         let socks = Arc::new(self.socks(route).await?);
         let client = self
@@ -170,10 +181,19 @@ impl Engine {
                 Some(socks.url().as_str()),
             )
             .map_err(|e| error("connection", e))?;
-        if let Ok(mut held) = cache.lock() {
-            held.insert(key, (client.clone(), socks.clone(), Instant::now()));
-        }
         Ok((client, socks))
+    }
+
+    /// Keeps a routed store's client and its proxy for the next step.
+    pub(crate) fn put_routed_http(
+        &self,
+        target: &Target,
+        client: reqwest::Client,
+        socks: Arc<Socks>,
+    ) {
+        if let Ok(mut held) = self.databases.routes.http.lock() {
+            held.insert(target.pool_key(), (client, socks, Instant::now()));
+        }
     }
 
     /// Starts a SOCKS5 proxy for `route`.
@@ -190,6 +210,7 @@ impl Engine {
         let last_failure: Arc<Mutex<Option<Json>>> = Arc::default();
         let (engine, token, failures) = (self.clone(), stop.clone(), last_failure.clone());
         let credentials = Arc::new((user.clone(), password.clone()));
+        let tagged = route.clone();
         tokio::spawn(async move {
             loop {
                 let accepted = tokio::select! {
@@ -200,11 +221,12 @@ impl Engine {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 };
-                let (engine, token, failures, credentials) = (
+                let (engine, token, failures, credentials, route) = (
                     engine.clone(),
                     token.clone(),
                     failures.clone(),
                     credentials.clone(),
+                    route.clone(),
                 );
                 tokio::spawn(async move {
                     tokio::select! {
@@ -219,6 +241,7 @@ impl Engine {
             user,
             password,
             last_failure,
+            route: tagged,
             _stop: stop.drop_guard(),
         })
     }

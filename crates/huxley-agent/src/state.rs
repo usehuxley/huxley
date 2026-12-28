@@ -76,6 +76,11 @@ pub struct State {
     /// verified (its version only ever goes up).
     #[serde(default)]
     pub pushed_tunnels: Option<crate::ipc::PushedTunnels>,
+    /// The newest pushed allowlist version Huxley said it serves (sc-370):
+    /// an older one is refused, and tunnels wait until one at least this
+    /// new is held. Only goes up.
+    #[serde(default)]
+    pub tunnel_allowlist_floor: Option<u64>,
 }
 
 /// An accepted task, waiting to run.
