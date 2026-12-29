@@ -3244,6 +3244,37 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.grc.access_map_sync';
+			with?: GrcAccessMapSync;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'core.advisory.record_check';
 			with: AdvisoryRecordCheck;
 	  }
@@ -7875,6 +7906,18 @@ export interface GrcVendorReviews {
 	days?: unknown;
 }
 /**
+ * Access map refresh (`core.grc.access_map_sync`, ADR-160): runs the
+ * access map's Import From Huxley for `org_id` (the run's organization or
+ * one below it), or, left out, for every organization at or below the
+ * run's whose access map has been started (has nodes) and has Compliance
+ * on. Output: `{ organizations: [{ orgId, orgName, nodesAdded,
+ * nodesUpdated, nodesDisabled, nodesEnabled, edgesAdded, edgesRemoved }],
+ * synced }`.
+ */
+export interface GrcAccessMapSync {
+	org_id?: unknown;
+}
+/**
  * What an automatic check of a standard found
  * (`core.advisory.record_check`): `standard` (its key, e.g.
  * `identity.mfa-everyone`, or id), `aligned` (true or false), and
@@ -9626,6 +9669,21 @@ export interface DiscoveryListProfiles1 {
  */
 export interface DiscoveryMissingDevices1 {
 	days?: unknown;
+	org_id?: unknown;
+}
+/**
+ * Access map refresh (`core.grc.access_map_sync`, ADR-160): runs the
+ * access map's Import From Huxley for `org_id` (the run's organization or
+ * one below it), or, left out, for every organization at or below the
+ * run's whose access map has been started (has nodes) and has Compliance
+ * on. Output: `{ organizations: [{ orgId, orgName, nodesAdded,
+ * nodesUpdated, nodesDisabled, nodesEnabled, edgesAdded, edgesRemoved }],
+ * synced }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "GrcAccessMapSync".
+ */
+export interface GrcAccessMapSync1 {
 	org_id?: unknown;
 }
 /**

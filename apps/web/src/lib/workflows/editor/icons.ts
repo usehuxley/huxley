@@ -160,6 +160,7 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.grc.risk_reviews': ListChecks,
 	'core.grc.policy_reviews': ListChecks,
 	'core.grc.vendor_reviews': Building2,
+	'core.grc.access_map_sync': Network,
 	'core.grc.request_evidence': Inbox,
 	'core.grc.request_signoff': FilePenLine,
 	'core.grc.request_risk_acceptance': ShieldAlert,

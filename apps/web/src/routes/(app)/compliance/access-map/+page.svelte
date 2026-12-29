@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { Building2, DownloadCloud, Plus, Shapes, Spline, Zap } from '@lucide/svelte';
+	import { Building2, DownloadCloud, Plus, Scale, Shapes, Spline, Zap } from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -19,9 +19,11 @@
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { refilter } from '#lib/lists/query.ts';
 	import NodeFields from '#lib/compliance/NodeFields.svelte';
+	import AccessGraph from '#lib/compliance/AccessGraph.svelte';
 	import {
 		AUTH_MECHANISMS,
 		EDGE_KINDS,
+		GRAPH_LIMIT,
 		NODE_KINDS,
 		PRIVILEGES,
 		STORAGES,
@@ -69,6 +71,9 @@
 			</p>
 		</div>
 		<div class="ml-auto flex flex-wrap gap-2">
+			<Button href={resolve('/(app)/compliance/access-map/scoring')}>
+				<Scale size={16} /> Scoring
+			</Button>
 			{#if m.nodes.length > 0}
 				<Button href="{resolve('/(app)/compliance/access-map/simulate')}?org={data.orgId}">
 					<Zap size={16} /> Simulate a Compromise
@@ -130,6 +135,7 @@
 			label="Access map sections"
 			items={[
 				{ value: 'nodes', label: `Nodes (${m.nodes.length})` },
+				{ value: 'graph', label: 'Graph' },
 				{ value: 'hubs', label: `Hubs (${m.hubs.length})` },
 				{ value: 'paths', label: `Escalation Paths (${m.escalations.length})` }
 			]}
@@ -196,6 +202,19 @@
 							</tbody>
 						</table>
 					</div>
+				{:else if value === 'graph'}
+					<Card
+						title="Whole Map"
+						description={shown.length > GRAPH_LIMIT
+							? `The ${GRAPH_LIMIT} highest-scoring of ${shown.length} nodes. Filter by kind or search to see others.`
+							: 'Each node in the column of its distance from one nothing reaches, coloured by its score.'}
+					>
+						{#if shown.length === 0}
+							<EmptyState title="No nodes match" description="Change the filters." />
+						{:else}
+							<AccessGraph map={{ nodes: shown, edges: m.edges }} tall />
+						{/if}
+					</Card>
 				{:else if value === 'hubs'}
 					<Card
 						title="Hub Ranking"

@@ -460,6 +460,7 @@ impl Engine {
                 .await
                 .into(),
             Step::GrcVendorReviews(_) => self.grc_vendor_reviews(org_id, input).await.into(),
+            Step::GrcAccessMapSync(_) => self.grc_access_map_sync(org_id, input).await.into(),
             Step::GrcRequestEvidence(_) => self.grc_request_evidence(org_id, input).await.into(),
             Step::GrcRequestSignoff(_) => self.grc_request_signoff(org_id, input).await.into(),
             Step::GrcRequestRiskAcceptance(_) => {

@@ -1181,6 +1181,14 @@
       },
       "type": "object"
     },
+    "GrcAccessMapSync": {
+      "additionalProperties": false,
+      "description": "Access map refresh (`core.grc.access_map_sync`, ADR-160): runs the\naccess map's Import From Huxley for `org_id` (the run's organization or\none below it), or, left out, for every organization at or below the\nrun's whose access map has been started (has nodes) and has Compliance\non. Output: `{ organizations: [{ orgId, orgName, nodesAdded,\nnodesUpdated, nodesDisabled, nodesEnabled, edgesAdded, edgesRemoved }],\nsynced }`.",
+      "properties": {
+        "org_id": true
+      },
+      "type": "object"
+    },
     "GrcExpiringEvidence": {
       "additionalProperties": false,
       "description": "Compliance evidence about to expire (`core.grc.expiring_evidence`), in\nthe run's organization and below: current evidence whose valid-until\ndate is within `days` (default 14). Each piece raises\n`evidence.expiring` once. Output: `{ evidence: [...] }`.",
@@ -8957,6 +8965,73 @@
             },
             "with": {
               "$ref": "#/$defs/GrcVendorReviews",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Refresh access maps from Huxley's own records (the `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.grc.access_map_sync",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/GrcAccessMapSync",
               "default": {}
             }
           },

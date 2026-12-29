@@ -755,6 +755,9 @@ pub enum Step {
     /// Find vendor reviews due and vendor documents expiring (the `grc` module).
     #[serde(rename = "core.grc.vendor_reviews")]
     GrcVendorReviews(GrcVendorReviewsStep),
+    /// Refresh access maps from Huxley's own records (the `grc` module).
+    #[serde(rename = "core.grc.access_map_sync")]
+    GrcAccessMapSync(GrcAccessMapSyncStep),
     /// Record what an automatic check of a standard found (the `advisory` module).
     #[serde(rename = "core.advisory.record_check")]
     AdvisoryRecordCheck(AdvisoryRecordCheckStep),
@@ -1763,6 +1766,11 @@ step!(GrcVendorReviewsStep {
     pub reviews: GrcVendorReviews,
 });
 
+step!(GrcAccessMapSyncStep {
+    #[serde(default, rename = "with")]
+    pub sync: GrcAccessMapSync,
+});
+
 step!(AdvisoryRecordCheckStep {
     #[serde(rename = "with")]
     pub record: AdvisoryRecordCheck,
@@ -2415,6 +2423,7 @@ impl Step {
             GrcRiskReviews,
             GrcPolicyReviews,
             GrcVendorReviews,
+            GrcAccessMapSync,
             AdvisoryRecordCheck,
             AdvisoryReviewsDue,
             SalesLogEmail,
@@ -2606,6 +2615,7 @@ impl Step {
             Self::GrcRiskReviews(_) => "core.grc.risk_reviews",
             Self::GrcPolicyReviews(_) => "core.grc.policy_reviews",
             Self::GrcVendorReviews(_) => "core.grc.vendor_reviews",
+            Self::GrcAccessMapSync(_) => "core.grc.access_map_sync",
             Self::AdvisoryRecordCheck(_) => "core.advisory.record_check",
             Self::AdvisoryReviewsDue(_) => "core.advisory.reviews_due",
             Self::SalesLogEmail(_) => "core.sales.log_email",
@@ -4179,6 +4189,20 @@ pub struct SignGet {
 pub struct GrcVendorReviews {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days: Option<Value>,
+}
+
+/// Access map refresh (`core.grc.access_map_sync`, ADR-160): runs the
+/// access map's Import From Huxley for `org_id` (the run's organization or
+/// one below it), or, left out, for every organization at or below the
+/// run's whose access map has been started (has nodes) and has Compliance
+/// on. Output: `{ organizations: [{ orgId, orgName, nodesAdded,
+/// nodesUpdated, nodesDisabled, nodesEnabled, edgesAdded, edgesRemoved }],
+/// synced }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcAccessMapSync {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
 }
 
 /// An email to log (`core.sales.log_email`): `email_id`, from a mailbox's

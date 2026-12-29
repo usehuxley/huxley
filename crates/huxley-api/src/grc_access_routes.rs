@@ -4,6 +4,8 @@
 //!
 //! - `grc:read` at the organization reads its map and runs simulations.
 //! - `risk:manage` there keeps nodes and edges and imports from Huxley.
+//! - `grc:manage` (instance) keeps the scoring weights; anyone who reads
+//!   compliance somewhere may see them.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -14,16 +16,16 @@ use huxley_db::OrgScope;
 use huxley_grc::MODULE;
 use huxley_grc::access::import::{self, ImportSummary};
 use huxley_grc::access::{
-    self, AccessEdge, AccessMap, AccessNode, EdgeInput, NodeDetail, NodeInput, SimulationInput,
-    SimulationResult,
+    self, AccessEdge, AccessMap, AccessNode, EdgeInput, NodeDetail, NodeInput, Scoring,
+    ScoringInput, SimulationInput, SimulationResult,
 };
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::authz::Authed;
-use crate::grc_routes::scoped;
-use crate::module_routes::require_module_at;
+use crate::grc_routes::{reader, scoped};
+use crate::module_routes::{require_module, require_module_at};
 use crate::{ApiError, ApiResult, AppState};
 
 pub fn routes() -> Router<AppState> {
@@ -31,6 +33,10 @@ pub fn routes() -> Router<AppState> {
         .route("/grc/access-map", get(get_access_map))
         .route("/grc/access-map/simulate", post(simulate_access_map))
         .route("/grc/access-map/import", post(import_access_map))
+        .route(
+            "/grc/access-map/scoring",
+            get(get_access_scoring).put(update_access_scoring),
+        )
         .route("/grc/access-nodes", post(create_access_node))
         .route(
             "/grc/access-nodes/{id}",
@@ -273,4 +279,40 @@ pub async fn delete_access_edge(
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The instance's scoring weights: each factor's points, and its default.
+#[utoipa::path(get, path = "/api/v1/grc/access-map/scoring", tag = "compliance",
+    responses((status = 200, body = Scoring)))]
+pub async fn get_access_scoring(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<Scoring>> {
+    reader(&state, &authed).await?;
+    Ok(Json(
+        scoped(&state, &OrgScope::System, async |tx| {
+            access::scoring(tx).await
+        })
+        .await?,
+    ))
+}
+
+/// Keeps the instance's scoring weights (those left out get their
+/// defaults). Every map is rescored when next read.
+#[utoipa::path(put, path = "/api/v1/grc/access-map/scoring", tag = "compliance",
+    request_body = ScoringInput, responses((status = 200, body = Scoring)))]
+pub async fn update_access_scoring(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<ScoringInput>,
+) -> ApiResult<Json<Scoring>> {
+    require_module(&state, MODULE).await?;
+    authed.require_instance(permissions::GRC_MANAGE)?;
+    let ctx = authed.user.ctx.clone();
+    Ok(Json(
+        scoped(&state, &OrgScope::System, async |tx| {
+            access::save_scoring(tx, &ctx, &body).await
+        })
+        .await?,
+    ))
 }

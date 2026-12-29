@@ -29,6 +29,8 @@ pub struct ImportSummary {
     pub nodes_updated: usize,
     /// Imported nodes whose record is gone, now disabled.
     pub nodes_disabled: u64,
+    /// Nodes an earlier import disabled whose record is back, enabled again.
+    pub nodes_enabled: usize,
     pub edges_added: usize,
     /// Imported edges no longer found.
     pub edges_removed: u64,
@@ -114,7 +116,10 @@ impl Run<'_> {
                 granted_scopes = EXCLUDED.granted_scopes, \
                 tenancy = coalesce(EXCLUDED.tenancy, grc_access_nodes.tenancy), \
                 credential_storage = coalesce(EXCLUDED.credential_storage, grc_access_nodes.credential_storage), \
-                status = coalesce($12, grc_access_nodes.status), last_used_at = EXCLUDED.last_used_at, \
+                status = CASE WHEN $12 IS NOT NULL THEN $12 \
+                              WHEN grc_access_nodes.disabled_by_import THEN 'active' \
+                              ELSE grc_access_nodes.status END, \
+                disabled_by_import = false, last_used_at = EXCLUDED.last_used_at, \
                 asset_id = coalesce(EXCLUDED.asset_id, grc_access_nodes.asset_id), \
                 vendor_id = coalesce(EXCLUDED.vendor_id, grc_access_nodes.vendor_id), updated_at = now() \
              RETURNING id, (xmax = 0)",
@@ -279,6 +284,13 @@ pub async fn run(
         edges: Vec::new(),
         summary: ImportSummary::default(),
     };
+    // Nodes an earlier import disabled: those found again come back.
+    let gone: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM grc_access_nodes WHERE org_id = $1 AND disabled_by_import",
+    )
+    .bind(org)
+    .fetch_all(&mut *run.conn)
+    .await?;
     let mut huxley = Facts::new(Source::Huxley, None, NodeKind::System, "Huxley");
     huxley.criticality = Some(Criticality::Critical);
     huxley.description =
@@ -445,8 +457,10 @@ pub async fn run(
         mut summary,
         ..
     } = run;
+    summary.nodes_enabled = gone.iter().filter(|id| nodes.contains(id)).count();
+    // Disabled by the import, so a person's choice is told apart.
     summary.nodes_disabled = sqlx::query(
-        "UPDATE grc_access_nodes SET status = 'disabled', updated_at = now() \
+        "UPDATE grc_access_nodes SET status = 'disabled', disabled_by_import = true, updated_at = now() \
           WHERE org_id = $1 AND source <> 'manual' AND status = 'active' AND NOT (id = ANY ($2))",
     )
     .bind(org)
@@ -472,6 +486,7 @@ pub async fn run(
                 "nodesAdded": summary.nodes_added,
                 "nodesUpdated": summary.nodes_updated,
                 "nodesDisabled": summary.nodes_disabled,
+                "nodesEnabled": summary.nodes_enabled,
                 "edgesAdded": summary.edges_added,
                 "edgesRemoved": summary.edges_removed,
             })),

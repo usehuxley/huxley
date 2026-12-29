@@ -307,6 +307,8 @@ pub enum Source {
     ControlTest,
     Recommendation,
     Incident,
+    /// Raised from an access map node (ADR-160): `source_ref` is the node.
+    AccessMap,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -786,6 +788,21 @@ async fn clean(
             return Err(GrcError::invalid(
                 "vendorId",
                 "a vendor of the same organization",
+            ));
+        }
+    }
+    if input.source == Some(Source::AccessMap) {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM grc_access_nodes WHERE id = $1 AND org_id = $2)",
+        )
+        .bind(input.source_ref)
+        .bind(input.org_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !ok {
+            return Err(GrcError::invalid(
+                "sourceRef",
+                "a node of the organization's access map",
             ));
         }
     }

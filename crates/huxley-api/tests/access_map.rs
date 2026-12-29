@@ -9,7 +9,7 @@ use huxley_api::{ApiConfig, router};
 use huxley_auth::AuthService;
 use huxley_core::{RequestContext, Via};
 use huxley_crypto::Crypto;
-use huxley_db::testing::{TestPools, ensure_root, pools, unique};
+use huxley_db::testing::{IsolatedDb, TestPools, ensure_root, isolated, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -39,7 +39,18 @@ async fn org(pools: &TestPools, parent: Uuid, kind: huxley_orgs::OrgKind, name: 
 }
 
 async fn setup() -> Option<Setup> {
-    let pools = pools().await?;
+    setup_with(pools().await?).await
+}
+
+/// In a database of its own, for tests that change instance-wide settings
+/// (the scoring weights) the other tests' scores depend on.
+async fn setup_isolated(name: &str) -> Option<(IsolatedDb, Setup)> {
+    let db = isolated(name).await?;
+    let s = setup_with(db.pools.clone()).await?;
+    Some((db, s))
+}
+
+async fn setup_with(pools: TestPools) -> Option<Setup> {
     let crypto = || Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let auth = AuthService::new(pools.app.clone(), huxley_testkit::auth_config(), crypto());
     let config = ApiConfig {
@@ -377,6 +388,7 @@ async fn a_map_is_scored_analysed_and_simulated() {
         "score",
         "hub",
         "lastUsedAt",
+        "disabledByImport",
     ] {
         body.as_object_mut().unwrap().remove(k);
     }
@@ -551,6 +563,7 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
         "score",
         "hub",
         "lastUsedAt",
+        "disabledByImport",
     ] {
         body.as_object_mut().unwrap().remove(k);
     }
@@ -577,6 +590,7 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
         "score",
         "hub",
         "lastUsedAt",
+        "disabledByImport",
     ] {
         body.as_object_mut().unwrap().remove(k);
     }
@@ -626,6 +640,60 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
         )
         .await;
     assert_eq!(detail["node"]["status"], "disabled");
+    assert_eq!(detail["node"]["disabledByImport"], false);
+    let own_id = by_ref(own)["id"].as_str().unwrap().to_owned();
+    let detail = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{own_id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(detail["node"]["status"], "disabled");
+    assert_eq!(detail["node"]["disabledByImport"], true);
+
+    // The connection comes back: the import enables its node again, and
+    // leaves the vendor someone disabled as it is.
+    s.exec(
+        "INSERT INTO connections (id, org_id, integration_id, key, name, auth_scheme) \
+         VALUES ($1, $2, $3, 'own', 'Own key', 'key')",
+        &[own, s.client, integration],
+    )
+    .await;
+    let sum = s
+        .ok(
+            &s.tech,
+            "POST",
+            "/api/v1/grc/access-map/import",
+            Some(json!({ "orgId": s.client })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(sum["nodesEnabled"], 1, "{sum}");
+    assert_eq!(sum["nodesDisabled"], 0, "{sum}");
+    let detail = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{own_id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(detail["node"]["status"], "active");
+    assert_eq!(detail["node"]["disabledByImport"], false);
+    let detail = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{vendor_id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(detail["node"]["status"], "disabled");
 
     // Only risk managers import.
     let viewer = login(&s.app, &user(&s.pools, Some(("viewer", s.client))).await).await;
@@ -641,4 +709,173 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
         status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
         "{status}"
     );
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, start to finish
+async fn risks_are_raised_from_nodes_and_scoring_is_tuned_per_instance() {
+    let Some((_db, s)) = setup_isolated("access_scoring").await else {
+        return;
+    };
+    let key = s
+        .node(
+            s.client,
+            json!({ "kind": "connection", "name": "PSA API key", "authMechanism": "api_key",
+                    "privilege": "admin", "tenancy": "msp_wide", "credentialStorage": "huxley_connection" }),
+        )
+        .await;
+    let tenant = s
+        .node(
+            s.client,
+            json!({ "kind": "tenant", "name": "M365", "criticality": "critical", "privilege": "owner" }),
+        )
+        .await;
+    s.edge(&key, &tenant, "has_scope_on", Some("owner")).await;
+    let detail = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{key}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    let draft = &detail["riskDraft"];
+    assert_eq!(draft["title"], "Compromise of PSA API key");
+    let text = draft["description"].as_str().unwrap();
+    for part in [
+        "risk score",
+        "Static secret (API key) (+15)",
+        "reaches 1 nodes and controls 1",
+        "Controlled: M365.",
+    ] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+    assert!((1..=5).contains(&draft["likelihood"].as_u64().unwrap()));
+    assert!((1..=5).contains(&draft["impact"].as_u64().unwrap()));
+    assert_eq!(detail["risks"], json!([]));
+
+    // Add a Risk: a register entry linked to the node.
+    let risk = s
+        .ok(
+            &s.tech,
+            "POST",
+            "/api/v1/grc/risks",
+            Some(json!({ "orgId": s.client, "title": draft["title"], "description": draft["description"],
+                    "inherentLikelihood": 4, "inherentImpact": 5, "source": "access_map", "sourceRef": key })),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(risk["source"], "access_map");
+    let detail = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{key}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(detail["risks"][0]["id"], risk["id"]);
+    assert_eq!(detail["risks"][0]["score"], 20);
+    // Linked to a node of another organization's map: refused.
+    let mut body = json!({ "kind": "app", "name": "Elsewhere", "orgId": s.other });
+    body["orgId"] = json!(s.other);
+    let elsewhere = s
+        .ok(
+            &s.owner,
+            "POST",
+            "/api/v1/grc/access-nodes",
+            Some(body),
+            StatusCode::CREATED,
+        )
+        .await["id"]
+        .clone();
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "POST",
+            "/api/v1/grc/risks",
+            Some(json!({ "orgId": s.client, "title": "Nope", "inherentLikelihood": 1, "inherentImpact": 1,
+                    "source": "access_map", "sourceRef": elsewhere })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Scoring weights: the defaults, tuned by a compliance admin.
+    let scoring = s
+        .ok(
+            &s.tech,
+            "GET",
+            "/api/v1/grc/access-map/scoring",
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(scoring["changed"], 0);
+    let secret = scoring["weights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["key"] == "auth_static_secret")
+        .unwrap()
+        .clone();
+    assert_eq!(secret["points"], 15);
+    assert_eq!(secret["default"], 15);
+    let score = async |id: &str| {
+        s.ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await["node"]["score"]["value"]
+            .as_u64()
+            .unwrap()
+    };
+    let before = score(&key).await;
+    // Only grc:manage keeps them.
+    let (status, _) = s
+        .call(
+            &s.tech,
+            "PUT",
+            "/api/v1/grc/access-map/scoring",
+            Some(json!({ "weights": { "auth_static_secret": 30 } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/grc/access-map/scoring",
+            Some(json!({ "weights": { "nope": 3 } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let saved = s
+        .ok(
+            &s.owner,
+            "PUT",
+            "/api/v1/grc/access-map/scoring",
+            Some(json!({ "weights": { "auth_static_secret": 30, "no_owner": 5 } })),
+            StatusCode::OK,
+        )
+        .await;
+    // no_owner is its default: only one override is kept.
+    assert_eq!(saved["changed"], 1);
+    assert_eq!(score(&key).await, (before + 15).min(100));
+    // Back to the defaults.
+    let reset = s
+        .ok(
+            &s.owner,
+            "PUT",
+            "/api/v1/grc/access-map/scoring",
+            Some(json!({ "weights": {} })),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(reset["changed"], 0);
+    assert_eq!(score(&key).await, before);
 }

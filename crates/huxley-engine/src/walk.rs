@@ -533,6 +533,7 @@ impl<'a> Walker<'a> {
             | Step::GrcRiskReviews(_)
             | Step::GrcPolicyReviews(_)
             | Step::GrcVendorReviews(_)
+            | Step::GrcAccessMapSync(_)
             | Step::AdvisoryRecordCheck(_)
             | Step::AdvisoryReviewsDue(_)
             | Step::SalesLogEmail(_)
@@ -1262,6 +1263,7 @@ fn with_block(step: &Step) -> Json {
         Step::GrcRiskReviews(s) => serde_json::to_value(&s.reviews),
         Step::GrcPolicyReviews(s) => serde_json::to_value(&s.reviews),
         Step::GrcVendorReviews(s) => serde_json::to_value(&s.reviews),
+        Step::GrcAccessMapSync(s) => serde_json::to_value(&s.sync),
         Step::AdvisoryRecordCheck(s) => serde_json::to_value(&s.record),
         Step::AdvisoryReviewsDue(s) => serde_json::to_value(&s.reviews),
         Step::SalesLogEmail(s) => serde_json::to_value(&s.log),

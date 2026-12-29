@@ -182,6 +182,70 @@ impl Engine {
         Ok(json!({ "reminders": found }))
     }
 
+    /// `core.grc.access_map_sync`: the access map's Import From Huxley, for
+    /// `org_id` (the run's organization or below), or for every
+    /// organization there whose map has been started.
+    pub(crate) async fn grc_access_map_sync(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        self.require_grc(org_id).await?;
+        let subtree = self.subtree(org_id).await?;
+        let orgs: Vec<Uuid> = match id(input, "org_id")? {
+            Some(one) if subtree.contains(&one) => vec![one],
+            Some(_) => {
+                return Err(error(
+                    "input",
+                    "org_id is the run's organization or one below it",
+                ));
+            }
+            None => {
+                let mut tx = begin_scoped(self.db(), &OrgScope::System)
+                    .await
+                    .map_err(internal)?;
+                let started: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT DISTINCT org_id FROM grc_access_nodes WHERE org_id = ANY ($1) ORDER BY org_id",
+                )
+                .bind(&subtree)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(internal)?;
+                tx.commit().await.map_err(internal)?;
+                started
+            }
+        };
+        let ctx = RequestContext::system(Via::Workflow);
+        let mut done = Vec::new();
+        for org in orgs {
+            // The import reads connections shared from above: system scope,
+            // as the Import From Huxley button runs it.
+            let mut tx = begin_scoped(self.db(), &OrgScope::System)
+                .await
+                .map_err(internal)?;
+            if !huxley_modules::is_active_at(&mut tx, huxley_grc::MODULE, org)
+                .await
+                .map_err(internal)?
+            {
+                continue;
+            }
+            let name: String = sqlx::query_scalar("SELECT name FROM organizations WHERE id = $1")
+                .bind(org)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(internal)?;
+            let summary = huxley_grc::access::import::run(&mut tx, &ctx, org)
+                .await
+                .map_err(map)?;
+            tx.commit().await.map_err(internal)?;
+            let mut row = json!(summary);
+            row["orgId"] = json!(org);
+            row["orgName"] = json!(name);
+            done.push(row);
+        }
+        Ok(json!({ "synced": done.len(), "organizations": done }))
+    }
+
     /// Runs `f` in the run's organization and below, as a workflow, once
     /// Compliance is on there.
     async fn grc_write<T: serde::Serialize>(

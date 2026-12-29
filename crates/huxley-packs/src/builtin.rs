@@ -364,6 +364,10 @@ const SOURCES: &[Source] = &[
                 include_str!("../builtin/compliance-evidence/workflows/vendor-reviews.yaml"),
             ),
             (
+                "workflows/access-map-sync.yaml",
+                include_str!("../builtin/compliance-evidence/workflows/access-map-sync.yaml"),
+            ),
+            (
                 "workflows/control-failed.yaml",
                 include_str!("../builtin/compliance-evidence/workflows/control-failed.yaml"),
             ),

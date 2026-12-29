@@ -83,6 +83,163 @@ fn factor(out: &mut Vec<Factor>, key: &str, label: impl Into<String>, points: u8
     }
 }
 
+/// Points, capped at 100 (one factor can't be more than a score).
+fn points(n: u32) -> u8 {
+    u8::try_from(n.min(100)).unwrap_or(100)
+}
+
+/// One scoring weight: its key, where it's shown, and its default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AccessWeightInfo)]
+pub struct WeightInfo {
+    pub key: &'static str,
+    pub group: &'static str,
+    pub label: &'static str,
+    pub default: u8,
+}
+
+macro_rules! weights {
+    ($($group:literal { $($field:ident = $default:literal : $label:literal),+ $(,)? })+) => {
+        /// The points each factor of a score gives (ADR-160 § Scores):
+        /// the defaults below, or the instance's own (Compliance → Access
+        /// Map → Scoring), each 0 to 100.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct Weights {
+            $($(pub $field: u8,)+)+
+        }
+
+        impl Default for Weights {
+            fn default() -> Self {
+                Self { $($($field: $default,)+)+ }
+            }
+        }
+
+        impl Weights {
+            /// Every weight, in the order shown.
+            pub const FIELDS: &[WeightInfo] = &[
+                $($(WeightInfo { key: stringify!($field), group: $group, label: $label, default: $default },)+)+
+            ];
+
+            /// The weight called `key`.
+            #[must_use]
+            pub fn get(&self, key: &str) -> Option<u8> {
+                match key {
+                    $($(stringify!($field) => Some(self.$field),)+)+
+                    _ => None,
+                }
+            }
+
+            /// Sets the weight called `key` (capped at 100); false when
+            /// there's no such weight.
+            pub fn set(&mut self, key: &str, points: u8) -> bool {
+                let points = points.min(100);
+                match key {
+                    $($(stringify!($field) => self.$field = points,)+)+
+                    _ => return false,
+                }
+                true
+            }
+        }
+    };
+}
+
+weights! {
+    "Auth Mechanism" {
+        auth_static_secret = 15: "Static secret (password, API key, basic auth, bearer token)",
+        auth_service_account = 12: "Service account",
+        auth_app_only = 10: "App-only OAuth grant",
+        auth_unknown = 10: "Auth mechanism unknown or not recorded",
+        auth_key_file = 8: "Key file (SSH key, certificate)",
+        auth_agent_key = 8: "Agent key not bound to hardware",
+        auth_interactive = 5: "Delegated OAuth, SAML or OIDC app",
+    }
+    "Privilege" {
+        privilege_owner = 25: "Owner or global admin",
+        privilege_admin = 20: "Admin",
+        privilege_write = 10: "Write",
+        privilege_read = 3: "Read",
+    }
+    "Tenancy" {
+        tenancy_msp_wide = 20: "Reaches every client (MSP-wide)",
+        tenancy_multi_tenant = 10: "Multi-tenant app",
+    }
+    "Credential" {
+        storage_local_device = 12: "Kept on a device",
+        storage_unknown = 10: "Storage unknown or not recorded",
+        storage_vendor = 6: "Kept by the vendor",
+        storage_huxley = 2: "Sealed in Huxley",
+        rotation_missing = 8: "No rotation interval",
+        rotation_overdue = 8: "Rotation overdue",
+        rotation_unrecorded = 4: "Last rotation not recorded",
+        lifetime_over_year = 5: "Lives over a year",
+        expired = 5: "Past its expiry date",
+    }
+    "Sign-In" {
+        mfa_not_enforced = 12: "MFA not enforced",
+        mfa_unknown = 6: "MFA not known",
+        admin_consent = 5: "Admin consent for the whole tenant",
+    }
+    "Exposure" {
+        unused_scope = 2: "Each granted scope not used",
+        unused_scope_max = 10: "Most for unused scopes",
+        data_restricted = 15: "Reaches restricted data",
+        data_confidential = 10: "Reaches confidential data",
+        data_internal = 3: "Reaches internal data",
+        internet_exposed = 8: "Exposed to the internet",
+        no_owner = 5: "No owner",
+        stale = 5: "Not used in 90 days but still active",
+    }
+    "Edges" {
+        edge_control = 30: "Full control (can act as, stores credential for, federates)",
+        edge_owner = 40: "Owner access",
+        edge_admin = 30: "Admin access",
+        edge_write = 15: "Write access, or not recorded",
+        edge_read = 5: "Read access",
+        edge_target_value = 3: "Per point of the target's value (1 to 8)",
+        edge_source_share = 25: "Percent of the source node's score",
+    }
+}
+
+impl Weights {
+    /// The defaults with `overrides` (by key) applied; unknown keys and
+    /// values that aren't 0 to 100 are ignored.
+    #[must_use]
+    pub fn with_overrides(overrides: &serde_json::Map<String, serde_json::Value>) -> Self {
+        let mut w = Self::default();
+        for (k, v) in overrides {
+            if let Some(p) = v
+                .as_u64()
+                .and_then(|p| u8::try_from(p).ok())
+                .filter(|p| *p <= 100)
+            {
+                w.set(k, p);
+            }
+        }
+        w
+    }
+
+    /// The weights that differ from the defaults, by key.
+    #[must_use]
+    pub fn overrides(&self) -> serde_json::Map<String, serde_json::Value> {
+        let d = Self::default();
+        Self::FIELDS
+            .iter()
+            .filter(|f| self.get(f.key) != d.get(f.key))
+            .map(|f| (f.key.to_owned(), self.get(f.key).unwrap_or_default().into()))
+            .collect()
+    }
+
+    /// Points for `n` unused scopes.
+    fn unused_points(&self, n: usize) -> u8 {
+        let n = u32::try_from(n).unwrap_or(u32::MAX);
+        points(
+            n.saturating_mul(u32::from(self.unused_scope))
+                .min(u32::from(self.unused_scope_max)),
+        )
+    }
+}
+
 /// Auth mechanisms whose credential is a secret someone can copy.
 fn is_secret(m: AuthMechanism) -> bool {
     matches!(
@@ -106,7 +263,7 @@ fn holds_credential(kind: NodeKind) -> bool {
 /// A node's own risk score (ADR-160 § Node risk score).
 #[must_use]
 #[allow(clippy::too_many_lines)] // one block per attribute
-pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
+pub fn score_node(n: &AccessNode, now: OffsetDateTime, w: &Weights) -> Score {
     let mut f = Vec::new();
     let today = now.date();
     match n.auth_mechanism {
@@ -120,27 +277,37 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
                 &mut f,
                 "auth_mechanism",
                 format!("Static secret ({})", m.label()),
-                15,
+                w.auth_static_secret,
             );
         }
         Some(AuthMechanism::ServiceAccount) => {
-            factor(&mut f, "auth_mechanism", "Service account", 12);
+            factor(
+                &mut f,
+                "auth_mechanism",
+                "Service account",
+                w.auth_service_account,
+            );
         }
         Some(AuthMechanism::OauthAppOnly) => factor(
             &mut f,
             "auth_mechanism",
             "App-only OAuth grant (no user in the loop)",
-            10,
+            w.auth_app_only,
         ),
         Some(AuthMechanism::Unknown) => {
-            factor(&mut f, "auth_mechanism", "Auth mechanism unknown", 10);
+            factor(
+                &mut f,
+                "auth_mechanism",
+                "Auth mechanism unknown",
+                w.auth_unknown,
+            );
         }
         Some(m @ (AuthMechanism::SshKey | AuthMechanism::Certificate)) => {
             factor(
                 &mut f,
                 "auth_mechanism",
                 format!("Key file ({})", m.label()),
-                8,
+                w.auth_key_file,
             );
         }
         Some(AuthMechanism::AgentCertificate) => {
@@ -149,14 +316,14 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
                     &mut f,
                     "auth_mechanism",
                     "Agent key not bound to hardware",
-                    8,
+                    w.auth_agent_key,
                 );
             }
         }
         Some(
             m @ (AuthMechanism::OauthDelegated | AuthMechanism::SamlApp | AuthMechanism::OidcApp),
         ) => {
-            factor(&mut f, "auth_mechanism", m.label(), 5);
+            factor(&mut f, "auth_mechanism", m.label(), w.auth_interactive);
         }
         Some(AuthMechanism::None) => {}
         None => {
@@ -164,20 +331,40 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
                 n.kind,
                 NodeKind::Connection | NodeKind::App | NodeKind::Identity | NodeKind::Agent
             ) {
-                factor(&mut f, "auth_mechanism", "Auth mechanism not recorded", 10);
+                factor(
+                    &mut f,
+                    "auth_mechanism",
+                    "Auth mechanism not recorded",
+                    w.auth_unknown,
+                );
             }
         }
     }
     match n.privilege {
-        Some(Privilege::Owner) => factor(&mut f, "privilege", "Owner or global admin", 25),
-        Some(Privilege::Admin) => factor(&mut f, "privilege", "Admin privilege", 20),
-        Some(Privilege::Write) => factor(&mut f, "privilege", "Write access", 10),
-        Some(Privilege::Read) => factor(&mut f, "privilege", "Read access", 3),
+        Some(Privilege::Owner) => factor(
+            &mut f,
+            "privilege",
+            "Owner or global admin",
+            w.privilege_owner,
+        ),
+        Some(Privilege::Admin) => factor(&mut f, "privilege", "Admin privilege", w.privilege_admin),
+        Some(Privilege::Write) => factor(&mut f, "privilege", "Write access", w.privilege_write),
+        Some(Privilege::Read) => factor(&mut f, "privilege", "Read access", w.privilege_read),
         Some(Privilege::None) | None => {}
     }
     match n.tenancy {
-        Some(Tenancy::MspWide) => factor(&mut f, "tenancy", "Reaches every client (MSP-wide)", 20),
-        Some(Tenancy::MultiTenant) => factor(&mut f, "tenancy", "Multi-tenant app", 10),
+        Some(Tenancy::MspWide) => factor(
+            &mut f,
+            "tenancy",
+            "Reaches every client (MSP-wide)",
+            w.tenancy_msp_wide,
+        ),
+        Some(Tenancy::MultiTenant) => factor(
+            &mut f,
+            "tenancy",
+            "Multi-tenant app",
+            w.tenancy_multi_tenant,
+        ),
         Some(Tenancy::SingleClient) | None => {}
     }
     match n.credential_storage {
@@ -186,7 +373,7 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
                 &mut f,
                 "credential_storage",
                 "Credential kept on a device",
-                12,
+                w.storage_local_device,
             );
         }
         Some(CredentialStorage::Unknown) => {
@@ -194,7 +381,7 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
                 &mut f,
                 "credential_storage",
                 "Credential storage unknown",
-                10,
+                w.storage_unknown,
             );
         }
         Some(CredentialStorage::Vendor) => {
@@ -202,14 +389,14 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
                 &mut f,
                 "credential_storage",
                 "Credential kept by the vendor",
-                6,
+                w.storage_vendor,
             );
         }
         Some(CredentialStorage::HuxleyVault | CredentialStorage::HuxleyConnection) => factor(
             &mut f,
             "credential_storage",
             "Credential sealed in Huxley",
-            2,
+            w.storage_huxley,
         ),
         Some(CredentialStorage::HardwareBacked | CredentialStorage::None) => {}
         None => {
@@ -218,31 +405,51 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
                     &mut f,
                     "credential_storage",
                     "Credential storage not recorded",
-                    10,
+                    w.storage_unknown,
                 );
             }
         }
     }
     if n.auth_mechanism.is_some_and(is_secret) {
         match (n.rotation_days, n.last_rotated_on) {
-            (None, _) => factor(&mut f, "rotation", "No rotation interval", 8),
+            (None, _) => factor(
+                &mut f,
+                "rotation",
+                "No rotation interval",
+                w.rotation_missing,
+            ),
             (Some(days), Some(on)) if on + Duration::days(i64::from(days)) < today => {
-                factor(&mut f, "rotation", "Rotation overdue", 8);
+                factor(&mut f, "rotation", "Rotation overdue", w.rotation_overdue);
             }
-            (Some(_), None) => factor(&mut f, "rotation", "Last rotation not recorded", 4),
+            (Some(_), None) => factor(
+                &mut f,
+                "rotation",
+                "Last rotation not recorded",
+                w.rotation_unrecorded,
+            ),
             (Some(_), Some(_)) => {}
         }
         if n.credential_lifetime_days.is_some_and(|d| d > 365) {
-            factor(&mut f, "lifetime", "Credential lives over a year", 5);
+            factor(
+                &mut f,
+                "lifetime",
+                "Credential lives over a year",
+                w.lifetime_over_year,
+            );
         }
         if n.credential_expires_on.is_some_and(|d| d < today) {
-            factor(&mut f, "expired", "Credential past its expiry date", 5);
+            factor(
+                &mut f,
+                "expired",
+                "Credential past its expiry date",
+                w.expired,
+            );
         }
     }
     if matches!(n.kind, NodeKind::Identity | NodeKind::App) {
         match n.mfa {
-            Some(Mfa::NotEnforced) => factor(&mut f, "mfa", "MFA not enforced", 12),
-            Some(Mfa::Unknown) | None => factor(&mut f, "mfa", "MFA not known", 6),
+            Some(Mfa::NotEnforced) => factor(&mut f, "mfa", "MFA not enforced", w.mfa_not_enforced),
+            Some(Mfa::Unknown) | None => factor(&mut f, "mfa", "MFA not known", w.mfa_unknown),
             Some(Mfa::Enforced | Mfa::ConditionalAccess | Mfa::NotApplicable) => {}
         }
     }
@@ -251,7 +458,7 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
             &mut f,
             "admin_consent",
             "Admin consent for the whole tenant",
-            5,
+            w.admin_consent,
         );
     }
     let unused = unused(&n.granted_scopes, &n.used_scopes);
@@ -260,34 +467,54 @@ pub fn score_node(n: &AccessNode, now: OffsetDateTime) -> Score {
             &mut f,
             "over_privilege",
             format!("{unused} granted scope{} not used", plural(unused)),
-            u8::try_from((unused * 2).min(10)).unwrap_or(10),
+            w.unused_points(unused),
         );
     }
     match n.data_classification {
         Some(Classification::Restricted) => {
-            factor(&mut f, "data_classification", "Reaches restricted data", 15);
+            factor(
+                &mut f,
+                "data_classification",
+                "Reaches restricted data",
+                w.data_restricted,
+            );
         }
         Some(Classification::Confidential) => factor(
             &mut f,
             "data_classification",
             "Reaches confidential data",
-            10,
+            w.data_confidential,
         ),
         Some(Classification::Internal) => {
-            factor(&mut f, "data_classification", "Reaches internal data", 3);
+            factor(
+                &mut f,
+                "data_classification",
+                "Reaches internal data",
+                w.data_internal,
+            );
         }
         Some(Classification::Public | Classification::None) | None => {}
     }
     if n.internet_exposed {
-        factor(&mut f, "internet_exposed", "Exposed to the internet", 8);
+        factor(
+            &mut f,
+            "internet_exposed",
+            "Exposed to the internet",
+            w.internet_exposed,
+        );
     }
     if n.owner_id.is_none() {
-        factor(&mut f, "owner", "No owner", 5);
+        factor(&mut f, "owner", "No owner", w.no_owner);
     }
     if n.status == NodeStatus::Active
         && n.last_used_at.is_some_and(|t| now - t > Duration::days(90))
     {
-        factor(&mut f, "stale", "Not used in 90 days but still active", 5);
+        factor(
+            &mut f,
+            "stale",
+            "Not used in 90 days but still active",
+            w.stale,
+        );
     }
     Score::from_factors(f)
 }
@@ -333,28 +560,39 @@ pub fn value(n: &AccessNode) -> f64 {
 
 /// An edge's risk score (ADR-160 § Edge risk score).
 #[must_use]
-pub fn score_edge(e: &AccessEdge, from: &AccessNode, to: &AccessNode, from_score: u8) -> Score {
+pub fn score_edge(
+    e: &AccessEdge,
+    from: &AccessNode,
+    to: &AccessNode,
+    from_score: u8,
+    w: &Weights,
+) -> Score {
     let mut f = Vec::new();
     match e.kind {
         EdgeKind::CanActAs | EdgeKind::StoresCredentialFor | EdgeKind::Federates => {
-            factor(&mut f, "privilege", "Full control of the target", 30);
+            factor(
+                &mut f,
+                "privilege",
+                "Full control of the target",
+                w.edge_control,
+            );
         }
         EdgeKind::HasScopeOn | EdgeKind::RunsOn => match e.privilege {
-            Some(Privilege::Owner) => factor(&mut f, "privilege", "Owner access", 40),
-            Some(Privilege::Admin) => factor(&mut f, "privilege", "Admin access", 30),
-            Some(Privilege::Write) => factor(&mut f, "privilege", "Write access", 15),
+            Some(Privilege::Owner) => factor(&mut f, "privilege", "Owner access", w.edge_owner),
+            Some(Privilege::Admin) => factor(&mut f, "privilege", "Admin access", w.edge_admin),
+            Some(Privilege::Write) => factor(&mut f, "privilege", "Write access", w.edge_write),
             None => factor(
                 &mut f,
                 "privilege",
                 "Access not recorded (taken as write)",
-                15,
+                w.edge_write,
             ),
-            Some(Privilege::Read) => factor(&mut f, "privilege", "Read access", 5),
+            Some(Privilege::Read) => factor(&mut f, "privilege", "Read access", w.edge_read),
             Some(Privilege::None) => {}
         },
     }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 3 to 24
-    let target = ((value(to) * 3.0).min(24.0)) as u8;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1 to 8
+    let target = points((value(to) as u32) * u32::from(w.edge_target_value));
     factor(
         &mut f,
         "target_value",
@@ -367,14 +605,14 @@ pub fn score_edge(e: &AccessEdge, from: &AccessNode, to: &AccessNode, from_score
             &mut f,
             "over_privilege",
             format!("{unused} granted scope{} not used", plural(unused)),
-            u8::try_from((unused * 2).min(10)).unwrap_or(10),
+            w.unused_points(unused),
         );
     }
     factor(
         &mut f,
         "source_risk",
         format!("From {} (score {from_score})", from.name),
-        from_score / 4,
+        points(u32::from(from_score) * u32::from(w.edge_source_share) / 100),
     );
     Score::from_factors(f)
 }
@@ -903,6 +1141,7 @@ mod tests {
             vendor_id: None,
             asset_id: None,
             status: NodeStatus::Active,
+            disabled_by_import: false,
             last_used_at: None,
             notes: None,
             source: super::super::Source::Manual,
@@ -952,7 +1191,7 @@ mod tests {
         n.tenancy = Some(Tenancy::MspWide);
         n.credential_storage = Some(CredentialStorage::HuxleyConnection);
         n.owner_id = None;
-        let s = score_node(&n, NOW);
+        let s = score_node(&n, NOW, &Weights::default());
         // 15 + 20 + 20 + 2 + 8 (no rotation) + 5 (no owner)
         assert_eq!(s.value, 70);
         assert_eq!(s.band, Band::High);
@@ -975,7 +1214,7 @@ mod tests {
         n.auth_mechanism = Some(AuthMechanism::OauthDelegated);
         n.privilege = Some(Privilege::Read);
         n.mfa = Some(Mfa::Enforced);
-        let s = score_node(&n, NOW);
+        let s = score_node(&n, NOW, &Weights::default());
         assert_eq!(s.value, 8);
         assert_eq!(s.band, Band::Low);
     }
@@ -1000,7 +1239,7 @@ mod tests {
         ];
         n.used_scopes = vec!["A".into()];
         n.last_used_at = Some(datetime!(2026-06-01 0:00 UTC));
-        let s = score_node(&n, NOW);
+        let s = score_node(&n, NOW, &Weights::default());
         assert_eq!(s.value, 100);
         let over = s
             .factors
@@ -1021,9 +1260,9 @@ mod tests {
         let mut n = node("Laptop agent", NodeKind::Agent);
         n.auth_mechanism = Some(AuthMechanism::AgentCertificate);
         n.credential_storage = Some(CredentialStorage::HardwareBacked);
-        assert_eq!(score_node(&n, NOW).value, 0);
+        assert_eq!(score_node(&n, NOW, &Weights::default()).value, 0);
         n.credential_storage = Some(CredentialStorage::LocalDevice);
-        assert_eq!(score_node(&n, NOW).value, 20);
+        assert_eq!(score_node(&n, NOW, &Weights::default()).value, 20);
     }
 
     #[test]
@@ -1241,12 +1480,53 @@ mod tests {
         let mut e = edge(&from, &to, EdgeKind::HasScopeOn, Some(Privilege::Owner));
         e.scopes = vec!["a".into(), "b".into()];
         e.used_scopes = vec!["a".into()];
-        let s = score_edge(&e, &from, &to, 60);
+        let s = score_edge(&e, &from, &to, 60, &Weights::default());
         // 40 + 24 + 2 + 15
         assert_eq!(s.value, 81);
         assert_eq!(s.band, Band::Critical);
         let e = edge(&from, &to, EdgeKind::HasScopeOn, Some(Privilege::Read));
-        assert_eq!(score_edge(&e, &from, &to, 0).value, 29);
+        assert_eq!(score_edge(&e, &from, &to, 0, &Weights::default()).value, 29);
+    }
+
+    #[test]
+    fn weights_can_be_tuned() {
+        let defaults = Weights::default();
+        assert_eq!(defaults.get("auth_static_secret"), Some(15));
+        assert!(defaults.overrides().is_empty());
+        assert_eq!(Weights::FIELDS.len(), 40);
+        let mut overrides = serde_json::Map::new();
+        overrides.insert("auth_static_secret".into(), 30.into());
+        overrides.insert("no_owner".into(), 0.into());
+        overrides.insert("not_a_weight".into(), 5.into());
+        overrides.insert("privilege_admin".into(), 400.into());
+        let tuned = Weights::with_overrides(&overrides);
+        assert_eq!(tuned.auth_static_secret, 30);
+        assert_eq!(tuned.no_owner, 0);
+        assert_eq!(tuned.privilege_admin, 20, "out of range is ignored");
+        let keys: Vec<String> = tuned.overrides().keys().cloned().collect();
+        assert_eq!(keys, ["auth_static_secret", "no_owner"]);
+
+        let mut n = node("PSA API key", NodeKind::Connection);
+        n.auth_mechanism = Some(AuthMechanism::ApiKey);
+        n.privilege = Some(Privilege::Admin);
+        n.tenancy = Some(Tenancy::MspWide);
+        n.credential_storage = Some(CredentialStorage::HuxleyConnection);
+        n.owner_id = None;
+        // 30 + 20 + 20 + 2 + 8, and no owner counts nothing.
+        let s = score_node(&n, NOW, &tuned);
+        assert_eq!(s.value, 80);
+        assert!(!s.factors.iter().any(|f| f.key == "owner"));
+        assert_eq!(s.factors[0].points, 30);
+
+        let shared = Weights {
+            edge_source_share: 50,
+            edge_target_value: 1,
+            ..Weights::default()
+        };
+        let to = node("Tenant", NodeKind::Tenant);
+        let e = edge(&n, &to, EdgeKind::HasScopeOn, Some(Privilege::Read));
+        // 5 + 1 + 60 × 50%
+        assert_eq!(score_edge(&e, &n, &to, 60, &shared).value, 36);
     }
 
     #[test]

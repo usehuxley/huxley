@@ -22628,6 +22628,50 @@
 				}
 			}
 		},
+		"/api/v1/grc/access-map/scoring": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "The instance's scoring weights: each factor's points, and its default.",
+				"operationId": "get_access_scoring",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessScoring"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Keeps the instance's scoring weights (those left out get their\ndefaults). Every map is rescored when next read.",
+				"operationId": "update_access_scoring",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessScoringInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessScoring"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/access-map/simulate": {
 			"post": {
 				"tags": ["compliance"],
@@ -55374,7 +55418,14 @@
 			"AccessImportSummary": {
 				"type": "object",
 				"description": "What an import did.",
-				"required": ["nodesAdded", "nodesUpdated", "nodesDisabled", "edgesAdded", "edgesRemoved"],
+				"required": [
+					"nodesAdded",
+					"nodesUpdated",
+					"nodesDisabled",
+					"nodesEnabled",
+					"edgesAdded",
+					"edgesRemoved"
+				],
 				"properties": {
 					"edgesAdded": {
 						"type": "integer",
@@ -55396,9 +55447,36 @@
 						"description": "Imported nodes whose record is gone, now disabled.",
 						"minimum": 0
 					},
+					"nodesEnabled": {
+						"type": "integer",
+						"description": "Nodes an earlier import disabled whose record is back, enabled again.",
+						"minimum": 0
+					},
 					"nodesUpdated": {
 						"type": "integer",
 						"minimum": 0
+					}
+				}
+			},
+			"AccessLinkedRisk": {
+				"type": "object",
+				"description": "A risk raised from a node (`grc_risks.source = 'access_map'`).",
+				"required": ["id", "title", "status", "score"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"score": {
+						"type": "integer",
+						"format": "int32",
+						"description": "The current score (residual when assessed, else inherent)."
+					},
+					"status": {
+						"$ref": "#/components/schemas/RiskStatus"
+					},
+					"title": {
+						"type": "string"
 					}
 				}
 			},
@@ -55492,6 +55570,7 @@
 					"adminConsent",
 					"internetExposed",
 					"status",
+					"disabledByImport",
 					"source",
 					"updatedAt",
 					"score",
@@ -55555,6 +55634,10 @@
 					},
 					"description": {
 						"type": ["string", "null"]
+					},
+					"disabledByImport": {
+						"type": "boolean",
+						"description": "Disabled by an import because its record was gone: the next import\nthat finds the record enables it again. A node a person disabled\nstays disabled."
 					},
 					"grantedScopes": {
 						"type": "array",
@@ -55671,7 +55754,16 @@
 			"AccessNodeDetail": {
 				"type": "object",
 				"description": "One node with its edges, what its compromise reaches, and the\nescalation paths through it.",
-				"required": ["node", "outgoing", "incoming", "simulation", "escalations", "names"],
+				"required": [
+					"node",
+					"outgoing",
+					"incoming",
+					"simulation",
+					"escalations",
+					"names",
+					"risks",
+					"riskDraft"
+				],
 				"properties": {
 					"escalations": {
 						"type": "array",
@@ -55701,6 +55793,17 @@
 						"items": {
 							"$ref": "#/components/schemas/AccessEdge"
 						}
+					},
+					"riskDraft": {
+						"$ref": "#/components/schemas/AccessRiskDraft",
+						"description": "A risk register entry about it, to start from."
+					},
+					"risks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessLinkedRisk"
+						},
+						"description": "Risks in the register raised from it (Add a Risk)."
 					},
 					"simulation": {
 						"$ref": "#/components/schemas/AccessSimulation",
@@ -55972,6 +56075,29 @@
 					}
 				}
 			},
+			"AccessRiskDraft": {
+				"type": "object",
+				"description": "A risk about a node, prefilled from its score, hub figures and\nescalation paths. Likelihood and impact are on a 1-to-5 scale, for the\nmatrix's levels.",
+				"required": ["title", "description", "likelihood", "impact"],
+				"properties": {
+					"description": {
+						"type": "string"
+					},
+					"impact": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"likelihood": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"title": {
+						"type": "string"
+					}
+				}
+			},
 			"AccessScore": {
 				"type": "object",
 				"description": "A risk score, 0 to 100, and why.",
@@ -56016,6 +56142,49 @@
 						"minimum": 0
 					}
 				}
+			},
+			"AccessScoring": {
+				"type": "object",
+				"description": "The instance's scoring weights (Compliance → Access Map → Scoring).",
+				"required": ["weights", "changed"],
+				"properties": {
+					"changed": {
+						"type": "integer",
+						"description": "How many differ from the defaults.",
+						"minimum": 0
+					},
+					"updatedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"updatedByName": {
+						"type": ["string", "null"]
+					},
+					"weights": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessWeight"
+						}
+					}
+				}
+			},
+			"AccessScoringInput": {
+				"type": "object",
+				"description": "Weights to keep, by key: those left out get their defaults.",
+				"properties": {
+					"weights": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "integer",
+							"format": "int32",
+							"minimum": 0
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					}
+				},
+				"additionalProperties": false
 			},
 			"AccessSimulation": {
 				"type": "object",
@@ -56096,6 +56265,47 @@
 				"type": "string",
 				"description": "How far a compromise of it can spread across clients.",
 				"enum": ["single_client", "multi_tenant", "msp_wide"]
+			},
+			"AccessWeight": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/AccessWeightInfo"
+					},
+					{
+						"type": "object",
+						"required": ["points"],
+						"properties": {
+							"points": {
+								"type": "integer",
+								"format": "int32",
+								"description": "The points it gives here.",
+								"minimum": 0
+							}
+						}
+					}
+				],
+				"description": "One scoring weight, as shown and kept."
+			},
+			"AccessWeightInfo": {
+				"type": "object",
+				"description": "One scoring weight: its key, where it's shown, and its default.",
+				"required": ["key", "group", "label", "default"],
+				"properties": {
+					"default": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"group": {
+						"type": "string"
+					},
+					"key": {
+						"type": "string"
+					},
+					"label": {
+						"type": "string"
+					}
+				}
 			},
 			"AccountTeamInput": {
 				"type": "object",
@@ -93403,7 +93613,7 @@
 			},
 			"RiskSource": {
 				"type": "string",
-				"enum": ["manual", "finding", "control_test", "recommendation", "incident"]
+				"enum": ["manual", "finding", "control_test", "recommendation", "incident", "access_map"]
 			},
 			"RiskStatus": {
 				"type": "string",

@@ -800,3 +800,65 @@ async fn network_discovery_scans_nightly_and_tells_reviewers_about_missing_devic
         ["1 device hasn’t been seen on the network for 14 days"]
     );
 }
+
+#[tokio::test]
+async fn access_maps_refresh_nightly_where_they_were_started() {
+    let Some((_db, h)) = harness("default_packs_access_map").await else {
+        return;
+    };
+    let provider = h.org(h.root, "provider").await;
+    let started = h.org(provider, "client").await;
+    let untouched = h.org(provider, "client").await;
+    for org in [started, untouched] {
+        sqlx::query(
+            "INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint, \
+                identity_key_hash, ceiling) VALUES ($1, $2, 'active', 'desk', 'windows', '\\x00', 'kem', '\\x00', 'scripts')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(org)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    }
+    // Someone started the first client's map by hand.
+    sqlx::query(
+        "INSERT INTO grc_access_nodes (id, org_id, kind, name) VALUES ($1, $2, 'identity', 'Global admin')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(started)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let nodes = async |org: Uuid| -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM grc_access_nodes WHERE org_id = $1")
+            .bind(org)
+            .fetch_one(&h.pools.owner)
+            .await
+            .unwrap()
+    };
+
+    let out = h
+        .ok(
+            provider,
+            shipped("compliance-evidence", "access-map-sync"),
+            Json::Null,
+            json!({}),
+        )
+        .await;
+    assert_eq!(out["synced"].to_string().trim_matches('"'), "1", "{out}");
+    // The identity, Huxley, the agent and its device.
+    assert_eq!(nodes(started).await, 4);
+    assert_eq!(nodes(untouched).await, 0);
+
+    // One organization, by id; one outside the run's isn't.
+    let one = |org: Uuid| {
+        inline(&format!(
+            "    - {{ id: sync, type: core.grc.access_map_sync, with: {{ org_id: \"{org}\" }} }}\n"
+        ))
+    };
+    h.ok(provider, one(untouched), Json::Null, json!({})).await;
+    assert_eq!(nodes(untouched).await, 3);
+    let (status, _, error) = h.run(started, one(untouched), Json::Null, json!({})).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert!(error.unwrap().to_string().contains("org_id"));
+}

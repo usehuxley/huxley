@@ -871,6 +871,8 @@ use crate::workforce_routes;
         crate::grc_access_routes::get_access_map,
         crate::grc_access_routes::simulate_access_map,
         crate::grc_access_routes::import_access_map,
+        crate::grc_access_routes::get_access_scoring,
+        crate::grc_access_routes::update_access_scoring,
         crate::grc_access_routes::create_access_node,
         crate::grc_access_routes::get_access_node,
         crate::grc_access_routes::update_access_node,
