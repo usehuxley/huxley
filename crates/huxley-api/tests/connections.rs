@@ -1275,3 +1275,84 @@ async fn a_graphql_api_is_tested_and_its_settings_changed() {
         "{status}"
     );
 }
+
+#[tokio::test]
+async fn a_graphql_apis_operations_become_actions_by_its_managers() {
+    let Some(pools) = pools().await else { return };
+    let app = app(&pools);
+    let msp = provider_org(&pools).await;
+    let client = child_org(&pools, msp, huxley_orgs::OrgKind::Client).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let nobody = login(&app, &user(&pools, false).await.1).await;
+    let key = format!("gqo-{}", &Uuid::now_v7().simple().to_string()[24..]);
+    let (status, api) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/graphql",
+        &owner,
+        Some(json!({ "orgId": msp, "key": key, "name": "Helpdesk",
+                     "url": "https://127.0.0.1/graphql", "auth": { "type": "none" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{api}");
+    let path = format!(
+        "/api/v1/integrations/{}/graphql/operations",
+        api["id"].as_str().unwrap()
+    );
+    let (status, _) = call(&app, "PUT", &path, &nobody, Some(json!({}))).await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status}"
+    );
+    // The schema is read through the egress policy: 127.0.0.1 isn't public.
+    let (status, problem) = call(&app, "PUT", &path, &owner, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(
+        problem["type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("graphql-schema-failed")),
+        "{problem}"
+    );
+    // Taking them away needs no schema: a new version without actions.
+    let (status, updated) = call(
+        &app,
+        "PUT",
+        &path,
+        &owner,
+        Some(json!({ "remove": true, "baseVersion": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["currentVersion"], 2);
+    assert_eq!(updated["definition"]["actions"], json!([]));
+
+    // Nothing read for the client yet: cachedOnly doesn't call the API.
+    let (status, problem) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/schema?orgId={client}&api={key}&cachedOnly=true"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
+    assert!(
+        problem["type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("graphql-schema-not-read")),
+        "{problem}"
+    );
+    // A kept schema is still the connection's credentials' view: workflow:write.
+    let (status, _) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/schema?orgId={client}&api={key}&cachedOnly=true"),
+        &nobody,
+        None,
+    )
+    .await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status}"
+    );
+}

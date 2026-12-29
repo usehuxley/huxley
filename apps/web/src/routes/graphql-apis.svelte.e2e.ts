@@ -130,6 +130,14 @@ test.describe('GraphQL APIs', () => {
 		await page.getByRole('button', { name: 'Test Connection' }).click();
 		await expect(page.getByRole('status').filter({ hasText: 'Connected in' })).toBeVisible();
 
+		// One action per operation, read from the schema.
+		await page.getByRole('button', { name: 'Make Actions from Operations' }).click();
+		await expect(page.getByText('· version 3')).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Queries actions' })).toContainText(
+			'ticket · GraphQL query'
+		);
+		await expect(page.getByRole('button', { name: 'Refresh Actions' })).toBeVisible();
+
 		// A workflow step names the API, then picks one of its operations.
 		await gotoHydrated(page, '/workflows');
 		await openNewWorkflow(page);

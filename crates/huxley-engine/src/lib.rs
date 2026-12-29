@@ -156,6 +156,9 @@ pub struct Engine {
     files: Option<huxley_storage::Storage>,
     /// Open MCP sessions not in use (ADR-141), shared by clones.
     mcp_sessions: mcp::SessionPool,
+    /// GraphQL schemas read for the editor, by organization and
+    /// connection (sc-375), shared by clones.
+    graphql_schemas: graphql::SchemaCache,
     /// Idle connections to external databases (ADR-143), shared by clones.
     databases: database::Pools,
     /// AWS credentials for Bedrock AI calls (`engine.ai.aws`).
@@ -187,6 +190,7 @@ impl Engine {
             scanner: None,
             files: None,
             mcp_sessions: mcp::SessionPool::default(),
+            graphql_schemas: graphql::SchemaCache::default(),
             databases: database::Pools::default(),
             ai_aws: Arc::new(config.ai.aws.clone()),
             polls: config.polls.clamped(),

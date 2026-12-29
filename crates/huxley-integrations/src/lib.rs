@@ -294,6 +294,10 @@ pub struct Action {
     /// the spec when the guess is confident (see [`detect`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pagination: Option<Pagination>,
+    /// A GraphQL API's operation (sc-375): what's sent, as a POST to the
+    /// API's URL, with the inputs as its variables. `None` for HTTP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphql: Option<graphql::Call>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]

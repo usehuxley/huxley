@@ -170,6 +170,25 @@
 		</Card>
 	{/if}
 
+	{#if definition.sourceFormat === 'graphql'}
+		<GraphqlInfo
+			integrationKey={integration.key}
+			url={definition.servers[0]?.url ?? null}
+			persistedQueries={definition.graphql?.persistedQueries ?? false}
+			version={integration.currentVersion}
+			connections={data.connections.map((c) => ({ key: c.key, name: c.name }))}
+			{canManage}
+			result={form && 'graphqlTest' in form ? form.graphqlTest : null}
+			settingsMessage={form && 'graphqlSettingsMessage' in form
+				? form.graphqlSettingsMessage
+				: null}
+			actions={definition.actions.length}
+			operationsMessage={form && 'graphqlOperationsMessage' in form
+				? form.graphqlOperationsMessage
+				: null}
+		/>
+	{/if}
+
 	{#if isMcp}
 		<Card
 			title="Tools"
@@ -262,19 +281,8 @@
 				<dd class="font-mono text-fg">{storage.bucket ?? 'None: steps name one'}</dd>
 			</dl>
 		</Card>
-	{:else if definition.sourceFormat === 'graphql'}
-		<GraphqlInfo
-			integrationKey={integration.key}
-			url={definition.servers[0]?.url ?? null}
-			persistedQueries={definition.graphql?.persistedQueries ?? false}
-			version={integration.currentVersion}
-			connections={data.connections.map((c) => ({ key: c.key, name: c.name }))}
-			{canManage}
-			result={form && 'graphqlTest' in form ? form.graphqlTest : null}
-			settingsMessage={form && 'graphqlSettingsMessage' in form
-				? form.graphqlSettingsMessage
-				: null}
-		/>
+	{:else if definition.sourceFormat === 'graphql' && definition.actions.length === 0}
+		<!-- No actions yet: the GraphQL API card above says how to make them. -->
 	{:else if definition.ai}
 		<AiModels
 			orgId={integration.orgId}
@@ -300,7 +308,7 @@
 										{#if action.hidden}<Badge tone="neutral">Hidden</Badge>{/if}
 									</p>
 									<p class="mt-0.5 font-mono text-xs break-all text-fg-muted">
-										{action.key} · {action.path}
+										{action.key} · {action.graphql ? `GraphQL ${action.graphql.kind}` : action.path}
 									</p>
 									{#if action.pagination}
 										<p class="mt-0.5 text-xs text-fg-muted">

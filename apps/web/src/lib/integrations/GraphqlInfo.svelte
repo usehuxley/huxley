@@ -17,7 +17,9 @@
 		connections,
 		canManage,
 		result = null,
-		settingsMessage = null
+		settingsMessage = null,
+		actions = 0,
+		operationsMessage = null
 	}: {
 		integrationKey: string;
 		url: string | null;
@@ -30,11 +32,17 @@
 		result?: TestResult | null;
 		/** Why the last settings change failed. */
 		settingsMessage?: string | null;
+		/** How many actions its operations make. */
+		actions?: number;
+		/** Why making the actions failed. */
+		operationsMessage?: string | null;
 	} = $props();
 
 	let connection = $state('');
 	let testing = $state(false);
 	let saving = $state(false);
+	let generating = $state(false);
+	let operationsConnection = $state('');
 </script>
 
 <Card
@@ -76,6 +84,55 @@
 		</form>
 		{#if settingsMessage}
 			<p class="mt-2 text-sm text-danger" role="alert">{settingsMessage}</p>
+		{/if}
+		<form
+			method="POST"
+			action="?/graphqlOperations"
+			class="mt-4 flex flex-wrap items-end gap-3"
+			aria-label="Operations as actions"
+			use:enhance={() => {
+				generating = true;
+				return async ({ update }) => {
+					await update({ reset: false });
+					generating = false;
+				};
+			}}
+		>
+			<input type="hidden" name="baseVersion" value={version} />
+			{#if connections.length > 1}
+				<Field label="Read through" for="graphql-operations-connection">
+					<Select
+						id="graphql-operations-connection"
+						name="connection"
+						options={[
+							{ value: '', label: 'The nearest' },
+							...connections.map((c) => ({ value: c.key, label: c.name }))
+						]}
+						bind:value={operationsConnection}
+					/>
+				</Field>
+			{/if}
+			<Button type="submit" variant="secondary" disabled={generating || connections.length === 0}>
+				{generating
+					? 'Reading the schema…'
+					: actions
+						? 'Refresh Actions'
+						: 'Make Actions from Operations'}
+			</Button>
+			{#if actions}
+				<Button type="submit" variant="ghost" name="remove" value="on" disabled={generating}>
+					Remove Actions
+				</Button>
+			{/if}
+			<span class="text-xs text-fg-muted">
+				{actions
+					? `${actions} actions, one per query and mutation.`
+					: 'One action per query and mutation, read from the schema, as an OpenAPI integration has one per endpoint.'}
+				Saved as a new version.
+			</span>
+		</form>
+		{#if operationsMessage}
+			<p class="mt-2 text-sm text-danger" role="alert">{operationsMessage}</p>
 		{/if}
 	{/if}
 	<form

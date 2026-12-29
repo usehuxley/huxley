@@ -98,7 +98,10 @@ impl H {
         tx.commit().await.unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            self.engine.drain("default-packs", 50).await.unwrap();
+            // Boxed: a drain's future is large.
+            Box::pin(self.engine.drain("default-packs", 50))
+                .await
+                .unwrap();
             let (status, outputs, error): (RunStatus, Option<Json>, Option<Json>) =
                 sqlx::query_as("SELECT status, outputs, error FROM runs WHERE id = $1")
                     .bind(id)
