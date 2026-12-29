@@ -543,8 +543,14 @@ The scan runs in its own process, `huxley-agent scan` (see [The agent's processe
 1. reads the device's ARP and neighbour tables (Linux: netlink, or `/proc/net/arp`; macOS: `arp -an` and `ndp -an`; Windows: `MSFT_NetNeighbor`);
 2. sends one UDP datagram to port 9 (discard) of each address on the subnets the device is attached to, so the neighbour tables fill in, and reads them again;
 3. pings each address (Linux and macOS, where the system lets unprivileged programs ping: on Linux, `net.ipv4.ping_group_range` must include the scan user's group. Otherwise the scan says ICMP is unavailable and goes on without it. Not on Windows yet);
-4. tries a TCP connection to each port asked for, closing it at once: no banners are read. With `httpHead`, it sends `HEAD /` to the web ports it found open and keeps the `Server` header. Addresses off the attached subnets that haven't answered get the first four ports only, unless one answers.
+4. tries a TCP connection to each port asked for, closing it at once: no banners are read. With `httpHead`, it sends `HEAD /` to the web ports it found open and keeps the `Server` header. Addresses off the attached subnets that haven't answered get the first four ports only, unless one answers;
 5. with SNMP in the scan (a [profile's SNMP credentials](discovery.md#snmp)) and `snmp` not `false`, asks each host it found, and each address that answered SNMP before, over UDP port 161: GET and GETBULK of a fixed list of read-only tables (the system group, interfaces, ARP, ENTITY, LLDP, CDP, the bridge tables, printer, UPS and storage), with each credential in turn until one answers. At most 25 rows a request, one request at a time per host and 10,000 values a host. It never sends SNMP `SET`.
+6. asks what devices offer, on the subnets it's attached to that the scan's ranges overlap:
+   - **mDNS (Bonjour):** lists the service types the subnet announces, plus a fixed list of the types that say most about a device (printers, cameras, media and smart-home devices, file sharing), then each type's instances with their port and TXT records. It listens on UDP 5353 alongside the system's own responder (Avahi, mDNSResponder) for the length of the scan, announces nothing and answers no one;
+   - **SSDP (UPnP):** sends one `M-SEARCH` per subnet and, for each device that answers, fetches the description its `LOCATION` points to, only over plain HTTP from that device's own address, at most 64 KiB. Descriptions with a DTD are refused (no XML entities are ever expanded);
+   - **NetBIOS:** sends a node-status query to UDP 137 of each IPv4 host found, and one more if it stays quiet, for its computer name, workgroup and MAC address.
+
+   Answers from addresses outside the scan's ranges are dropped unread.
 
 It never sends exploits, guesses passwords or changes anything. Every probe shares one rate limit, the lower of the scan's `ratePps` and `max_rate_pps`. The scan stops at `max_duration_secs` and reports what it found by then. One scan runs at a time.
 
@@ -553,7 +559,8 @@ It never sends exploits, guesses passwords or changes anything. Every probe shar
 - It runs only for a job signed by your dispatch key, for that device and organization, valid for at most an hour and used once. The core checks the signature, the policy's discovery switch and the client's, and cuts the ranges down to what `[discovery]` allows. It reports the rest as **refused**, never probes them, and logs the job (accepted or refused) in the local audit log.
 - SNMP credentials reach the device sealed to its own key for that scan. Only the core opens them; it hands them to the scan process for that scan, and keeps them in memory only. They're never logged (the local log names their slots only) or sent back.
 - The scan process holds no keys and reads no config. It gets the job from the core and hands its results to the network process, which sends them to the gateway in pieces. It can't reach the gateway, the core's main socket or the relay.
-- On Linux it confines itself further: seccomp lets it open only IP, netlink and Unix sockets (no raw or packet sockets) and never run a program, and Landlock lets it read only `/proc/net`.
+- On Linux it confines itself further: seccomp lets it open only IP, netlink and Unix sockets (no raw or packet sockets) and never run a program, and Landlock lets it read only `/proc/net`. The mDNS and SSDP searches need nothing more: plain UDP sockets that join a multicast group.
+- On Windows the installers add one inbound firewall rule for the scan service's SID: UDP 5353 (mDNS answers) from the local subnet. SSDP and NetBIOS answers come back to the port the scan sent from, which the firewall lets through as replies.
 
 The details are in the [threat model](agent-threat-model.md#network-discovery-adr-158) and ADR-158.
 
@@ -578,8 +585,10 @@ The workflow editor has these steps, under **Actions** and **Data**:
 |---|---|---|
 | **Run a script on devices** (`core.agent.run_script`) | Runs an approved library script (`script`: its key; `version` optional) on `devices` (up to 25 device IDs, of one client), with `parameters`, and `secrets` (the vault item for each of the script's secrets). With `wait` (the default), it waits for every device to finish. | `tasks` (each with `id`, `deviceId`, `hostname`, `status`, `exitCode`, `stdout`, `stderr`, `reason`) and `allSucceeded` |
 | **Get a device task** (`core.agent.get_task`) | One task, by `task_id`. | The task |
-| **List devices** (`core.agent.list_devices`) | Devices in the run's organization and below, optionally by `status` and `os`. | `devices` |
+| **List devices** (`core.agent.list_devices`) | Devices in the run's organization and below, optionally by `status` and `os`, or only those not seen for `offline_minutes` (to wait longer than `agent.device_offline`'s 10 minutes). | `devices` |
 | **Get a device’s inventory** (`core.agent.get_inventory`) | A device's latest inventory, by `device_id`. | The inventory |
+| **Revoke a device** (`core.agent.revoke_device`) | Revokes a device (`device_id`, with an optional `reason`), for example from an EDR alert. It must enrol again. | The device |
+| **Quarantine a device** (`core.agent.quarantine_device`) | Quarantines a pending or active device until staff approve it again. No step approves a device. | The device |
 | **Sync a device to its asset** (`core.agent.sync_inventory`) | Merges a device's latest inventory into its asset, by `device_id`; `create_missing` (default true) and `conflict` (`manual_wins`, the default, or `source_wins`). | `{ deviceId, assetId, outcome, problem, synced }` |
 | **Get agent evidence** (`core.agent.get_evidence`) | The agent evidence snapshot for an organization (`org_id`, `days` from 1 to 366, default 30). See below. | The evidence |
 
@@ -589,7 +598,7 @@ The workflow editor has these steps, under **Actions** and **Data**:
 - A waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. The step's `timeout` overrides that.
 - Script output (`stdout`, `stderr`) comes from the device: don't use it to decide anything sensitive without checking it.
 
-Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`), `agent.device_online` (with `offlineSince`) and `agent.relay_added` (a device reported itself as a relay; with `deviceId`, `hostname` and `listen`).
+Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`), `agent.device_online` (with `offlineSince`) `agent.relay_added` (a device reported itself as a relay; with `deviceId`, `hostname` and `listen`) and `agent.script_approval_needed` (a script version was published where the agent is set up, so devices won't run it until approvers sign it; with `scriptId`, `key`, `name`, `language`, `version`, `publishedById` and `link`).
 
 ### Evidence for audits and GRC
 

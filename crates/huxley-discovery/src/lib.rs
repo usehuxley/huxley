@@ -10,6 +10,7 @@
 //! - [`devices`]: reading what was found.
 //! - [`decide`]: the review queue's approve, merge and ignore.
 //! - [`profiles`]: what to scan at a site, and with which collectors.
+//! - [`topology`]: how devices connect, mirrored into the CMDB.
 //!
 //! Discovery is part of the `cmdb` module: its steps and pages need
 //! Assets and CMDB on.
@@ -21,6 +22,7 @@ pub mod observe;
 pub mod oui;
 pub mod profiles;
 pub mod reconcile;
+pub mod topology;
 
 /// Where discovered devices' ids and field sources are kept on assets.
 pub const SOURCE: &str = "huxley_discovery";

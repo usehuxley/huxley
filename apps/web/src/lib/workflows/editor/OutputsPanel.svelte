@@ -13,6 +13,7 @@
 	import { OUTPUTS_KEY } from './problems.ts';
 	import SidePanel from './SidePanel.svelte';
 	import { mcpOutputsFor } from './mcp.ts';
+	import { andGraphqlOutputs } from './graphql.ts';
 	import { namesFor } from './suggest.ts';
 
 	let { editor }: { editor: EditorContext } = $props();
@@ -26,7 +27,7 @@
 		return namesFor(
 			editor.document,
 			['spec', 'steps', steps.length],
-			mcpOutputsFor(editor.mcpLists)
+			andGraphqlOutputs(mcpOutputsFor(editor.mcpLists), editor.orgId, editor.graphqlSchemas)
 		);
 	});
 	let nameErrors = $state<Record<number, string>>({});

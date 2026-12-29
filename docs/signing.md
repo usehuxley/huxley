@@ -127,9 +127,10 @@ Uploads can be up to 25 MB and 200 pages. Encrypted PDFs and XFA forms are refus
 
 ### Events
 
-Envelopes raise `envelope.sent`, `envelope.viewed`, `envelope.signed`, `envelope.completed`, `envelope.declined`, `envelope.voided` and `envelope.expired`, which workflows can start on. Their payload has the envelope's id, title, status, source, organization and, for signer events, the recipient. `envelope.completed`, `envelope.declined` (with `reason`) and `envelope.expired` also have `ownerId`, who it belongs to (its sender, else the quote's owner or the sending workflow's creator; none if there's no one active), and `link`.
+Envelopes raise `envelope.sent`, `envelope.viewed`, `envelope.signed`, `envelope.completed`, `envelope.declined`, `envelope.voided`, `envelope.expired`, `envelope.reminded` (signers were reminded, by hand, on schedule or by a workflow; with `reminded` and their `emails`) and `envelope.expiring` (once, three days before a sent envelope expires; with `expiresAt` and `waitingFor`, the signers who haven't signed), which workflows can start on. Their payload has the envelope's id, title, status, source, organization and, for signer events, the recipient. `envelope.completed`, `envelope.declined` (with `reason`) and `envelope.expired` also have `ownerId`, who it belongs to (its sender, else the quote's owner or the sending workflow's creator; none if there's no one active), and `link`.
 
 Workflows can also send documents for signature with **Send for signature** (`core.sign.send`): a template with its roles filled, or a quote, agreement or policy (`source: { quote: <id> }`, `{ agreement: <id> }` or `{ policy: <id> }`) at the run's organization or below, sent as its PDF with a signature block for each of its `recipients`. They can also stop an envelope with **Void an envelope** (`core.sign.void`), and read one with **Get an envelope** (`core.sign.get`). See [Workflows](workflows.md). For example, a workflow started by `envelope.completed` can check `sourceKind` and `templateId` and mark an onboarding ticket done.
+**Remind signers** (`core.sign.remind`) emails an envelope's signers who haven't signed yet their link again, as **Remind** does (each at most once an hour), or only `recipient_id`. Output: `{ reminded }`.
 
 ### API
 

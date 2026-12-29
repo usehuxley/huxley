@@ -1,0 +1,9 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/compliance-requests
+name: Compliance requests
+version: 1.0.0
+publisher: Huxley
+description: Emails clients when they're asked for evidence, a matrix sign-off, a risk acceptance or a policy attestation, and tells the program or risk owner when a client sends evidence or declines a risk.
+contents:
+  workflows: [email-evidence-request, notify-evidence-submitted, email-signoff-request, email-risk-acceptance, notify-risk-declined, email-attestation-request]

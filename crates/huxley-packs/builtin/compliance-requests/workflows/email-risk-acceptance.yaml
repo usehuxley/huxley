@@ -1,0 +1,27 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: email-risk-acceptance
+  name: Email clients asked to accept a risk
+  description: >-
+    When a client contact is asked to accept a risk, emails them what
+    they're asked to accept and a link to the portal. Needs email set up,
+    and the portal's address.
+spec:
+  triggers:
+    - id: requested
+      type: event
+      event: risk_acceptance.requested
+  steps:
+    - id: tell_client
+      type: core.email
+      with:
+        to: "{{ 'contact:' ~ inputs.contactId }}"
+        subject: "Please review a risk: {{ inputs.title }}"
+        greeting: "Hello,"
+        text: >-
+          Your IT provider asks you to accept or decline this risk{{ (' by ' ~ inputs.expiresOn) if inputs.expiresOn else '' }}:
+          {{ inputs.statement or inputs.title }}
+        button: Review the Risk
+        link: "{{ inputs.portalLink }}"
+        footer: You're getting this because your IT provider asked you to decide on this risk.

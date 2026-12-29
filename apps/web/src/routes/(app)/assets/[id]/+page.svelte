@@ -163,6 +163,9 @@
 										{r.otherName}
 									</a>
 									<span class="text-xs text-fg-subtle">{r.otherType}</span>
+									{#if r.source === 'huxley_discovery'}
+										<span class="text-xs text-fg-subtle">· Found by discovery</span>
+									{/if}
 								</span>
 								{#if a.canWrite}
 									<form method="POST" action="?/unrelate" use:enhance={done}>
@@ -313,7 +316,7 @@
 					</form>
 				{/if}
 			</Card>
-			{#if data.network && (data.network.devices.length > 0 || data.network.identifiers.length > 0)}
+			{#if data.network && (data.network.devices.length > 0 || data.network.identifiers.length > 0 || data.network.connections.length > 0)}
 				<Card title="Network" description="What network discovery and the agent saw.">
 					{#each data.network.devices as d (d.id)}
 						<dl class="grid gap-y-2 text-sm" aria-label="Network">
@@ -352,6 +355,39 @@
 									<span class="font-mono text-fg">{i.value}</span>
 									<span class="text-fg-subtle">
 										{i.kind === 'mac' ? 'MAC' : 'SNMP engine'} · {i.source}
+									</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if data.network.connections.length}
+						<h3 class="mt-3 mb-1 text-xs font-bold text-fg-muted">Connected To</h3>
+						<ul class="flex flex-col gap-1 text-sm" aria-label="Connected To">
+							{#each data.network.connections as c, i (i)}
+								<li class="flex flex-wrap items-baseline justify-between gap-x-2">
+									<span>
+										{#if c.assetId}
+											<a
+												class="text-fg hover:underline"
+												href={resolve('/(app)/assets/[id]', { id: c.assetId })}
+											>
+												{c.name}
+											</a>
+										{:else}
+											<span class="text-fg">{c.name}</span>
+										{/if}
+										{#if c.remotePort}<span class="font-mono text-xs text-fg-subtle">
+												{c.remotePort}
+											</span>{/if}
+									</span>
+									<span class="text-xs text-fg-subtle">
+										{[
+											c.localPort ? `on ${c.localPort}` : '',
+											c.vlan != null ? `VLAN ${c.vlan}` : '',
+											c.via.toUpperCase()
+										]
+											.filter(Boolean)
+											.join(' · ')}
 									</span>
 								</li>
 							{/each}

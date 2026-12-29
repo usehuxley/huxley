@@ -274,10 +274,16 @@ pub async fn for_step(
     .await?)
 }
 
-/// The methods a job runs when it names none (SNMP and the rest come with
-/// their slices).
-pub const DEFAULT_METHODS: [Method; 4] =
-    [Method::Neighbours, Method::Nudge, Method::Icmp, Method::Tcp];
+/// The methods a job runs when it names none (SNMP comes with its slice).
+pub const DEFAULT_METHODS: [Method; 7] = [
+    Method::Neighbours,
+    Method::Nudge,
+    Method::Icmp,
+    Method::Tcp,
+    Method::Mdns,
+    Method::Ssdp,
+    Method::Netbios,
+];
 
 /// The organization a device belongs to (none: not found).
 pub async fn device_org(conn: &mut PgConnection, device_id: Uuid) -> RegistryResult<Option<Uuid>> {

@@ -15,17 +15,22 @@
 //!
 //! Methods ([`METHODS`]): the neighbour tables ([`neighbours`]), the nudge
 //! and TCP connects ([`probe`]), ICMP echo where the system allows it
-//! ([`icmp`]), and SNMP with the job's credentials ([`snmp`], read-only,
-//! its answers decoded by [`snmp_decode`]). Every probe takes a turn from
-//! one budget ([`rate`]).
+//! ([`icmp`]), what devices say about themselves over mDNS, SSDP and
+//! `NetBIOS` ([`services`]), and SNMP with the job's credentials
+//! ([`snmp`], read-only, its answers decoded by [`snmp_decode`]). Every
+//! probe takes a turn from one budget ([`rate`]).
 
 pub mod icmp;
 pub mod link;
+pub mod mdns;
 pub mod neighbours;
+pub mod netbios;
 pub mod probe;
 pub mod rate;
+pub mod services;
 pub mod snmp;
 pub mod snmp_decode;
+pub mod ssdp;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -50,6 +55,9 @@ pub const METHODS: &[Method] = &[
     Method::Nudge,
     Method::Icmp,
     Method::Tcp,
+    Method::Mdns,
+    Method::Ssdp,
+    Method::Netbios,
     Method::Snmp,
 ];
 /// Hosts asked over SNMP at once (each one request at a time).
@@ -236,6 +244,8 @@ struct Seen {
     /// Refused a connection: something's there.
     answered: bool,
     server: Option<(u16, String)>,
+    /// What it said about itself over mDNS, SSDP or `NetBIOS`.
+    heard: services::Heard,
     snmp: Option<discovery::Snmp>,
 }
 
@@ -246,6 +256,7 @@ impl Seen {
             || !self.open.is_empty()
             || self.answered
             || self.snmp.is_some()
+            || !self.heard.is_empty()
     }
 }
 
@@ -413,6 +424,31 @@ async fn scan(
             } else {
                 ran.push(Method::Snmp.as_str().into());
                 snmp_sweep(&job, &targets, &plan, &own, &attached, &found, &limiter).await;
+            }
+        }
+        if services::METHODS.iter().any(|m| methods.contains(m)) {
+            // Last, so node status goes to every host the others found.
+            let live: Vec<IpAddr> = found.lock().map_or_default(|f| {
+                f.seen
+                    .iter()
+                    .filter(|(_, s)| s.alive())
+                    .map(|(ip, _)| *ip)
+                    .collect()
+            });
+            let lan = services::Lan {
+                plan: plan.clone(),
+                own: tables.own.clone(),
+                limiter: limiter.clone(),
+                stop: probe_stop.clone(),
+            };
+            let outcome = services::run(&methods, &lan, &live).await;
+            ran.extend(outcome.ran);
+            skipped.extend(outcome.skipped);
+            notes.extend(outcome.notes);
+            if let Ok(mut f) = found.lock() {
+                for (ip, heard) in outcome.heard {
+                    f.with(ip, |s| s.heard = heard);
+                }
             }
         }
     };
@@ -629,12 +665,26 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
             macs: s
                 .macs
                 .iter()
-                .take(32)
                 .map(|m| MacSeen {
                     mac: m.clone(),
                     via: MacVia::Neighbour,
                 })
+                .chain(
+                    s.heard
+                        .nbstat_mac
+                        .iter()
+                        .filter(|m| !s.macs.contains(*m))
+                        .map(|m| MacSeen {
+                            mac: m.clone(),
+                            via: MacVia::Nbstat,
+                        }),
+                )
+                .take(32)
                 .collect(),
+            hostname: s.heard.mdns_host.clone(),
+            mdns: s.heard.mdns.clone(),
+            ssdp: s.heard.ssdp.clone(),
+            netbios: s.heard.netbios.clone(),
             l2_adjacent: attached.iter().any(|n| n.contains(ip)),
             rtt_ms: s.rtt_ms,
             open_tcp: s.open.iter().copied().take(64).collect(),
@@ -648,7 +698,6 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
                     title: None,
                 }),
             snmp: s.snmp.clone(),
-            ..Host::default()
         })
         .collect()
 }
@@ -877,11 +926,13 @@ mod tests {
     /// `HUXLEY_DISCOVERY_LAB_NETS` is the job's networks (comma-separated)
     /// and `HUXLEY_DISCOVERY_LAB_EXPECT` what must be found, as `ip` (any
     /// answer), `ip:port` (that port open), `ip/mac` (seen with a MAC) or
-    /// `ip=Server` (that HTTP Server header); `!ip` must not be found.
+    /// `ip=Server` (that HTTP Server header), `ip+mdns=_type._tcp`,
+    /// `ip+ssdp=Friendly` or `ip+netbios=NAME` (that service record); `!ip`
+    /// must not be found.
     #[cfg(target_os = "linux")]
     #[test]
-    #[allow(clippy::too_many_lines)] // the lab's setup, its run, then each expectation
     #[ignore = "needs the lab's network namespaces: scripts/discovery-lab.sh"]
+    #[allow(clippy::too_many_lines)] // the job, then one check per kind of expectation
     fn lab() {
         let nets = std::env::var("HUXLEY_DISCOVERY_LAB_NETS").expect("HUXLEY_DISCOVERY_LAB_NETS");
         let expect = std::env::var("HUXLEY_DISCOVERY_LAB_EXPECT").unwrap_or_default();
@@ -953,12 +1004,15 @@ mod tests {
         println!("lab: {status}, notes {notes:?}");
         for h in &hosts {
             println!(
-                "lab: {} macs {:?} adjacent {} tcp {:?} http {:?} snmp {:?}",
+                "lab: {} macs {:?} adjacent {} tcp {:?} http {:?} mdns {:?} ssdp {:?} netbios {:?} snmp {:?}",
                 h.ip,
                 h.macs.iter().map(|m| m.mac.as_str()).collect::<Vec<_>>(),
                 h.l2_adjacent,
                 h.open_tcp,
                 h.http.as_ref().and_then(|x| x.server.as_deref()),
+                h.mdns,
+                h.ssdp,
+                h.netbios,
                 h.snmp.as_ref().map(|s| (
                     s.credential.as_deref(),
                     s.sys_name.as_deref(),
@@ -971,6 +1025,22 @@ mod tests {
         for want in expect.split(',').map(str::trim).filter(|w| !w.is_empty()) {
             if let Some(ip) = want.strip_prefix('!') {
                 assert!(find(ip).is_none(), "{ip} was found but must not be");
+            } else if let Some((ip, record)) = want.split_once('+') {
+                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+                let (kind, value) = record.split_once('=').unwrap();
+                let ok = match kind {
+                    "mdns" => host.mdns.iter().any(|m| m.service == value),
+                    "ssdp" => host
+                        .ssdp
+                        .iter()
+                        .any(|s| s.friendly_name.as_deref() == Some(value)),
+                    "netbios" => host
+                        .netbios
+                        .as_ref()
+                        .is_some_and(|n| n.name.as_deref() == Some(value)),
+                    other => panic!("unknown record kind {other}"),
+                };
+                assert!(ok, "{want}: {host:?}");
             } else if let Some((ip, port)) = want.split_once(':') {
                 let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
                 assert!(

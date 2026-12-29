@@ -9,6 +9,7 @@
 	import type { components } from '@usehuxley/api-client';
 	import type { Step } from './catalog.ts';
 	import type { EditorContext } from './context.ts';
+	import { graphqlSchemaKey } from './graphql.ts';
 
 	type ApiOption = components['schemas']['GraphqlApiOption'];
 	type Schema = components['schemas']['GraphqlSchema'];
@@ -71,6 +72,11 @@
 			const found = (await r.json()) as { schema: Schema | null; message: string | null };
 			schema = found.schema;
 			schemaFor = `${apiKey}/${connectionKey}`;
+			// For autocomplete of later steps' `output.data`.
+			if (found.schema && editor.graphqlSchemas) {
+				editor.graphqlSchemas[graphqlSchemaKey(editor.orgId, apiKey, connectionKey || undefined)] =
+					found.schema;
+			}
 			readError = found.message ?? '';
 		} catch {
 			readError = 'Couldn’t read the schema.';

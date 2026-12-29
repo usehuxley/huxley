@@ -71,7 +71,26 @@ Pick several devices to **Approve Picked** (each as its suggested type) or **Ign
 
 People who can review get a notification when a scan finds new devices waiting. The **Network discovery** pack (`huxley/network-discovery`) sends it. It's installed with Assets and CMDB; change who's told in its workflow.
 
-An asset that discovery or the agent knows shows a **Network** card, with its addresses, maker, when it was last seen, and the MAC addresses and SNMP engine IDs that recognise it.
+An asset that discovery or the agent knows shows a **Network** card, with its addresses, maker, when it was last seen, and the MAC addresses and SNMP engine IDs that recognise it. **Connected To** lists what it's plugged into (or, for a switch, what's plugged into it): the device at the other end, the ports at both ends, the VLAN, and how Huxley knows (LLDP, CDP or FDB).
+
+## Topology
+
+**Topology** in **Assets → Discovery** maps one client's network: firewalls and routers at the top, then switches, access points and everything else, each under what it's connected to. Pick the client with **Organization** first (and a **Site**, when it has several). Each link shows the ports at its ends and its VLAN. A device with more than six end devices on it shows them as one chip: click it to show them all. Click a device to open its asset, or, if it isn't an asset yet, to find it in **Devices**. Devices with no known link are listed under the map.
+
+Links come from what scans read from switches and routers over SNMP:
+
+- **LLDP and CDP neighbours.** A device's neighbour on a port is linked to that port. The neighbour is recognised by its chassis MAC address, its management address or its name.
+- **Forwarding tables.** A MAC address a switch learned on a port is linked to that port, but only on an access port: one with at most two MAC addresses and no switch, router or access point behind it (by LLDP or CDP). When several switches have the address on an access port, the one with the fewest addresses on that port wins. A router's ARP table tells Huxley which device a MAC address belongs to when the device was found by its IP address.
+
+A MAC address no scan has found as a device yet shows as a dashed box, with the maker its address is registered to. Links a switch's newest table no longer shows are dropped. Links not seen for 30 days are dropped as well.
+
+Without SNMP there are no links: scans that only ping and listen see devices, not the cables between them.
+
+### In the CMDB
+
+Links between two devices that are both assets become **connects to** relationships on the assets, marked **Found by discovery**, with the ports, VLAN and how the link was seen. Huxley keeps them up to date. They're added when a scan sees the link or a device is approved, and removed when the link hasn't been seen for 7 days or a device is ignored.
+
+Relationships people make are never changed. If someone has already related two assets with **connects to**, in either direction, discovery leaves that pair alone. Removing a relationship discovery made is only lasting if the link goes away; while switches still report it, the next scan adds it back.
 
 ## In workflows
 
@@ -112,7 +131,7 @@ A scan runs on one of the client's agent devices, its **collector**, only when a
 3. **The client's opt-in**, off by default. Switch **Network Discovery** on in the client's **Assets** tab (`discovery:manage`), or `PUT /api/v1/discovery/settings/{orgId}` with `{"enabled": true}`. The card also says when the client has switched it off in the portal.
 4. **The client hasn't switched it off.** A client's portal admins can switch discovery off for their organization (see [The client's off switch](#the-clients-off-switch)). That wins over everything above.
 
-The device scans only the parts of a scan's ranges its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), and tries a TCP connection to each port. It never sends exploits, guesses passwords or changes anything. Each scan sends at most its rate in probes a second (never more than the device's own `max_rate_pps`), and stops after its longest run time.
+The device scans only the parts of a scan's ranges its own config allows, and reports the rest as **refused** (never probed). It finds hosts in its ARP and neighbour tables, nudges the subnets it's attached to with one UDP datagram per address, pings (where the system lets unprivileged programs ping), tries a TCP connection to each port, and asks the subnets it's attached to what devices offer over mDNS, SSDP and NetBIOS. It never sends exploits, guesses passwords or changes anything. Each scan sends at most its rate in probes a second (never more than the device's own `max_rate_pps`), and stops after its longest run time.
 
 When the scan has finished and its results are in, Huxley raises `discovery.scan_finished`, and the **Network discovery** pack's *Match what a network scan found* workflow matches what it found, as above. New devices wait in the review queue, unless the scan's profile says otherwise.
 
@@ -123,7 +142,7 @@ A **profile** says what to scan for a client, usually at one of its sites. They'
 | Setting | What it does |
 |---|---|
 | **Ranges** | Up to 64 networks to scan, such as `192.168.10.0/24`. **Exclude** lists networks inside them to leave alone. |
-| **Methods** | Neighbour tables, the ARP nudge, ping and TCP ports (by default), and SNMP (see [SNMP](#snmp)). |
+| **Methods** | Neighbour tables, the ARP nudge, ping, TCP ports, mDNS (Bonjour) services, SSDP (UPnP) devices and NetBIOS names (all by default; the last three ask only on the collector's own subnets), and SNMP (see [SNMP](#snmp)). |
 | **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports. |
 | **Rate** | Probes a second, 1 to 1000 (default 25). The device's own limit may be lower. |
 | **Longest run** | 30 seconds to a day (default 15 minutes). |
@@ -192,8 +211,9 @@ Client admins with `portal.agent:read` see whether discovery is on, which of the
 | `POST /api/v1/discovery/devices/{id}/ignore` | Ignore it, with an optional `reason`. |
 | `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
 | `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
-| `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices and identifiers (`asset:read`). |
-| `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`; SNMP needs a profile), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
+| `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices, identifiers, and the `connections` from links (`asset:read`). |
+| `GET /api/v1/discovery/topology?orgId=` | A client's map (`discovery:read` there): its devices that aren't ignored (at most 2,000, most recently seen first), the links between them, a node for each MAC address no device has (`status` `ghost`, id `mac:<address>`), and its sites. Filter by `siteId`. |
+| `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`, `mdns`, `ssdp`, `netbios`; SNMP needs a profile), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
 | `GET /api/v1/discovery/scans` | Scans you can see, newest first. Filter by `orgId`, `profileId`, `deviceId` and `status`. |
 | `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. `reissuedAs` names the scan it was handed on to. |
 | `GET`, `POST /api/v1/discovery/profiles` | List profiles (filter by `orgId`, `siteId`, `enabled`), or make one (`discovery:manage` at its `orgId`; `snmpItems` also needs `vault:reveal` where each item is). |

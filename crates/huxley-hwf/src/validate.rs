@@ -751,6 +751,44 @@ pub const MAX_RESOURCE_URI: usize = 2048;
 /// `server`, `connection`, `tool` and `prompt` are fixed, so publishing can
 /// check the server and the editor can show the inputs (ADR-137); exactly
 /// one of `tool`, `resource` and `prompt` (ADR-141).
+/// A `graphql.request` subscription's bounds (sc-375): it can't also page.
+fn graphql_subscription(c: &mut Checker, path: &str, s: &crate::GraphqlRequestStep) {
+    let Some(sub) = &s.request.subscription else {
+        return;
+    };
+    if s.paginate.is_some() {
+        c.error(
+            format!("{path}.paginate"),
+            "a subscription collects events: it has no pages",
+        );
+    }
+    if sub
+        .events
+        .is_some_and(|n| n == 0 || n > crate::MAX_SUBSCRIPTION_EVENTS)
+    {
+        c.error(
+            format!("{path}.with.subscription.events"),
+            format!("1 to {}", crate::MAX_SUBSCRIPTION_EVENTS),
+        );
+    }
+    if sub
+        .seconds
+        .is_some_and(|n| n == 0 || n > crate::MAX_SUBSCRIPTION_SECONDS)
+    {
+        c.error(
+            format!("{path}.with.subscription.seconds"),
+            format!("1 to {}", crate::MAX_SUBSCRIPTION_SECONDS),
+        );
+    }
+    if sub
+        .init
+        .as_ref()
+        .is_some_and(|i| !i.is_object() && !i.is_null())
+    {
+        c.error(format!("{path}.with.subscription.init"), "an object");
+    }
+}
+
 /// A `graphql.request` step's target (sc-356): an `api` (an integration
 /// key, with an optional connection) or a `with.url`, not both: an API's
 /// credentials go only to its own URL.
@@ -1084,6 +1122,7 @@ fn one(c: &mut Checker, path: &str, step: &Step) {
         Step::GraphqlRequest(s) => {
             graphql_target(c, path, s);
             paging(c, path, s.paginate.as_ref(), s.max_pages, step);
+            graphql_subscription(c, path, s);
         }
         Step::WaitForCallback(s) => wait_for_callback(c, path, s),
         Step::Script(s) => script(c, path, s),

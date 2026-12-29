@@ -31,6 +31,9 @@ export const METHODS = [
 	{ value: 'nudge', label: 'ARP nudge on attached subnets' },
 	{ value: 'icmp', label: 'Ping' },
 	{ value: 'tcp', label: 'TCP ports' },
+	{ value: 'mdns', label: 'mDNS (Bonjour) services' },
+	{ value: 'ssdp', label: 'SSDP (UPnP) devices' },
+	{ value: 'netbios', label: 'NetBIOS names' },
 	{ value: 'snmp', label: 'SNMP (with credentials from the vault)' }
 ];
 

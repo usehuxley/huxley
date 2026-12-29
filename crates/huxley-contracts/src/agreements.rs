@@ -718,7 +718,23 @@ pub async fn create(
             .details(json!({ "name": c.name, "kind": input.kind, "status": c.status })),
     )
     .await?;
-    get(conn, id).await
+    let a = get(&mut *conn, id).await?;
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "contract.created",
+            org_id: Some(org_id),
+            subject_type: "agreement",
+            subject_id: id,
+            payload: json!({
+                "agreement_id": id, "name": a.name, "kind": a.kind, "status": a.status,
+                "starts_on": a.starts_on.to_string(), "ends_on": a.ends_on.map(|d| d.to_string()),
+                "auto_renew": a.auto_renew,
+            }),
+        },
+    )
+    .await?;
+    Ok(a)
 }
 
 pub async fn update(

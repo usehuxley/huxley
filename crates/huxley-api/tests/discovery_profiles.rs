@@ -446,7 +446,15 @@ async fn profiles_scan_with_the_client_s_own_collectors_in_order() {
     assert_eq!(status, StatusCode::CREATED, "{made}");
     assert_eq!(
         made["methods"],
-        json!(["neighbours", "nudge", "icmp", "tcp"])
+        json!([
+            "neighbours",
+            "nudge",
+            "icmp",
+            "tcp",
+            "mdns",
+            "ssdp",
+            "netbios"
+        ])
     );
     assert_eq!(made["createMissing"], "review");
     assert_eq!(made["pickupSecs"], 120);

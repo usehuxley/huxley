@@ -33,7 +33,7 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
 }
 
 /// Whether `authed` holds either permission at `org_id`.
-async fn either(
+pub(crate) async fn either(
     state: &AppState,
     authed: &Authed,
     first: &'static str,
@@ -106,7 +106,7 @@ pub struct Created {
     pub connection: Option<ConnectionView>,
 }
 
-fn trimmed(value: Option<&str>) -> Option<&str> {
+pub(crate) fn trimmed(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|v| !v.is_empty())
 }
 

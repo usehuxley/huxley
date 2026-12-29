@@ -1,0 +1,22 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-evidence-submitted
+  name: Tell program owners when a client sends evidence
+  description: >-
+    When a client answers an evidence request, tells the program's owner
+    (else people who can assess compliance at the client) to review it.
+spec:
+  triggers:
+    - id: submitted
+      type: event
+      event: evidence.submitted
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "{{ ('user:' ~ inputs.ownerId) if inputs.ownerId else [] }}"
+        fallback: permission:grc:assess
+        title: "{{ inputs.programName }}: evidence sent for {{ inputs.title }}"
+        message: The client answered the request. Accept it, or send it back with what's missing.
+        url: "{{ inputs.link }}"

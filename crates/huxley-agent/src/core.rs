@@ -1711,8 +1711,8 @@ impl Core {
             Vec::new()
         };
         drop(secrets);
-        // Only the methods this release has (mDNS, SSDP and NetBIOS come
-        // later), and SNMP only when the config allows it.
+        // Only the methods this release has, and SNMP only when the config
+        // allows it.
         let methods: Vec<String> = job
             .methods
             .iter()

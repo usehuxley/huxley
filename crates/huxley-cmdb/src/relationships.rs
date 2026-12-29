@@ -43,17 +43,20 @@ pub struct Relationship {
     pub other_name: String,
     pub other_type: String,
     pub other_status: String,
+    /// Who made it: none for a person, `huxley_discovery` for network
+    /// discovery (which keeps it up to date and removes it).
+    pub source: Option<String>,
 }
 
 /// An asset's relationships, both ways, that the scope can see.
 pub async fn for_asset(conn: &mut PgConnection, id: Uuid) -> CmdbResult<Vec<Relationship>> {
     Ok(sqlx::query_as(
         "SELECT r.id, r.kind, 'out' AS direction, o.id AS other_id, o.name AS other_name, t.name AS other_type, \
-                o.status AS other_status \
+                o.status AS other_status, r.source \
            FROM cmdb_relationships r JOIN assets o ON o.id = r.to_id JOIN cmdb_asset_types t ON t.id = o.type_id \
           WHERE r.from_id = $1 \
          UNION ALL \
-         SELECT r.id, r.kind, 'in', o.id, o.name, t.name, o.status \
+         SELECT r.id, r.kind, 'in', o.id, o.name, t.name, o.status, r.source \
            FROM cmdb_relationships r JOIN assets o ON o.id = r.from_id JOIN cmdb_asset_types t ON t.id = o.type_id \
           WHERE r.to_id = $1 \
           ORDER BY 2, 5",
