@@ -1538,6 +1538,7 @@ use crate::workforce_routes;
         workflow_routes::stream_run,
         workflow_routes::cancel_run,
         workflow_routes::resume_run,
+        workflow_routes::job_queue,
         workflow_routes::dead_jobs,
         workflow_routes::retry_job,
 
@@ -1889,6 +1890,9 @@ use crate::workforce_routes;
         ResumeRunResponse,
         crate::workflow_routes::RetryJobResponse,
         huxley_engine::queue::DeadJob,
+        huxley_engine::queue::QueueHealth,
+        huxley_engine::queue::KindHealth,
+        crate::workflow_routes::JobQueueStatus,
         huxley_workflows::WorkflowSummary,
         huxley_workflows::overview::WorkflowListItem,
         huxley_variables::OrgVariables,

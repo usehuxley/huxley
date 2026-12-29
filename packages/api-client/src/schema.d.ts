@@ -11179,6 +11179,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/jobs/queue': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * How long due workflow jobs have waited for a worker. Anyone who can
+		 *     read workflows somewhere sees the wait; the counts need the Workflow
+		 *     Jobs permission.
+		 */
+		get: operations['get_job_queue'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/jobs/{id}/retry': {
 		parameters: {
 			query?: never;
@@ -30479,6 +30500,20 @@ export interface components {
 			/** Format: int32 */
 			version: number;
 		};
+		/** @description Whether workers keep up with the job queue (sc-394). */
+		JobQueueStatus: {
+			/**
+			 * @description It has waited more than a minute: workers are down, stuck or too
+			 *     few, and runs, timers and schedules wait with it.
+			 */
+			delayed: boolean;
+			detail?: components['schemas']['QueueHealth'] | null;
+			/**
+			 * Format: double
+			 * @description How long the oldest job due has waited for a worker (0: none).
+			 */
+			oldestDueSecs: number;
+		};
 		/** @description Something that happened to an article. */
 		KbActivity: {
 			actorName?: string | null;
@@ -30727,6 +30762,28 @@ export interface components {
 		 * @enum {string}
 		 */
 		Kind: 'text' | 'number' | 'bool' | 'date' | 'time';
+		/**
+		 * @description The queue for one kind of job (worker pools may take only some kinds,
+		 *     ADR-089).
+		 */
+		KindHealth: {
+			/**
+			 * Format: int64
+			 * @description Due and not claimed: waiting for a worker.
+			 */
+			due: number;
+			kind: string;
+			/**
+			 * Format: double
+			 * @description How long the oldest due job of this kind has waited (0: none).
+			 */
+			oldestDueSecs: number;
+			/**
+			 * Format: int64
+			 * @description Claimed by a worker now.
+			 */
+			running: number;
+		};
 		/** @enum {string} */
 		Language: 'pwsh' | 'python' | 'javascript';
 		/** @description A workflow's most recent run. */
@@ -35379,6 +35436,33 @@ export interface components {
 			userIds: string[];
 			/** Format: int32 */
 			version: number;
+		};
+		/**
+		 * @description Whether workers are keeping up: what's waiting for one, by kind, and
+		 *     the jobs set aside (sc-394).
+		 */
+		QueueHealth: {
+			/**
+			 * Format: int64
+			 * @description Dead-lettered jobs.
+			 */
+			dead: number;
+			/**
+			 * @description The oldest due job has waited longer than [`DELAYED_AFTER_SECS`]:
+			 *     workers are down, stuck or too few.
+			 */
+			delayed: boolean;
+			/** Format: int64 */
+			due: number;
+			/** @description Every kind, zero when there are none. */
+			kinds: components['schemas']['KindHealth'][];
+			/**
+			 * Format: double
+			 * @description How long the oldest due job has waited (0: none).
+			 */
+			oldestDueSecs: number;
+			/** Format: int64 */
+			running: number;
 		};
 		QueueInput: {
 			description?: string | null;
@@ -63469,6 +63553,25 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['DeadJob'][];
+				};
+			};
+		};
+	};
+	get_job_queue: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['JobQueueStatus'];
 				};
 			};
 		};

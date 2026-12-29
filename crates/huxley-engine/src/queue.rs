@@ -292,6 +292,73 @@ pub async fn delete_for_run(
     )
 }
 
+/// Seconds the oldest due job may wait for a worker before Huxley warns
+/// that jobs are delayed (the `HuxleyJobsDelayed` alert's threshold).
+pub const DELAYED_AFTER_SECS: f64 = 60.0;
+
+/// The queue for one kind of job (worker pools may take only some kinds,
+/// ADR-089).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct KindHealth {
+    pub kind: String,
+    /// Due and not claimed: waiting for a worker.
+    pub due: i64,
+    /// Claimed by a worker now.
+    pub running: i64,
+    /// How long the oldest due job of this kind has waited (0: none).
+    pub oldest_due_secs: f64,
+}
+
+/// Whether workers are keeping up: what's waiting for one, by kind, and
+/// the jobs set aside (sc-394).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueHealth {
+    pub due: i64,
+    pub running: i64,
+    /// Dead-lettered jobs.
+    pub dead: i64,
+    /// How long the oldest due job has waited (0: none).
+    pub oldest_due_secs: f64,
+    /// The oldest due job has waited longer than [`DELAYED_AFTER_SECS`]:
+    /// workers are down, stuck or too few.
+    pub delayed: bool,
+    /// Every kind, zero when there are none.
+    pub kinds: Vec<KindHealth>,
+}
+
+/// The queue's health now.
+pub async fn health(conn: &mut PgConnection) -> sqlx::Result<QueueHealth> {
+    let rows: Vec<KindHealth> = sqlx::query_as(
+        "SELECT k.kind, \
+                count(j.id) FILTER (WHERE j.run_at <= now() \
+                    AND (j.locked_until IS NULL OR j.locked_until < now())) AS due, \
+                count(j.id) FILTER (WHERE j.locked_until > now()) AS running, \
+                coalesce(extract(epoch FROM now() - min(j.run_at) FILTER (WHERE j.run_at <= now() \
+                    AND (j.locked_until IS NULL OR j.locked_until < now()))), 0)::float8 \
+                    AS oldest_due_secs \
+           FROM unnest($1::text[]) AS k(kind) \
+           LEFT JOIN jobs j ON j.kind = k.kind AND NOT j.dead \
+          GROUP BY k.kind ORDER BY k.kind",
+    )
+    .bind(kind::ALL.as_slice())
+    .fetch_all(&mut *conn)
+    .await?;
+    let dead: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs WHERE dead")
+        .fetch_one(&mut *conn)
+        .await?;
+    let oldest_due_secs = rows.iter().map(|k| k.oldest_due_secs).fold(0.0, f64::max);
+    Ok(QueueHealth {
+        due: rows.iter().map(|k| k.due).sum(),
+        running: rows.iter().map(|k| k.running).sum(),
+        dead,
+        oldest_due_secs,
+        delayed: oldest_due_secs > DELAYED_AFTER_SECS,
+        kinds: rows,
+    })
+}
+
 /// A job that used up its attempts.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
