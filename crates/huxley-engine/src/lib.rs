@@ -9,6 +9,7 @@
 //! Start runs with [`Engine::start_run`] inside the transaction that wants
 //! them; they begin once it commits.
 
+pub mod access_sync;
 mod action;
 mod advisory;
 mod agent;

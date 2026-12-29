@@ -234,8 +234,9 @@ Reading vendor risk needs `grc:read` and `vendor:read`; keeping it needs `risk:m
 ### Fill the map
 
 - Click **Import From Huxley** to add what Huxley already knows: Huxley itself (it holds every connection's credentials), each **connection** the organization uses (its own and ones shared from your MSP), the API each one reaches, each **Huxley Agent** device and the device it runs on, the vendors in its [vendor-risk register](#vendor-risk), and its **SaaS tenant** and **application** assets. The auth mechanism, OAuth scopes, credential storage, tenancy and last use come from the connection; an agent's privilege comes from its ceiling and whether its key is in a TPM. Run it again at any time: it refreshes what Huxley knows, keeps what you set (owner, MFA, classification, criticality, notes), and disables nodes whose record is gone. A node the import disabled is enabled again when its record comes back (its page says **Disabled: its record is gone**); a node you disabled stays disabled.
+- The same click also reads the organization's **identity providers**, through its own connections to them (see [Read identity providers](#access-map-identity-providers) below): Entra ID enterprise apps and Google Workspace OAuth apps, with what they've been granted.
 - To refresh maps every night, install the **Compliance reminders** pack: its **Refresh access maps from Huxley** workflow runs the import at 2:00 for every organization whose map has been started (has at least one node). The **Refresh access maps** workflow step (`core.grc.access_map_sync`) does the same in your own workflows, for one organization or all of them.
-- Click **Add a Node** for anything else: identities (admins, service accounts), enterprise apps (SAML or OIDC sign-in), OAuth apps a client has consented to, tenants, systems and data stores.
+- Click **Add a Node** for anything else: identities (admins, service accounts), enterprise apps and OAuth apps no identity provider connection reports, tenants, systems and data stores.
 - Click **Add an Edge** (or **Add an Edge** on a node) to say how one node reaches another. On a node's page, the pencil beside an edge changes its **Privilege**, **Scopes** and **Used scopes**. An edge an import made and you changed is left as you set it by later imports.
 
 | Edge | Means | A compromise of the first node… |
@@ -245,6 +246,42 @@ Reading vendor risk needs `grc:read` and `vendor:read`; keeping it needs `risk:m
 | **Stores credential for** | It holds the other's credential | controls the other |
 | **Runs on** | An agent or app runs on a system | reaches the system at the edge's privilege (an agent allowed to run scripts: **Admin**); and whoever controls the system controls what runs on it |
 | **Federates sign-in to** | An identity provider signs users in to the other | controls the other |
+
+### Read identity providers {#access-map-identity-providers}
+
+Import From Huxley (and the nightly **Refresh access maps from Huxley**) reads each connection the organization **owns** to the **Microsoft Graph** integration (`msgraph`, Entra ID) or the **Google Workspace** integration (`googleworkspace`). Each one adds a **tenant** node, a node per app, and an edge from each app to the tenant: **Has scope on**, with the app's granted scopes and a privilege worked out from them. Only GET calls are made.
+
+**Entra ID** (the `huxley/msgraph` pack, 1.7.0 or later): every enterprise app (service principal) except Microsoft's own first-party apps that hold no grants.
+
+- **Application permissions** (app-role assignments) and **delegated permissions** (OAuth 2.0 permission grants, admin- and user-consented). Microsoft Graph permissions are named as they are (`User.Read.All`); other APIs' have the API's name first (`Office 365 Exchange Online: full_access_as_app`).
+- **Auth**: app-only when it has application permissions, delegated when only delegated ones, else SAML or OIDC sign-in from its single sign-on mode. **Admin consent** when an admin consented for everyone, or it has application permissions. **Multi-tenant** (credential held by the vendor) when another tenant owns the app.
+- **Owners**, and the **credentials** of the app and its app registration: secrets and certificates, with their names, start and expiry dates. The node's **Credential expires on** is the soonest expiry still to come (or, when all have expired, the last one), and its lifetime is that credential's. Huxley never reads or keeps a secret's value, its hint, or a certificate's key or thumbprint: Graph doesn't return secret values, and only names and dates are copied.
+- **Last sign-in** (`servicePrincipalSignInActivities`, a Graph beta report; it needs Entra ID P1 or P2). When it can't be read, the sync says so and keeps each app's last use as it was.
+- Disabled apps are disabled on the map.
+
+Give the app registration behind the connection these **application permissions**, all read-only, and grant admin consent:
+
+| Permission | For |
+|---|---|
+| `Application.Read.All` | Enterprise apps, app registrations, their app-role assignments, owners and credentials' dates |
+| `Directory.Read.All` | Delegated permission grants and the tenant |
+| `AuditLog.Read.All` | Last sign-ins (with Entra ID P1 or P2) |
+
+**Google Workspace** (the `huxley/googleworkspace` pack): an OAuth client in a Google Cloud project with the Admin SDK API on; sign the connection in as a super admin. It asks for these scopes:
+
+| Scope | For |
+|---|---|
+| `https://www.googleapis.com/auth/admin.directory.user.readonly` | The users |
+| `https://www.googleapis.com/auth/admin.directory.user.security` | Each user's OAuth tokens (`tokens.list`). Google has no read-only scope for this; Huxley only lists tokens |
+| `https://www.googleapis.com/auth/admin.reports.audit.readonly` | Domain-wide delegation and token use, from the audit log |
+
+- An app node per **OAuth client** users have granted tokens to (up to 1,000 users are read), with the scopes granted across them and how many users have one.
+- **Domain-wide delegation** clients, from the admin audit log (`AUTHORIZE_API_CLIENT_ACCESS`, `REMOVE_API_CLIENT_ACCESS`): Google has no API that lists them. The audit log keeps six months, so a client authorized earlier doesn't show up until it's changed; one already on the map stays until the log shows it removed. Add older ones by hand.
+- **Last use** and the APIs called, from the token audit log's recent events. A client not seen there keeps its last use.
+
+Neither provider reports which granted scopes an app has used, so **used scopes** stay as you set them.
+
+Each sync refreshes its nodes (name, auth, scopes, consent, tenancy, credentials' dates, last use, status) and keeps what you set (owner, MFA, classification, criticality, notes). Apps no longer reported are **deleted** with their edges, unless you added an edge to or from one, or raised a risk from it: then it's kept, disabled (**Disabled: its record is gone**). A connection that can't be read (signed out, missing permissions) leaves its nodes as they were, and the import's message says why. Deleting the connection removes its nodes on the next sync.
 
 ### What each node records
 
@@ -389,7 +426,7 @@ A version can have up to 5,000 requirements, nested up to 8 deep. Packs can carr
 | **Find risk reviews due** (`core.grc.risk_reviews`) | Risks due for review, and acceptances lapsing |
 | **Find policy reviews due** (`core.grc.policy_reviews`) | Policies due for review |
 | **Find vendor reviews due** (`core.grc.vendor_reviews`) | Vendor reviews due and documents expiring |
-| **Refresh access maps** (`core.grc.access_map_sync`) | Runs the access map's Import From Huxley for `org_id`, or for every organization at or below the run's whose map has been started |
+| **Refresh access maps** (`core.grc.access_map_sync`) | Runs the access map's Import From Huxley (with its identity providers) for `org_id`, or for every organization at or below the run's whose map has been started |
 | **Ask for evidence** (`core.grc.request_evidence`) | Asks the client of a program for evidence of a control: a `title`, optional `instructions`, `due_on` and the `contact_id` who answers. Raises `evidence.requested` |
 | **Ask for a sign-off** (`core.grc.request_signoff`) | Asks the client to sign off a program's control matrix. Raises `grc.signoff_requested` |
 | **Ask to accept a risk** (`core.grc.request_risk_acceptance`) | Asks a client contact to accept a risk: the `statement` they accept, and `expires_on`. Raises `risk_acceptance.requested` |
@@ -409,4 +446,4 @@ Every change is audited.
 
 ### API
 
-The API is under `/api/v1/grc` (the `compliance` tag in the [API reference](https://docs.usehuxley.io/api/reference/)). The access map is at `/api/v1/grc/access-map` (with `/simulate`, `/import` and `/scoring`), `/api/v1/grc/access-nodes` and `/api/v1/grc/access-edges` (ADR-160). Risk matrices are at `/api/v1/grc/risk-matrices`; risk categories at `/api/v1/picklists/risk-categories`.
+The API is under `/api/v1/grc` (the `compliance` tag in the [API reference](https://docs.usehuxley.io/api/reference/)). The access map is at `/api/v1/grc/access-map` (with `/simulate`, `/import` and `/scoring`), `/api/v1/grc/access-nodes` and `/api/v1/grc/access-edges` (ADR-160, ADR-161). Risk matrices are at `/api/v1/grc/risk-matrices`; risk categories at `/api/v1/picklists/risk-categories`.

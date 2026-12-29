@@ -168,7 +168,8 @@ Some are **required packs**: a module relies on them for its automations, such a
 
 Integrations don't ship inside Huxley. Huxley publishes them as packs in the community registry, [packs.usehuxley.io](https://packs.usehuxley.io), signed by Huxley's publisher key:
 
-- `huxley/msgraph`: Microsoft Graph, for Microsoft 365, Entra ID and Intune. Mailbox polling, calendar sync and the Microsoft 365 compliance tests use it.
+- `huxley/msgraph`: Microsoft Graph, for Microsoft 365, Entra ID and Intune. Mailbox polling, calendar sync and the Microsoft 365 compliance tests use it, and the [access map](compliance.md#access-map-identity-providers) reads Entra ID enterprise apps through it.
+- `huxley/googleworkspace`: Google Workspace's Admin SDK, read-only: users, the OAuth tokens they've granted and the audit logs, for the [access map](compliance.md#access-map-identity-providers).
 - `huxley/slack`: Slack.
 - `huxley/cwautomate`: ConnectWise Automate (see [ConnectWise Automate](cwautomate.md)).
 - `huxley/cwmanage`: ConnectWise Manage, also called ConnectWise PSA (see [ConnectWise Manage](cwmanage.md)).

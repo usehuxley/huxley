@@ -141,7 +141,10 @@ pub struct ImportInput {
 
 /// Adds or refreshes nodes and edges from Huxley's own records: Huxley
 /// itself, the connections the organization uses, its agent devices, its
-/// vendor-risk register and its `SaaS` tenant and application assets.
+/// vendor-risk register and its `SaaS` tenant and application assets. Then
+/// reads the organization's Entra ID (`msgraph`) and Google Workspace
+/// (`googleworkspace`) connections: enterprise apps and OAuth clients,
+/// their grants, owners, credentials' expiry and last use (ADR-161).
 #[utoipa::path(post, path = "/api/v1/grc/access-map/import", tag = "compliance",
     request_body = ImportInput, responses((status = 200, body = ImportSummary)))]
 pub async fn import_access_map(
@@ -151,12 +154,16 @@ pub async fn import_access_map(
 ) -> ApiResult<Json<ImportSummary>> {
     at(&state, &authed, body.org_id, permissions::RISK_MANAGE).await?;
     let ctx = authed.user.ctx.clone();
-    Ok(Json(
-        scoped(&state, &OrgScope::System, async |tx| {
-            import::run(tx, &ctx, body.org_id).await
-        })
-        .await?,
-    ))
+    let mut summary = scoped(&state, &OrgScope::System, async |tx| {
+        import::run(tx, &ctx, body.org_id).await
+    })
+    .await?;
+    summary.providers = state
+        .engine
+        .access_map_provider_sync(&ctx, body.org_id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    Ok(Json(summary))
 }
 
 #[utoipa::path(post, path = "/api/v1/grc/access-nodes", tag = "compliance",

@@ -1998,7 +1998,7 @@ export const STEPS: StepSpec[] = [
 		type: 'core.grc.access_map_sync',
 		label: 'Refresh access maps',
 		description:
-			'Run the access map’s Import From Huxley for one organization, or for every one at or below the run’s whose map has been started.',
+			'Run the access map’s Import From Huxley (with its Entra ID and Google Workspace connections) for one organization, or for every one at or below the run’s whose map has been started.',
 		group: 'Actions',
 		module: 'grc',
 		template: {},

@@ -1,0 +1,6 @@
+{
+  "actions": {
+    "listUsers": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "users" } },
+    "listActivities": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "items" } }
+  }
+}

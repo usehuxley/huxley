@@ -389,6 +389,8 @@ async fn a_map_is_scored_analysed_and_simulated() {
         "hub",
         "lastUsedAt",
         "disabledByImport",
+        "externalId",
+        "providerDetails",
     ] {
         body.as_object_mut().unwrap().remove(k);
     }
@@ -564,6 +566,8 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
         "hub",
         "lastUsedAt",
         "disabledByImport",
+        "externalId",
+        "providerDetails",
     ] {
         body.as_object_mut().unwrap().remove(k);
     }
@@ -591,6 +595,8 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
         "hub",
         "lastUsedAt",
         "disabledByImport",
+        "externalId",
+        "providerDetails",
     ] {
         body.as_object_mut().unwrap().remove(k);
     }

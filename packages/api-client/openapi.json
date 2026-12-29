@@ -22603,7 +22603,7 @@
 		"/api/v1/grc/access-map/import": {
 			"post": {
 				"tags": ["compliance"],
-				"summary": "Adds or refreshes nodes and edges from Huxley's own records: Huxley\nitself, the connections the organization uses, its agent devices, its\nvendor-risk register and its `SaaS` tenant and application assets.",
+				"summary": "Adds or refreshes nodes and edges from Huxley's own records: Huxley\nitself, the connections the organization uses, its agent devices, its\nvendor-risk register and its `SaaS` tenant and application assets. Then\nreads the organization's Entra ID (`msgraph`) and Google Workspace\n(`googleworkspace`) connections: enterprise apps and OAuth clients,\ntheir grants, owners, credentials' expiry and last use (ADR-161).",
 				"operationId": "import_access_map",
 				"requestBody": {
 					"content": {
@@ -55461,7 +55461,8 @@
 					"nodesDisabled",
 					"nodesEnabled",
 					"edgesAdded",
-					"edgesRemoved"
+					"edgesRemoved",
+					"providers"
 				],
 				"properties": {
 					"edgesAdded": {
@@ -55492,6 +55493,13 @@
 					"nodesUpdated": {
 						"type": "integer",
 						"minimum": 0
+					},
+					"providers": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessProviderSummary"
+						},
+						"description": "What each identity provider's connection gave (ADR-161)."
 					}
 				}
 			},
@@ -55676,6 +55684,10 @@
 						"type": "boolean",
 						"description": "Disabled by an import because its record was gone: the next import\nthat finds the record enables it again. A node a person disabled\nstays disabled."
 					},
+					"externalId": {
+						"type": ["string", "null"],
+						"description": "For `entra` and `google_workspace`: the provider's record (`tenant`,\n`sp:<id>`, `client:<id>`, `dwd:<id>`)."
+					},
 					"grantedScopes": {
 						"type": "array",
 						"items": {
@@ -55741,6 +55753,10 @@
 							}
 						]
 					},
+					"providerDetails": {
+						"type": ["object", "null"],
+						"description": "What the identity provider says about it (app ID, publisher, owners,\ncredentials' names and dates, consent, sign-ins): shown, not scored.\nNever holds a secret."
+					},
 					"rotationDays": {
 						"type": ["integer", "null"],
 						"format": "int32"
@@ -55755,7 +55771,7 @@
 					"sourceRef": {
 						"type": ["string", "null"],
 						"format": "uuid",
-						"description": "The imported record (connection, agent device, vendor assessment, asset, integration)."
+						"description": "The imported record (connection, agent device, vendor assessment,\nasset, integration); for `entra` and `google_workspace`, the\nconnection it was read through."
 					},
 					"status": {
 						"$ref": "#/components/schemas/AccessNodeStatus"
@@ -56040,7 +56056,9 @@
 					"vendor",
 					"asset",
 					"integration",
-					"device"
+					"device",
+					"entra",
+					"google_workspace"
 				]
 			},
 			"AccessNodeStatus": {
@@ -56080,6 +56098,80 @@
 				"type": "string",
 				"description": "The highest privilege held: by a node, or given by an edge.",
 				"enum": ["none", "read", "write", "admin", "owner"]
+			},
+			"AccessProviderSummary": {
+				"type": "object",
+				"description": "What a provider sync did, for one connection.",
+				"required": [
+					"connectionId",
+					"connectionName",
+					"provider",
+					"synced",
+					"apps",
+					"nodesAdded",
+					"nodesUpdated",
+					"nodesRemoved",
+					"nodesDisabled",
+					"edgesAdded",
+					"edgesRemoved",
+					"warnings"
+				],
+				"properties": {
+					"apps": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"connectionId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"connectionName": {
+						"type": "string"
+					},
+					"edgesAdded": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"edgesRemoved": {
+						"type": "integer",
+						"format": "int64",
+						"minimum": 0
+					},
+					"nodesAdded": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"nodesDisabled": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Nodes no longer reported but kept, disabled, because something\nadded by hand points at them (an edge or a risk).",
+						"minimum": 0
+					},
+					"nodesRemoved": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Nodes no longer reported, deleted.",
+						"minimum": 0
+					},
+					"nodesUpdated": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"provider": {
+						"type": "string",
+						"description": "`entra` or `google_workspace`."
+					},
+					"synced": {
+						"type": "boolean",
+						"description": "Whether it was read; when not, its nodes and edges were left as\nthey were."
+					},
+					"warnings": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				}
 			},
 			"AccessReached": {
 				"type": "object",

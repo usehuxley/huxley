@@ -60,8 +60,8 @@ fn every_published_integration_imports_with_its_overlay() {
         }
     }
     assert_eq!(
-        seen, 9,
-        "msgraph, slack, cwautomate, cwmanage, immybot, quickbooks, xero, unifi, meraki"
+        seen, 10,
+        "msgraph, slack, cwautomate, cwmanage, immybot, quickbooks, xero, unifi, meraki, googleworkspace"
     );
     with_events.sort();
     assert_eq!(with_events, ["cwmanage", "msgraph"]);

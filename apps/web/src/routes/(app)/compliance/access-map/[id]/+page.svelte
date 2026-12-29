@@ -9,6 +9,7 @@
 	import NodeFields from '#lib/compliance/NodeFields.svelte';
 	import ReachedList from '#lib/compliance/ReachedList.svelte';
 	import AccessGraph from '#lib/compliance/AccessGraph.svelte';
+	import ProviderDetails from '#lib/compliance/ProviderDetails.svelte';
 	import {
 		EDGE_KINDS,
 		NODE_KINDS,
@@ -181,6 +182,10 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if n.providerDetails}
+		<ProviderDetails details={n.providerDetails} today={new Date().toISOString().slice(0, 10)} />
+	{/if}
 
 	<Card title="Edges" description="What it reaches, and what reaches it.">
 		{#snippet actions()}

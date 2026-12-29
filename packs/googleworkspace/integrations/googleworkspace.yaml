@@ -1,0 +1,127 @@
+openapi: 3.0.3
+info:
+  title: Google Workspace
+  version: v1
+  description: >-
+    Google Workspace's Admin SDK (Directory and Reports APIs), read-only:
+    users, the OAuth tokens each has granted to apps, and the admin and token
+    audit logs (domain-wide delegation, and when apps used their tokens).
+    Create an OAuth client (web application) in a Google Cloud project with
+    the Admin SDK API on, and sign in as a super admin. The scopes:
+    admin.directory.user.readonly, admin.directory.user.security (listing
+    tokens; Google has no read-only scope for it, and Huxley only reads) and
+    admin.reports.audit.readonly.
+servers:
+  - url: https://admin.googleapis.com
+components:
+  securitySchemes:
+    admin:
+      type: oauth2
+      description: An OAuth client; sign in as a Google Workspace super admin.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent
+          tokenUrl: https://oauth2.googleapis.com/token
+          scopes:
+            https://www.googleapis.com/auth/admin.directory.user.readonly: Read users
+            https://www.googleapis.com/auth/admin.directory.user.security: Read the OAuth tokens users have granted
+            https://www.googleapis.com/auth/admin.reports.audit.readonly: Read the admin and token audit logs
+  parameters:
+    userKey: { name: userKey, in: path, required: true, description: The user's primary email or ID, schema: { type: string } }
+    maxResults: { name: maxResults, in: query, description: Page size, schema: { type: integer, minimum: 1, maximum: 1000 } }
+    fields: { name: fields, in: query, description: "Partial response, e.g. users(id,primaryEmail),nextPageToken", schema: { type: string } }
+paths:
+  /admin/directory/v1/users:
+    get:
+      operationId: listUsers
+      summary: List users
+      tags: [Users]
+      parameters:
+        - { name: customer, in: query, description: "The account: my_customer for your own", schema: { type: string, default: my_customer } }
+        - { name: query, in: query, description: "A search, e.g. isSuspended=false", schema: { type: string } }
+        - { name: maxResults, in: query, description: Page size (1-500), schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { $ref: "#/components/parameters/fields" }
+      responses:
+        "200":
+          description: The users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        primaryEmail: { type: string }
+                        suspended: { type: boolean }
+                        isAdmin: { type: boolean }
+                  nextPageToken: { type: string }
+  /admin/directory/v1/users/{userKey}/tokens:
+    get:
+      operationId: listUserTokens
+      summary: List the OAuth tokens a user has granted to apps
+      description: Needs admin.directory.user.security.
+      tags: [Users]
+      parameters: [{ $ref: "#/components/parameters/userKey" }]
+      responses:
+        "200":
+          description: The tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        clientId: { type: string }
+                        displayText: { type: string }
+                        scopes: { type: array, items: { type: string } }
+                        nativeApp: { type: boolean }
+                        anonymous: { type: boolean }
+                        userKey: { type: string }
+  /admin/reports/v1/activity/users/{userKey}/applications/{applicationName}:
+    get:
+      operationId: listActivities
+      summary: List audit log activities
+      description: >-
+        Needs admin.reports.audit.readonly. For example application admin with
+        eventName AUTHORIZE_API_CLIENT_ACCESS (domain-wide delegation), or
+        application token with eventName activity (apps using their tokens).
+        Newest first; kept for six months.
+      tags: [Reports]
+      parameters:
+        - { name: userKey, in: path, required: true, description: "A user's email or ID, or all", schema: { type: string, default: all } }
+        - { name: applicationName, in: path, required: true, description: "admin, token, login, drive…", schema: { type: string } }
+        - { name: eventName, in: query, description: The event's name, schema: { type: string } }
+        - { name: startTime, in: query, description: "From this time (RFC 3339)", schema: { type: string } }
+        - { $ref: "#/components/parameters/maxResults" }
+      responses:
+        "200":
+          description: The activities
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: object, properties: { time: { type: string }, applicationName: { type: string } } }
+                        actor: { type: object, properties: { email: { type: string } } }
+                        events:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              type: { type: string }
+                              name: { type: string }
+                              parameters: { type: array, items: { type: object } }
+                  nextPageToken: { type: string }
