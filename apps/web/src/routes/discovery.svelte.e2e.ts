@@ -355,5 +355,33 @@ test.describe('network topology', () => {
 		const connected = page.getByRole('list', { name: 'Connected To' });
 		await expect(connected).toContainText(`sw-${stamp}`);
 		await expect(connected).toContainText('1/1/12');
+
+		// With the switch approved too, discovery relates them. Removing that
+		// relationship sticks: the map marks the link, and lists the pair
+		// until it's allowed again.
+		await gotoHydrated(page, `/assets/discovery?org=${client}`);
+		await page
+			.getByRole('list', { name: 'Devices waiting for review' })
+			.getByRole('listitem', { name: `sw-${stamp}` })
+			.getByRole('button', { name: 'Approve' })
+			.click();
+		await expect(page.getByText(`sw-${stamp} approved as an asset.`)).toBeVisible();
+		await gotoHydrated(page, `/assets/discovery?org=${client}&tab=topology`);
+		await page.getByTestId('topology-map').getByText(`ap-${stamp}`).click();
+		const relationships = page.getByRole('list', { name: 'Relationships' });
+		await expect(relationships).toContainText('Found by discovery');
+		await relationships
+			.getByRole('button', { name: new RegExp(`^Remove: .* sw-${stamp}$`) })
+			.click();
+		await expect(relationships).toHaveCount(0);
+		await gotoHydrated(page, `/assets/discovery?org=${client}&tab=topology`);
+		await expect(page.getByTestId('topology-map').getByText(/Not in CMDB/)).toBeVisible();
+		const removed = page.getByRole('region', { name: 'Removed From the CMDB' });
+		await expect(removed).toContainText(`ap-${stamp}`);
+		await expect(removed).toContainText(`sw-${stamp}`);
+		await removed.getByRole('button', { name: /^Allow .* Again$/ }).click();
+		await expect(page.getByText(/^Discovery may relate .* again\.$/)).toBeVisible();
+		await expect(removed).toHaveCount(0);
+		await expect(page.getByTestId('topology-map').getByText(/Not in CMDB/)).toHaveCount(0);
 	});
 });

@@ -4,11 +4,14 @@
 //! - `discovery:review`: approve them as assets, merge them into existing
 //!   assets, ignore them, or bring ignored ones back.
 //! - `discovery:read` at an organization: its topology map.
+//! - `asset:write`: let discovery relate a pair again after someone
+//!   deleted the relationship it made.
 //! - `asset:read`: an asset's Network card (what discovery knows of it, and
 //!   what it's connected to).
 
 use axum::extract::{Path, Query, State};
-use axum::routing::{get, post};
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_cmdb::MODULE;
@@ -44,6 +47,10 @@ pub fn routes() -> Router<AppState> {
             post(restore_discovered_device),
         )
         .route("/discovery/topology", get(discovery_topology))
+        .route(
+            "/discovery/topology/blocks/{id}",
+            delete(allow_discovery_relationship),
+        )
         .route("/assets/{id}/network", get(asset_network))
 }
 
@@ -451,4 +458,31 @@ pub async fn discovery_topology(
         })
         .await?,
     ))
+}
+
+/// Lets discovery relate a pair again (`asset:write` where the block
+/// belongs): someone deleted the relationship it made, so it was left out
+/// of the CMDB. The relationship comes back at once if the link is still
+/// seen.
+#[utoipa::path(delete, path = "/api/v1/discovery/topology/blocks/{id}", tag = "discovery", params(("id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn allow_discovery_relationship(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let org = owner(&state, "cmdb_relationship_blocks", id).await?;
+    require_module_at(&state, MODULE, org).await?;
+    authed
+        .require_at(&state, permissions::ASSET_WRITE, org)
+        .await?;
+    let scope = authed.scope(&state).await?;
+    let ctx = authed.user.ctx.clone();
+    scoped(&state, &scope, async |tx| {
+        let org = huxley_cmdb::relationships::unblock(tx, &ctx, id).await?;
+        topology::mirror(tx, &ctx, org, None).await?;
+        Ok(())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
