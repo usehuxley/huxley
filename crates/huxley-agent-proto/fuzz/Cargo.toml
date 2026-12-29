@@ -1,0 +1,38 @@
+# Fuzz targets for the agent's hand-written LAN parsers (ADR-158): run with
+# cargo-fuzz on a nightly toolchain, e.g.
+#
+#   cd crates/huxley-agent-proto/fuzz && cargo +nightly fuzz run ssdp
+#
+# Kept out of the main workspace (its own [workspace] below): it needs
+# nightly and libFuzzer, and nothing ships from it. The same parsers are
+# property-tested in the normal test run.
+[package]
+name = "huxley-agent-proto-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+huxley-agent-proto = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "ssdp"
+path = "fuzz_targets/ssdp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nbstat"
+path = "fuzz_targets/nbstat.rs"
+test = false
+doc = false
+bench = false

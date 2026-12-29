@@ -543,7 +543,13 @@ The scan runs in its own process, `huxley-agent scan` (see [The agent's processe
 1. reads the device's ARP and neighbour tables (Linux: netlink, or `/proc/net/arp`; macOS: `arp -an` and `ndp -an`; Windows: `MSFT_NetNeighbor`);
 2. sends one UDP datagram to port 9 (discard) of each address on the subnets the device is attached to, so the neighbour tables fill in, and reads them again;
 3. pings each address (Linux and macOS, where the system lets unprivileged programs ping: on Linux, `net.ipv4.ping_group_range` must include the scan user's group. Otherwise the scan says ICMP is unavailable and goes on without it. Not on Windows yet);
-4. tries a TCP connection to each port asked for, closing it at once: no banners are read. With `httpHead`, it sends `HEAD /` to the web ports it found open and keeps the `Server` header. Addresses off the attached subnets that haven't answered get the first four ports only, unless one answers.
+4. tries a TCP connection to each port asked for, closing it at once: no banners are read. With `httpHead`, it sends `HEAD /` to the web ports it found open and keeps the `Server` header. Addresses off the attached subnets that haven't answered get the first four ports only, unless one answers;
+5. asks what devices offer, on the subnets it's attached to that the scan's ranges overlap:
+   - **mDNS (Bonjour):** lists the service types the subnet announces, plus a fixed list of the types that say most about a device (printers, cameras, media and smart-home devices, file sharing), then each type's instances with their port and TXT records. It listens on UDP 5353 alongside the system's own responder (Avahi, mDNSResponder) for the length of the scan, announces nothing and answers no one;
+   - **SSDP (UPnP):** sends one `M-SEARCH` per subnet and, for each device that answers, fetches the description its `LOCATION` points to, only over plain HTTP from that device's own address, at most 64 KiB. Descriptions with a DTD are refused (no XML entities are ever expanded);
+   - **NetBIOS:** sends a node-status query to UDP 137 of each IPv4 host found, and one more if it stays quiet, for its computer name, workgroup and MAC address.
+
+   Answers from addresses outside the scan's ranges are dropped unread.
 
 It never sends exploits, guesses passwords or changes anything. Every probe shares one rate limit, the lower of the scan's `ratePps` and `max_rate_pps`. The scan stops at `max_duration_secs` and reports what it found by then. One scan runs at a time.
 
@@ -551,7 +557,8 @@ It never sends exploits, guesses passwords or changes anything. Every probe shar
 
 - It runs only for a job signed by your dispatch key, for that device and organization, valid for at most an hour and used once. The core checks the signature, the policy's discovery switch and the client's, and cuts the ranges down to what `[discovery]` allows. It reports the rest as **refused**, never probes them, and logs the job (accepted or refused) in the local audit log.
 - The scan process holds no keys and reads no config. It gets the job from the core and hands its results to the network process, which sends them to the gateway in pieces. It can't reach the gateway, the core's main socket or the relay.
-- On Linux it confines itself further: seccomp lets it open only IP, netlink and Unix sockets (no raw or packet sockets) and never run a program, and Landlock lets it read only `/proc/net`.
+- On Linux it confines itself further: seccomp lets it open only IP, netlink and Unix sockets (no raw or packet sockets) and never run a program, and Landlock lets it read only `/proc/net`. The mDNS and SSDP searches need nothing more: plain UDP sockets that join a multicast group.
+- On Windows the installers add one inbound firewall rule for the scan service's SID: UDP 5353 (mDNS answers) from the local subnet. SSDP and NetBIOS answers come back to the port the scan sent from, which the firewall lets through as replies.
 
 The details are in the [threat model](agent-threat-model.md#network-discovery-adr-158) and ADR-158.
 

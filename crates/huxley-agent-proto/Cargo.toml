@@ -31,6 +31,9 @@ tonic = { workspace = true, features = ["tls-connect-info"] }
 tonic-prost.workspace = true
 tower.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [build-dependencies]
 protox.workspace = true
 tonic-prost-build.workspace = true

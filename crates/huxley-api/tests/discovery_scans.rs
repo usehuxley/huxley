@@ -348,7 +348,15 @@ async fn scans_are_signed_only_once_every_gate_is_open() {
     assert_eq!(body["ranges"], json!(["192.168.10.0/24"]));
     assert_eq!(
         body["methods"],
-        json!(["neighbours", "nudge", "icmp", "tcp"])
+        json!([
+            "neighbours",
+            "nudge",
+            "icmp",
+            "tcp",
+            "mdns",
+            "ssdp",
+            "netbios"
+        ])
     );
     let id: Uuid = body["id"].as_str().unwrap().parse().unwrap();
     let job: Signed = sqlx::query_scalar::<_, sqlx::types::Json<Signed>>(
