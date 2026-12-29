@@ -156,13 +156,23 @@ pub(crate) async fn through_open_approval(
     comment: Option<&str>,
 ) -> ApiResult<bool> {
     let me = authed.user.auth.user.id;
-    let mut tx = begin_scoped(&state.db, &OrgScope::System)
-        .await
-        .map_err(db_err)?;
-    let open = approval::open_for(&mut tx, key, id, me)
-        .await
-        .map_err(db_err)?;
-    tx.commit().await.map_err(db_err)?;
+    let lookup = async || {
+        let mut tx = begin_scoped(&state.db, &OrgScope::System)
+            .await
+            .map_err(db_err)?;
+        let open = approval::open_for(&mut tx, key, id, me)
+            .await
+            .map_err(db_err)?;
+        tx.commit().await.map_err(db_err)?;
+        Ok::<_, ApiError>(open)
+    };
+    let mut open = lookup().await?;
+    if let Some(overdue) = open.filter(|o| o.overdue) {
+        // Past its expiry: expire it now, as its step job would, rather
+        // than wait for a worker to (sc-381).
+        expire_overdue(state, overdue.id).await?;
+        open = lookup().await?;
+    }
     let Some(open) = open else {
         return Ok(false);
     };
@@ -205,6 +215,17 @@ pub(crate) async fn withdraw(state: &AppState, key: &str, id: Uuid) -> ApiResult
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
     Ok(n)
+}
+
+/// Expires an open approval that is past its expiry, so the run moves on
+/// the way it would when its step job comes due (sc-381).
+pub(crate) async fn expire_overdue(state: &AppState, approval: Uuid) -> ApiResult<()> {
+    state
+        .engine
+        .expire_overdue(approval)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    Ok(())
 }
 
 /// The approval workflow has a decision and is applying it.
