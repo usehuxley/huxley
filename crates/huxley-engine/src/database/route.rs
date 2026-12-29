@@ -1,9 +1,10 @@
-//! Database connections through Huxley Agents (ADR-151).
+//! Connections through Huxley Agents: databases (ADR-151) and GraphQL APIs
+//! (ADR-162).
 //!
 //! A connection with `via: agent:<device>` or `via: site:<site>` reaches
-//! its database through a tunnel the agent opens on its LAN. The engine
+//! its server through a tunnel the agent opens on its LAN. The engine
 //! keeps its drivers and the credentials; the agent only copies bytes,
-//! and the database's TLS runs inside the tunnel.
+//! and the server's TLS runs inside the tunnel.
 //!
 //! Before a tunnel opens, the engine checks the device (active, tunnels on
 //! in Huxley, its organization the step's or above it, holding a control
@@ -200,6 +201,22 @@ fn signable_step(step: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+/// What a tunnel carries, for the audit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Carries {
+    Database,
+    Graphql,
+}
+
+impl Carries {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Database => "database",
+            Self::Graphql => "graphql",
+        }
+    }
+}
+
 /// What a tunnel is opened for: the route, and the step's organization,
 /// run, step and connection (in the signed request and the audit).
 #[derive(Debug, Clone)]
@@ -210,9 +227,13 @@ pub(crate) struct Route {
     /// proxy is retagged for each step that takes it ([`Route::retag`]).
     step: Arc<Mutex<StepTag>>,
     pub(crate) connection_id: Uuid,
-    /// The connection's TLS, for the audit: `verify` unless it opted in
-    /// to less (`unverified_tls`).
-    pub(crate) tls: huxley_integrations::database::TlsMode,
+    /// What the tunnels carry, for the audit.
+    pub(crate) carries: Carries,
+    /// The connection's TLS, for the audit: a database's mode (`verify`
+    /// unless it opted in to less), or a GraphQL API's scheme (`https`
+    /// unless it opted in to `http`).
+    pub(crate) tls: &'static str,
+    /// The connection opted out of TLS the engine verifies.
     pub(crate) unverified_tls: bool,
 }
 
@@ -221,6 +242,7 @@ impl Route {
     /// verify the server, unless the connection opted out (checked when it
     /// was saved, and again here).
     pub(crate) fn of(target: &Target) -> Result<Option<Self>, Json> {
+        use huxley_integrations::database::TlsMode;
         let Some(via) = via(target)? else {
             return Ok(None);
         };
@@ -231,9 +253,40 @@ impl Route {
             for_org: target.for_org,
             step: Arc::new(Mutex::new(StepTag::of(target))),
             connection_id: target.connection_id,
-            tls: target.profile.tls,
-            unverified_tls: target.profile.tls != huxley_integrations::database::TlsMode::Verify,
+            carries: Carries::Database,
+            tls: match target.profile.tls {
+                TlsMode::Verify => "verify",
+                TlsMode::Require => "require",
+                TlsMode::Disable => "disable",
+            },
+            unverified_tls: target.profile.tls != TlsMode::Verify,
         }))
+    }
+
+    /// A GraphQL API connection's route (ADR-162), for `run_id` and
+    /// `step_id` when a step makes the call. `https` (or `wss`) is checked
+    /// by the caller first; anything else got here by the connection's
+    /// opt-out.
+    pub(crate) fn graphql(
+        via: Via,
+        for_org: Uuid,
+        connection_id: Uuid,
+        tag: &StepTag,
+        url: &reqwest::Url,
+    ) -> Self {
+        let secure = matches!(url.scheme(), "https" | "wss");
+        Self {
+            via,
+            for_org,
+            step: Arc::new(Mutex::new(StepTag {
+                run_id: tag.run_id,
+                step_id: tag.step_id.as_deref().and_then(signable_step),
+            })),
+            connection_id,
+            carries: Carries::Graphql,
+            tls: if secure { "https" } else { "http" },
+            unverified_tls: !secure,
+        }
     }
 
     /// The run and step tunnels along this route are for now.
@@ -473,15 +526,17 @@ impl Engine {
             request.step_id.clone(),
         );
         let endpoint_owned = endpoint.to_owned();
+        let carries = target.carries.as_str();
         let closed = opened.closed;
         tokio::spawn(async move {
             let Ok(closed) = closed.await else { return };
             engine
                 .audit(
-                    AuditRecord::new("database.tunnel_closed")
+                    AuditRecord::new("tunnel.closed")
                         .org(org)
                         .target("connection", connection)
                         .details(json!({
+                            "for": carries,
                             "tunnelId": tunnel_id,
                             "device": device_id,
                             "run": run_id,
@@ -521,17 +576,18 @@ impl Engine {
         refused: Option<&OpenFailure>,
     ) {
         self.audit(
-            AuditRecord::new("database.tunnel_opened")
+            AuditRecord::new("tunnel.opened")
                 .org(target.for_org)
                 .target("connection", target.connection_id)
                 .details(json!({
+                    "for": target.carries.as_str(),
                     "tunnelId": request.tunnel_id,
                     "device": device.id,
                     "deviceName": device.hostname,
                     "run": request.run_id,
                     "step": request.step_id,
                     "target": request.target,
-                    "tls": format!("{:?}", target.tls).to_lowercase(),
+                    "tls": target.tls,
                     "unverifiedTlsOverTunnel": target.unverified_tls,
                     "outcome": refused.map_or("opened", |f| f.code.as_str()),
                     "message": refused.map(|f| f.message.clone()),
@@ -550,7 +606,7 @@ impl Engine {
         }
         .await;
         if let Err(e) = result {
-            tracing::warn!(error = %e, "couldn't audit a database tunnel");
+            tracing::warn!(error = %e, "couldn't audit a tunnel");
         }
     }
 }

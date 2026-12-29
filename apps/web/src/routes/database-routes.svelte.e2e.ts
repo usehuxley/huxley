@@ -70,10 +70,10 @@ function seed(stamp: string): Seeded {
 	return { site, off, idle, cleanup };
 }
 
-/** Sets the open connection's Route (and the TLS opt-out) and saves. */
+/** Picks the open connection's Route (and sets the TLS opt-out) and saves. */
 async function saveRoute(page: Page, route: string, unverified: string) {
 	const editor = page.getByRole('form', { name: 'Edit connection' });
-	await editor.getByLabel('Route', { exact: true }).fill(route);
+	await editor.getByLabel('Route', { exact: true }).selectOption(route);
 	await editor.getByLabel('Unverified TLS Over Tunnel', { exact: true }).fill(unverified);
 	await editor.getByRole('button', { name: 'Save Changes' }).click();
 }
@@ -122,9 +122,14 @@ test.describe('Database connection routes', () => {
 			await expect(page.getByRole('form', { name: 'Edit connection' })).toBeVisible();
 			const alert = page.getByRole('form', { name: 'Edit connection' }).getByRole('alert');
 
-			// A device that isn't there.
-			await saveRoute(page, `agent:${randomUUID()}`, 'true');
-			await expect(alert).toContainText('no agent device');
+			// The Route picker offers the devices with tunnels and the site.
+			const route = page
+				.getByRole('form', { name: 'Edit connection' })
+				.getByLabel('Route', { exact: true });
+			await expect(route.getByRole('option', { name: `Agent: ${seeded.idle.host}` })).toHaveCount(
+				1
+			);
+			await expect(route.getByRole('option', { name: `Site: Route site ${stamp}` })).toHaveCount(1);
 			// A route needs TLS that verifies the server, unless the connection
 			// opts out.
 			await saveRoute(page, `site:${seeded.site}`, '');

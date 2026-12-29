@@ -3611,6 +3611,7 @@ dependencies = [
  "mongodb",
  "opentelemetry",
  "quick-xml 0.43.0",
+ "rcgen",
  "reqwest 0.13.5",
  "rust_decimal",
  "rustls",

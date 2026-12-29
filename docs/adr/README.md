@@ -158,3 +158,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [159](0159-graphql-integrations.md) | GraphQL APIs are integrations; `graphql.request` names one, and the editor browses its schema | Accepted |
 | [160](0160-access-map-blast-radius.md) | The access map: SaaS connections and endpoint agents as a graph, scored, with hub analysis, compromise simulation and privilege-escalation paths | Accepted |
 | [161](0161-access-map-identity-providers.md) | The access map reads identity providers: Entra ID enterprise apps and Google Workspace OAuth grants, through the organization's connections | Accepted |
+| [162](0162-graphql-apis-through-agents.md) | GraphQL API connections through Huxley Agent tunnels (`via`), over https unless opted out; one tunnel audit event for every kind | Accepted |

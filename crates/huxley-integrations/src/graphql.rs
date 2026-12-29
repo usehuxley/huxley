@@ -45,6 +45,50 @@ pub fn is_graphql(definition: &Definition) -> bool {
     definition.source_format == SOURCE_FORMAT
 }
 
+/// `true` lets a GraphQL connection routed through a Huxley Agent (`via`,
+/// ADR-162) use `http`/`ws`, for a lab or legacy server: the device on the
+/// path could then read the credentials and the data. Off by default;
+/// setting or clearing it is audited, and each tunnel records it.
+pub const ALLOW_HTTP_SETTING: &str = "allow_http_over_tunnel";
+
+/// Settings a GraphQL API's connections may have besides their scheme's:
+/// the route and its opt-out.
+pub const ROUTE_SETTINGS: [&str; 2] = [crate::database::VIA_SETTING, ALLOW_HTTP_SETTING];
+
+/// Whether the connection's settings opt in to `http`/`ws` over a tunnel
+/// (`true`, or the text `true` from a form).
+pub fn http_over_tunnel_allowed(settings: &Json) -> bool {
+    match settings.get(ALLOW_HTTP_SETTING) {
+        Some(Json::Bool(b)) => *b,
+        Some(Json::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// A routed GraphQL connection's URL must be `https` (or `wss`), so the
+/// engine checks the server's certificate and the device on the path
+/// carries only TLS it can't read (ADR-162). `http`/`ws` only with
+/// [`ALLOW_HTTP_SETTING`].
+///
+/// # Errors
+/// Why the URL can't go through a tunnel.
+pub fn check_routed_url(url: &str, settings: &Json) -> Result<(), String> {
+    let parsed = url::Url::parse(url).map_err(|_| format!("{url:?} isn't a URL"))?;
+    match parsed.scheme() {
+        "https" | "wss" => Ok(()),
+        "http" | "ws" if http_over_tunnel_allowed(settings) => Ok(()),
+        "http" | "ws" => Err(format!(
+            "a GraphQL API through a Huxley Agent needs an https URL: over {} a compromised \
+             device on the path could read the credentials and the data (set \
+             {ALLOW_HTTP_SETTING} to true to accept that, for a lab or legacy server)",
+            parsed.scheme()
+        )),
+        other => Err(format!(
+            "{other}: only https (or http with {ALLOW_HTTP_SETTING})"
+        )),
+    }
+}
+
 /// How a GraphQL API's requests are sent (`Definition::graphql`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

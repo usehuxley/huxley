@@ -4156,6 +4156,123 @@ async fn tunnels_are_listed_switched_off_and_allowlists_drafted_with_agent_manag
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
+    // A GraphQL API's connection may go through the device too (ADR-162),
+    // with the same checks, over https unless it opts out (audited).
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let graphql = |url: &str| {
+        huxley_integrations::graphql::document(
+            url,
+            "LAN API",
+            None,
+            &huxley_integrations::graphql::GraphqlAuth::Bearer,
+            false,
+        )
+    };
+    let mut apis = Vec::new();
+    for url in [
+        "https://api.acme.local/graphql",
+        "http://api.acme.local/graphql",
+    ] {
+        let id = huxley_integrations::store::create(
+            &mut tx,
+            &ctx,
+            site,
+            Some(&unique("lan").to_lowercase().replace(' ', "-")),
+            &graphql(url).to_string(),
+        )
+        .await
+        .unwrap()
+        .summary
+        .id;
+        apis.push(id);
+    }
+    tx.commit().await.unwrap();
+    let routed_api = |api: Uuid, settings: Value| {
+        json!({
+            "orgId": site,
+            "integrationId": api,
+            "connection": {
+                "name": unique("lan"),
+                "authScheme": "token",
+                "secrets": { "token": "t0ken" },
+                "settings": settings,
+            }
+        })
+    };
+    let via = format!("agent:{device}");
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &site_admin,
+        Some(routed_api(apis[0], json!({ "via": via }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &site_admin,
+        Some(routed_api(apis[1], json!({ "via": via }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("https"), "{body}");
+    let (status, lab) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &site_admin,
+        Some(routed_api(
+            apis[1],
+            json!({ "via": via, "allow_http_over_tunnel": "true" }),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{lab}");
+    let opted: Value = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'connection.tunnel_opt_out_set' \
+          AND target_id = $1",
+    )
+    .bind(Uuid::parse_str(lab["id"].as_str().unwrap()).unwrap())
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(opted["allowed"], true, "{opted}");
+    // Someone with connection:manage at the site but not agent:read where
+    // the device is can't route a GraphQL connection through it either.
+    let no_agents = user(&pools, "technician", Some(site)).await;
+    sqlx::query(
+        "WITH r AS (INSERT INTO roles (id, key, name, permissions) \
+                    VALUES ($1, $2, $2, ARRAY['connection:manage', 'connection:read', \
+                                              'integration:read', 'org:read']) \
+                    RETURNING id) \
+         INSERT INTO role_assignments (id, user_id, role_id, org_id) \
+         SELECT $3, u.id, r.id, $4 FROM r, users u WHERE u.email = $5",
+    )
+    .bind(Uuid::now_v7())
+    .bind(format!("{role_key}_g"))
+    .bind(Uuid::now_v7())
+    .bind(site)
+    .bind(&no_agents)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let no_agents = huxley_testkit::sign_in(&app, &no_agents, PASSWORD).await;
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &no_agents,
+        Some(routed_api(apis[0], json!({ "via": via }))),
+    )
+    .await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status} {body}"
+    );
+
     // A pushed allowlist: drafted with agent:manage at the provider (a
     // client's technician can't), checked, never live until signed by the
     // root.

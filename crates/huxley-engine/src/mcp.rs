@@ -62,6 +62,10 @@ pub(crate) struct Endpoint {
     pub(crate) for_org: Uuid,
     /// A GraphQL API's: send automatic persisted queries (sc-375).
     pub(crate) persisted_queries: bool,
+    /// A GraphQL API connection's route through a Huxley Agent (ADR-162).
+    pub(crate) via: Option<huxley_integrations::database::Via>,
+    /// It may go through its route over `http`/`ws` (its opt-out).
+    pub(crate) allow_http: bool,
 }
 
 /// How long an unused session is kept.
@@ -988,7 +992,35 @@ fn endpoint(
         org_id,
         for_org,
         persisted_queries: false,
+        via: None,
+        allow_http: false,
     })
+}
+
+/// A connection's route through a Huxley Agent (ADR-162), and whether it
+/// may take it over `http`: GraphQL APIs only, and never ignored (the URL
+/// then names a server on the client's network, and the credentials must
+/// go there through the tunnel).
+fn route_of(
+    settings: &Map<String, Json>,
+    kind: EndpointKind,
+    key: &str,
+) -> Result<(Option<huxley_integrations::database::Via>, bool), Json> {
+    let settings = Json::Object(settings.clone());
+    let via = huxley_integrations::database::Via::from_settings(&settings)
+        .map_err(|m| error("definition", format!("via: {m}")))?;
+    if via.is_some() && kind != EndpointKind::Graphql {
+        return Err(error(
+            "definition",
+            format!(
+                "connection {key:?} goes through a Huxley Agent, which only database and GraphQL API connections can"
+            ),
+        ));
+    }
+    Ok((
+        via,
+        huxley_integrations::graphql::http_over_tunnel_allowed(&settings),
+    ))
 }
 
 /// What an [`Endpoint`] is for: the integration kind it must be.
@@ -1054,6 +1086,7 @@ impl Engine {
     /// key, as `kind` says) and `connection` mean from `org_id`: its URL
     /// and the connection's credentials, as headers (and query
     /// parameters, in the URL).
+    #[allow(clippy::too_many_lines)] // the integration, its connection, sign-in and route
     pub(crate) async fn integration_endpoint(
         &self,
         run_id: Option<Uuid>,
@@ -1148,6 +1181,10 @@ impl Engine {
             }
             _ => None,
         };
+        let (via, allow_http) = match route_of(&resolved.settings, kind, &view.key) {
+            Ok(route) => route,
+            Err(failure) => return Ok(Err(failure)),
+        };
         Ok(endpoint(
             &resolved,
             token.as_deref(),
@@ -1157,6 +1194,8 @@ impl Engine {
         )
         .map(|endpoint| Endpoint {
             persisted_queries: kind == EndpointKind::Graphql && persisted_queries,
+            via,
+            allow_http,
             ..endpoint
         }))
     }
@@ -1400,6 +1439,8 @@ mod tests {
             org_id: Uuid::nil(),
             for_org,
             persisted_queries: false,
+            via: None,
+            allow_http: false,
         }
     }
 

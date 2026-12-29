@@ -97,6 +97,7 @@ subtle.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 huxley-agent.workspace = true
 huxley-agent-crypto.workspace = true
 serde-saphyr.workspace = true

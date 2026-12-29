@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { connectionFromForm, profileOf } from '#lib/integrations/connections.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { routeChoices } from '#lib/server/route-choices.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Events per page of the inbox. */
@@ -51,6 +52,8 @@ export const load: PageServerLoad = async (event) => {
 	if (connection.data.integrationId !== event.params.id) error(404, 'Connection not found.');
 	const list = events.data ?? [];
 	return {
+		// A routed connection's devices and sites (ADR-151, ADR-162).
+		routes: await routeChoices(event, integration.data.definition),
 		connection: connection.data,
 		integration: integration.data,
 		endpoint: endpoint?.data ?? null,

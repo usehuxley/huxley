@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { connectionFromForm, fieldsFor, unverifiedTunnel } from './connections.ts';
+import {
+	connectionFromForm,
+	fieldsFor,
+	httpTunnel,
+	profileOf,
+	routeOptions,
+	unverifiedTunnel
+} from './connections.ts';
 import { credentialsFor, needsDbUser, takesRole } from './databases.ts';
 
 describe('connections', () => {
@@ -121,5 +128,51 @@ describe('connections', () => {
 		);
 		expect(unverifiedTunnel({ allow_unverified_tls_over_tunnel: true })).toBe(false);
 		expect(unverifiedTunnel({ via: 'site:y' })).toBe(false);
+	});
+
+	it('routes GraphQL API connections through an agent (ADR-162)', () => {
+		const graphql = profileOf({ sourceFormat: 'graphql' });
+		expect(graphql).toEqual({ graphql: true });
+		expect(fieldsFor({ type: 'bearer' }, graphql).map((f) => f.name)).toEqual([
+			'token',
+			'via',
+			'allow_http_over_tunnel'
+		]);
+		// With no authentication, only the route.
+		expect(fieldsFor(undefined, graphql).map((f) => f.name)).toEqual([
+			'via',
+			'allow_http_over_tunnel'
+		]);
+		// Not for OpenAPI integrations.
+		expect(fieldsFor({ type: 'bearer' }, profileOf({})).map((f) => f.name)).toEqual(['token']);
+		const form = new FormData();
+		form.set('name', 'LAN');
+		form.set('authScheme', 'token');
+		form.set('field.token', 't');
+		form.set('field.via', 'agent:d1');
+		expect(connectionFromForm(form, { type: 'bearer' }, graphql).settings).toEqual({
+			via: 'agent:d1'
+		});
+		expect(httpTunnel({ via: 'agent:d1', allow_http_over_tunnel: 'true' })).toBe(true);
+		expect(httpTunnel({ allow_http_over_tunnel: true })).toBe(false);
+	});
+
+	it('offers direct, devices with tunnels and sites as routes', () => {
+		const options = routeOptions(
+			[
+				{ deviceId: 'd1', hostname: 'gw-1', connected: true },
+				{ deviceId: 'd2', hostname: 'gw-2', connected: false }
+			],
+			[{ siteId: 's1', name: 'Head Office' }],
+			''
+		);
+		expect(options.map((o) => [o.value, o.label])).toEqual([
+			['', 'Direct, from the Huxley server'],
+			['agent:d1', 'Agent: gw-1'],
+			['agent:d2', 'Agent: gw-2 (not connected)'],
+			['site:s1', 'Site: Head Office']
+		]);
+		// A saved route the person can't see stays as it is.
+		expect(routeOptions([], [], 'agent:x').at(-1)).toEqual({ value: 'agent:x', label: 'agent:x' });
 	});
 });

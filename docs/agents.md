@@ -437,7 +437,7 @@ The details are in the [threat model](agent-threat-model.md#agent-relay) and ADR
 
 ## Databases on a client's network: tunnels
 
-Database steps (`sql.query`, `sql.execute`, `redis.command`, `nosql.*`) normally connect from the Huxley server. A database on a client's network, which the server can't reach, can be reached **through a device with the agent** on that network: the device opens a TCP connection to the database for Huxley and copies bytes, nothing else. The Huxley server keeps the drivers and the database's login: the device never sees the credentials, and with the database's TLS on, it sees only ciphertext.
+Database steps (`sql.query`, `sql.execute`, `redis.command`, `nosql.*`) normally connect from the Huxley server. A database on a client's network, which the server can't reach, can be reached **through a device with the agent** on that network, and so can a GraphQL API (see [Reach a GraphQL API through a Huxley Agent](integrations.md#reach-a-graphql-api-through-a-huxley-agent)): the device opens a TCP connection to the database for Huxley and copies bytes, nothing else. The Huxley server keeps the drivers and the database's login: the device never sees the credentials, and with the database's TLS on, it sees only ciphertext.
 
 ### Turn tunnels on for a device
 
@@ -499,7 +499,7 @@ A device's tunnels serve **only its own organization's** database steps. Being a
 - It opens only for a request signed by your dispatch key, for that device, valid for at most a minute and used once. The gateway can't open one by itself, and a recorded request can't be replayed.
 - It opens only for a step in the device's own organization, or in an organization below it that you've shared the device with. Huxley and the device both check this. Client A's workflows never use client B's devices.
 - It reaches only what the allowlists allow.
-- The device logs each request (allowed or refused), the target, the bytes each way and how long it lasted, never the bytes. Huxley audits each tunnel (`database.tunnel_opened`, `database.tunnel_closed`) with the run, step, connection, device and target. The step's ID is in the signed request, so the device's log and the gateway's `agent.tunnel_closed` carry it too.
+- The device logs each request (allowed or refused), the target, the bytes each way and how long it lasted, never the bytes. Huxley audits each tunnel (`tunnel.opened`, `tunnel.closed`, with `for: database` or `graphql`) with the run, step, connection, device and target. The step's ID is in the signed request, so the device's log and the gateway's `agent.tunnel_closed` carry it too.
 - A pooled database session through a device is reused only by a step on the same route, and only while that device may still be used: once its tunnels are switched off, or it's unshared or disabled, the next step opens a new tunnel or fails.
 - There's no approval quorum for tunnels: the allowlist is the client's consent, and the database's own login still applies. A server holding your dispatch key could reach any allowlisted database, so keep the lists narrow. A routed connection needs the database's TLS set to **Verify**, so the device carries only traffic it can't read.
 - Switching tunnels off closes the device's open tunnels too, within seconds.

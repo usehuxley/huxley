@@ -379,7 +379,118 @@ fn check(
         }
         return check_scheme(definition, &rest, stored_secrets);
     }
+    // A GraphQL API's connections may go through a Huxley Agent too
+    // (ADR-162), over https unless they opt out.
+    if crate::graphql::is_graphql(definition) {
+        return check_graphql_route(definition, input, stored_secrets);
+    }
+    let via_field = format!("settings.{}", crate::database::VIA_SETTING);
+    if input
+        .settings
+        .get(crate::database::VIA_SETTING)
+        .is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
+        && !input
+            .auth_scheme
+            .as_deref()
+            .and_then(|k| definition.auth_schemes.iter().find(|s| s.key == k))
+            .is_some_and(|s| {
+                scheme_fields(s)
+                    .settings
+                    .iter()
+                    .any(|f| f == crate::database::VIA_SETTING)
+            })
+    {
+        return Err(invalid(
+            &via_field,
+            "only database and GraphQL API connections can go through a Huxley Agent",
+        ));
+    }
     check_scheme(definition, input, stored_secrets)
+}
+
+/// A GraphQL API connection's route (`via`) and its opt-out, then the
+/// rest as for any connection.
+fn check_graphql_route(
+    definition: &Definition,
+    input: &ConnectionInput,
+    stored_secrets: &[String],
+) -> ConnectionResult<()> {
+    let via_field = format!("settings.{}", crate::database::VIA_SETTING);
+    let settings = Json::Object(input.settings.clone());
+    let via = crate::database::Via::from_settings(&settings).map_err(|m| invalid(&via_field, m))?;
+    if let Some(value) = input.settings.get(crate::graphql::ALLOW_HTTP_SETTING)
+        && !matches!(value, Json::Bool(_) | Json::Null)
+        && !value
+            .as_str()
+            .is_some_and(|v| matches!(v.trim(), "" | "true" | "false"))
+    {
+        return Err(invalid(
+            &format!("settings.{}", crate::graphql::ALLOW_HTTP_SETTING),
+            "true or false",
+        ));
+    }
+    if via.is_some() {
+        let url = input
+            .base_url
+            .clone()
+            .or_else(|| definition.servers.first().map(|s| s.url.clone()))
+            .unwrap_or_default();
+        crate::graphql::check_routed_url(&url, &settings).map_err(|m| invalid(&via_field, m))?;
+    }
+    let mut rest = input.clone();
+    for setting in crate::graphql::ROUTE_SETTINGS {
+        rest.settings.remove(setting);
+    }
+    check_scheme(definition, &rest, stored_secrets)
+}
+
+/// The opt-outs a routed connection may set (ADR-151, ADR-162): each is
+/// audited on its own when it's set or cleared.
+const TUNNEL_OPT_OUTS: [&str; 2] = [
+    crate::database::UNVERIFIED_TLS_SETTING,
+    crate::graphql::ALLOW_HTTP_SETTING,
+];
+
+/// Whether `settings` turn on the opt-out `setting`.
+fn opt_out_on(settings: &Json, setting: &str) -> bool {
+    match settings.get(setting) {
+        Some(Json::Bool(b)) => *b,
+        Some(Json::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// Audits each tunnel opt-out that changes between `before` and `after`
+/// (`connection.tunnel_opt_out_set`, with `allowed` true or false).
+async fn audit_opt_outs(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    id: Uuid,
+    before: &Json,
+    after: &Json,
+) -> ConnectionResult<()> {
+    for setting in TUNNEL_OPT_OUTS {
+        let (was, now) = (opt_out_on(before, setting), opt_out_on(after, setting));
+        if was == now {
+            continue;
+        }
+        audit::record(
+            &mut *conn,
+            ctx,
+            AuditRecord::new("connection.tunnel_opt_out_set")
+                .org(org_id)
+                .target("connection", id)
+                .details(json!({
+                    "setting": setting,
+                    "allowed": now,
+                    "via": after.get(crate::database::VIA_SETTING).cloned().unwrap_or(Json::Null),
+                })),
+        )
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
 }
 
 /// [`check`] past the name and a database's own fields.
@@ -651,10 +762,21 @@ pub async fn create(
                 "via": via_of(input),
                 "unverifiedTlsOverTunnel":
                     crate::database::unverified_tls_allowed(&Json::Object(input.settings.clone())),
+                "httpOverTunnel":
+                    crate::graphql::http_over_tunnel_allowed(&Json::Object(input.settings.clone())),
             })),
     )
     .await
     .map_err(db)?;
+    audit_opt_outs(
+        &mut *conn,
+        ctx,
+        org_id,
+        id,
+        &json!({}),
+        &Json::Object(input.settings.clone()),
+    )
+    .await?;
     get(conn, id).await
 }
 
@@ -841,10 +963,21 @@ pub async fn update(
                     .unwrap_or(Json::Null) != via_of(input),
                 "unverifiedTlsOverTunnel":
                     crate::database::unverified_tls_allowed(&Json::Object(input.settings.clone())),
+                "httpOverTunnel":
+                    crate::graphql::http_over_tunnel_allowed(&Json::Object(input.settings.clone())),
             })),
     )
     .await
     .map_err(db)?;
+    audit_opt_outs(
+        &mut *conn,
+        ctx,
+        current.org_id,
+        id,
+        &current.settings,
+        &Json::Object(input.settings.clone()),
+    )
+    .await?;
     get(conn, id).await
 }
 

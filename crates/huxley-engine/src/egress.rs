@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use serde::Deserialize;
+use serde_json::Value as Json;
 
 /// Egress settings (`[engine.egress]`, or `HUXLEY_ENGINE__EGRESS__*`).
 #[derive(Debug, Clone, Deserialize)]
@@ -253,6 +254,11 @@ pub async fn allowed_addrs(
 pub(crate) struct Egress {
     pub(crate) client: reqwest::Client,
     pub(crate) policy: Arc<Policy>,
+    /// Through a Huxley Agent (ADR-162): every connection goes through
+    /// this local SOCKS5 proxy into tunnels along a connection's route.
+    /// The device's allowlist decides where, not the policy; the proxy
+    /// stops when the last clone of this goes.
+    routed: Option<Arc<crate::database::seam::Socks>>,
 }
 
 impl Egress {
@@ -280,7 +286,50 @@ impl Egress {
             .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("the HTTP client builds");
-        Self { client, policy }
+        Self {
+            client,
+            policy,
+            routed: None,
+        }
+    }
+
+    /// The same limits, but every request through `socks` into tunnels
+    /// along a connection's route (ADR-162): names resolved by the agent
+    /// on the client's network, no redirects (a connection's credentials
+    /// go only to its own URL), and certificates checked as ever.
+    pub(crate) fn routed(&self, socks: Arc<crate::database::seam::Socks>) -> Result<Self, String> {
+        let client = routed_builder(&socks)?.build().map_err(|e| e.to_string())?;
+        Ok(Self {
+            client,
+            policy: self.policy.clone(),
+            routed: Some(socks),
+        })
+    }
+
+    /// For a routed request that failed: why its tunnel didn't open, if
+    /// that was it (the client only says the proxy refused), else
+    /// `failure`.
+    pub(crate) fn explain(&self, failure: Json) -> Json {
+        crate::database::seam::or_route_failure(self.routed.as_deref(), failure)
+    }
+
+    /// Checks a URL before a request: the policy's checks, or for a routed
+    /// request only that it's HTTP(S) with a host (the device's allowlist
+    /// decides the rest).
+    pub(crate) fn check_url(&self, url: &reqwest::Url) -> Result<(), Blocked> {
+        if self.routed.is_none() {
+            return self.policy.check_url(url);
+        }
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(Blocked(format!(
+                "{}: only http and https URLs",
+                url.scheme()
+            )));
+        }
+        if url.host_str().is_none_or(str::is_empty) {
+            return Err(Blocked("the URL has no host".into()));
+        }
+        Ok(())
     }
 
     pub(crate) fn max_response_bytes(&self) -> usize {
@@ -291,6 +340,12 @@ impl Egress {
     /// (GraphQL subscriptions, sc-375): HTTP/2 can't upgrade, and a
     /// handshake doesn't follow redirects.
     pub(crate) fn websocket_client(&self) -> Result<reqwest::Client, String> {
+        if let Some(socks) = &self.routed {
+            return routed_builder(socks)?
+                .http1_only()
+                .build()
+                .map_err(|e| e.to_string());
+        }
         reqwest::Client::builder()
             .dns_resolver(Arc::new(GuardedResolver {
                 policy: self.policy.clone(),
@@ -343,6 +398,18 @@ impl Egress {
         }
         builder.build().map_err(|e| e.to_string())
     }
+}
+
+/// A client through a routed connection's SOCKS5 proxy. Connecting
+/// includes opening the tunnel (up to 15 seconds), so it may take longer
+/// than a direct connection.
+fn routed_builder(socks: &crate::database::seam::Socks) -> Result<reqwest::ClientBuilder, String> {
+    Ok(reqwest::Client::builder()
+        .no_proxy()
+        .proxy(reqwest::Proxy::all(socks.url().as_str()).map_err(|e| e.to_string())?)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(25))
+        .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION"))))
 }
 
 /// Whether an error (or anything it wraps) was the egress policy.

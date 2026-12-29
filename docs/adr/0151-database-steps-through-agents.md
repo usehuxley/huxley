@@ -3,6 +3,7 @@
 - **Status:** Accepted (2026-12-26, product owner's answers below)
 - **Date:** 2026-12-25
 - **Extends:** ADR-143 (§6), ADR-117, ADR-123, ADR-138
+- **Amended by:** ADR-162 (GraphQL API connections through the same tunnels; the tunnel audit events are now `tunnel.opened` and `tunnel.closed`)
 
 ## Context
 
@@ -169,7 +170,7 @@ A LAN connection the agent couldn't make is `connection` (`unreachable`, `dns`),
 
 ### Audit and visibility
 
-- The server audits each tunnel: `database.tunnel_opened` (run, step, connection, device, target, outcome) and, when it closes, bytes each way and duration. A run's step shows the route it used.
+- The server audits each tunnel: `tunnel.opened` (what it carries, run, step, connection, device, target, outcome; `database.tunnel_opened` before ADR-162) and, when it closes, bytes each way and duration. A run's step shows the route it used.
 - The device keeps a local log line per tunnel: the request's IDs, target, outcome, bytes and duration, never payload.
 - The device page shows **Tunnels** (on/off, allow-list size, open now, opened and refused) and a **Tunnels** switch.
 
@@ -199,7 +200,7 @@ A LAN connection the agent couldn't make is `connection` (`unreachable`, `dns`),
 
 ### TLS over a tunnel
 
-A device always sits on a routed connection's path, so a compromised one could read anything the database's TLS doesn't protect: with `tls: require` the engine accepts any certificate, so it could read MySQL `caching_sha2_password` exchanges, SQL Server Login7 and Redis `AUTH`. A connection with `via` therefore needs TLS **`verify`**, checked when the connection is saved and again when the step runs. That covers the HTTP stores too (Cosmos DB, Table Storage, DynamoDB). The only exception is the per-connection setting `allow_unverified_tls_over_tunnel: true`. It's audited when set, recorded in every `database.tunnel_opened` with the TLS mode, and shown as a warning in the web app.
+A device always sits on a routed connection's path, so a compromised one could read anything the database's TLS doesn't protect: with `tls: require` the engine accepts any certificate, so it could read MySQL `caching_sha2_password` exchanges, SQL Server Login7 and Redis `AUTH`. A connection with `via` therefore needs TLS **`verify`**, checked when the connection is saved and again when the step runs. That covers the HTTP stores too (Cosmos DB, Table Storage, DynamoDB). The only exception is the per-connection setting `allow_unverified_tls_over_tunnel: true`. It's audited when set, recorded in every `tunnel.opened` with the TLS mode, and shown as a warning in the web app.
 
 ### Hardening (security review, 2026-12-26)
 
