@@ -1170,15 +1170,12 @@ async fn the_forecast_compares_won_and_pipeline_with_quota() {
     let start =
         time::Date::from_calendar_date(today.year(), time::Month::try_from(q_month).unwrap(), 1)
             .unwrap();
-    // The quarter's last day: a deal won today closes today, which may be
-    // past the 28th.
-    let end = (start
-        .replace_month(time::Month::try_from(q_month + 2).unwrap())
-        .unwrap()
-        .replace_day(28)
-        .unwrap()
-        + time::Duration::days(4))
-    .replace_day(1)
+    // The quarter's last day: a won deal closes today, which may be after the 28th.
+    let end = if q_month == 10 {
+        time::Date::from_calendar_date(today.year() + 1, time::Month::January, 1)
+    } else {
+        time::Date::from_calendar_date(today.year(), time::Month::try_from(q_month + 3).unwrap(), 1)
+    }
     .unwrap()
     .previous_day()
     .unwrap();
