@@ -8,7 +8,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -46,8 +46,11 @@ pub struct TunnelLink {
     settings: TunnelSettings,
     local: Allowlist,
     pushed: Mutex<Option<(u64, Option<Allowlist>)>>,
-    /// Whether Huxley last said this device may open tunnels. Starts off.
-    enabled: AtomicBool,
+    /// Whether Huxley last said this device may open tunnels: `None` until
+    /// its first heartbeat answer on this connection. The control stream
+    /// waits for that answer, so a step never finds the device there before
+    /// it knows whether its tunnels are on (sc-395).
+    enabled: tokio::sync::watch::Sender<Option<bool>>,
     permits: Arc<Semaphore>,
     opened: AtomicU64,
     refused: AtomicU64,
@@ -64,7 +67,7 @@ impl TunnelLink {
             permits: Arc::new(Semaphore::new(settings.max_tunnels as usize)),
             settings,
             pushed: Mutex::new(None),
-            enabled: AtomicBool::new(false),
+            enabled: tokio::sync::watch::Sender::new(None),
             opened: AtomicU64::new(0),
             refused: AtomicU64::new(0),
             closer: Mutex::new(CancellationToken::new()),
@@ -99,8 +102,8 @@ impl TunnelLink {
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        let was = self.enabled.swap(enabled, Ordering::SeqCst);
-        if was != enabled {
+        let was = self.enabled.send_replace(Some(enabled));
+        if was.is_some_and(|was| was != enabled) {
             tracing::info!(enabled, "Huxley switched this device's tunnels");
         }
         if !enabled && let Ok(mut closer) = self.closer.lock() {
@@ -108,6 +111,17 @@ impl TunnelLink {
             closer.cancel();
             *closer = CancellationToken::new();
         }
+    }
+
+    /// Whether Huxley's last answer switched tunnels on.
+    fn is_enabled(&self) -> bool {
+        *self.enabled.borrow() == Some(true)
+    }
+
+    /// Waits for Huxley's first answer on this connection, on or off.
+    async fn answered(&self) {
+        let mut rx = self.enabled.subscribe();
+        let _ = rx.wait_for(Option::is_some).await;
     }
 
     fn closer(&self) -> CancellationToken {
@@ -276,6 +290,13 @@ pub async fn control(
             }
             continue;
         }
+        // Not before the first heartbeat answer: until then the device
+        // doesn't know whether Huxley has its tunnels on, and would refuse
+        // every open as switched off.
+        tokio::select! {
+            () = stop.cancelled() => return,
+            () = link.answered() => {}
+        }
         let started = Instant::now();
         match control_once(client.clone(), &socket, &link, &stop).await {
             Ok(()) => {}
@@ -411,7 +432,7 @@ async fn handle(
         }
     };
     let outcome = async {
-        if !link.enabled.load(Ordering::SeqCst) {
+        if !link.is_enabled() {
             return Err(refusal(
                 Code::Disabled,
                 "Huxley has switched this device's tunnels off",
@@ -583,4 +604,44 @@ async fn pipe(
     };
     let _ = tokio::time::timeout(Duration::from_secs(5), write.shutdown()).await;
     (sent_up, sent_down, reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link() -> Arc<TunnelLink> {
+        let settings: TunnelSettings =
+            toml::from_str("allow = [\"127.0.0.1:5432\"]").expect("settings");
+        TunnelLink::new(settings, None)
+    }
+
+    /// sc-395: a fresh connection's link doesn't know yet whether Huxley
+    /// has its tunnels on, so the control stream (which makes the device
+    /// findable) waits for the first heartbeat answer instead of offering
+    /// opens it would refuse as switched off.
+    #[tokio::test]
+    async fn the_control_stream_waits_for_huxleys_first_answer() {
+        let link = link();
+        assert!(link.may_open());
+        assert!(!link.is_enabled());
+        let waiting = tokio::spawn({
+            let link = link.clone();
+            async move { link.answered().await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished(), "answered before any heartbeat");
+        link.set_enabled(true);
+        tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("answered once Huxley said so")
+            .unwrap();
+        assert!(link.is_enabled());
+        // Switched off: still an answer (the stream stays; opens refuse).
+        link.set_enabled(false);
+        assert!(!link.is_enabled());
+        tokio::time::timeout(Duration::from_secs(5), link.answered())
+            .await
+            .expect("an off answer is an answer");
+    }
 }
