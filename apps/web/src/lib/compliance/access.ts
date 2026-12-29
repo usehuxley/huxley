@@ -1,0 +1,197 @@
+// The access map (ADR-160): option lists and labels for its attributes.
+import type { BadgeTone } from '@usehuxley/ui';
+import type { components } from '@usehuxley/api-client';
+
+export type AccessNode = components['schemas']['AccessNode'];
+export type AccessEdge = components['schemas']['AccessEdge'];
+export type PathStep = components['schemas']['AccessPathStep'];
+export type NodeName = components['schemas']['AccessNodeName'];
+
+type Option = { value: string; label: string };
+
+export const NODE_KINDS: Option[] = [
+	{ value: 'connection', label: 'Connection' },
+	{ value: 'app', label: 'App' },
+	{ value: 'identity', label: 'Identity' },
+	{ value: 'agent', label: 'Agent' },
+	{ value: 'tenant', label: 'Tenant' },
+	{ value: 'system', label: 'System' },
+	{ value: 'data_store', label: 'Data Store' }
+];
+
+export const AUTH_MECHANISMS: Option[] = [
+	{ value: 'oauth_delegated', label: 'OAuth (delegated)' },
+	{ value: 'oauth_app_only', label: 'OAuth (app-only)' },
+	{ value: 'api_key', label: 'API key' },
+	{ value: 'basic', label: 'Basic auth' },
+	{ value: 'bearer_token', label: 'Bearer token' },
+	{ value: 'service_account', label: 'Service account' },
+	{ value: 'saml_app', label: 'SAML enterprise app' },
+	{ value: 'oidc_app', label: 'OIDC enterprise app' },
+	{ value: 'agent_certificate', label: 'Agent certificate' },
+	{ value: 'certificate', label: 'Certificate' },
+	{ value: 'ssh_key', label: 'SSH key' },
+	{ value: 'password', label: 'Password' },
+	{ value: 'none', label: 'None' },
+	{ value: 'unknown', label: 'Unknown' }
+];
+
+export const PRIVILEGES: Option[] = [
+	{ value: 'none', label: 'None' },
+	{ value: 'read', label: 'Read' },
+	{ value: 'write', label: 'Write' },
+	{ value: 'admin', label: 'Admin' },
+	{ value: 'owner', label: 'Owner' }
+];
+
+export const TENANCIES: Option[] = [
+	{ value: 'single_client', label: 'Single client' },
+	{ value: 'multi_tenant', label: 'Multi-tenant' },
+	{ value: 'msp_wide', label: 'MSP-wide' }
+];
+
+export const STORAGES: Option[] = [
+	{ value: 'huxley_vault', label: 'Huxley vault' },
+	{ value: 'huxley_connection', label: 'Huxley connection' },
+	{ value: 'vendor', label: 'Vendor' },
+	{ value: 'local_device', label: 'Local device' },
+	{ value: 'hardware_backed', label: 'Hardware-backed' },
+	{ value: 'none', label: 'None' },
+	{ value: 'unknown', label: 'Unknown' }
+];
+
+export const MFAS: Option[] = [
+	{ value: 'enforced', label: 'Enforced' },
+	{ value: 'conditional_access', label: 'Conditional access' },
+	{ value: 'not_enforced', label: 'Not enforced' },
+	{ value: 'not_applicable', label: 'Not applicable' },
+	{ value: 'unknown', label: 'Unknown' }
+];
+
+export const CLASSIFICATIONS: Option[] = [
+	{ value: 'none', label: 'None' },
+	{ value: 'public', label: 'Public' },
+	{ value: 'internal', label: 'Internal' },
+	{ value: 'confidential', label: 'Confidential' },
+	{ value: 'restricted', label: 'Restricted' }
+];
+
+export const CRITICALITIES: Option[] = [
+	{ value: 'low', label: 'Low' },
+	{ value: 'medium', label: 'Medium' },
+	{ value: 'high', label: 'High' },
+	{ value: 'critical', label: 'Critical' }
+];
+
+export const EDGE_KINDS: Option[] = [
+	{ value: 'can_act_as', label: 'Can act as' },
+	{ value: 'has_scope_on', label: 'Has scope on' },
+	{ value: 'stores_credential_for', label: 'Stores credential for' },
+	{ value: 'runs_on', label: 'Runs on' },
+	{ value: 'federates', label: 'Federates sign-in to' }
+];
+
+export const SOURCES: Record<string, string> = {
+	manual: 'Added by hand',
+	huxley: 'Huxley',
+	connection: 'Connection',
+	agent_device: 'Agent device',
+	vendor: 'Vendor risk',
+	asset: 'Asset',
+	integration: 'Integration',
+	device: 'Agent device'
+};
+
+export const GAINED: Record<string, string> = {
+	control: 'Controlled',
+	write: 'Write access',
+	read: 'Read access'
+};
+
+/** The option's label, or `—` when unset. */
+export function named(list: Option[], value: string | null | undefined) {
+	if (!value) return '—';
+	return list.find((o) => o.value === value)?.label ?? value;
+}
+
+/** A score band's badge tone. */
+export function bandTone(band: string): BadgeTone {
+	return band === 'critical'
+		? 'danger'
+		: band === 'high'
+			? 'warning'
+			: band === 'medium'
+				? 'info'
+				: 'neutral';
+}
+
+export function bandLabel(band: string) {
+	return band.charAt(0).toUpperCase() + band.slice(1);
+}
+
+export function gainedTone(g: string): BadgeTone {
+	return g === 'control' ? 'danger' : g === 'write' ? 'warning' : 'info';
+}
+
+/** "Option a" lists to a `<Select>` with an empty choice first. */
+export function withBlank(list: Option[], blank = 'Not recorded'): Option[] {
+	return [{ value: '', label: blank }, ...list];
+}
+
+/** One scope a line (or comma-separated) into a list. */
+export function scopeList(text: string) {
+	return text
+		.split(/[\n,]/)
+		.map((s) => s.trim())
+		.filter(Boolean);
+}
+
+/** A path as node names: `A → B → C`. */
+export function pathNames(steps: PathStep[], names: Map<string, string>) {
+	if (steps.length === 0) return [];
+	return [steps[0].from, ...steps.map((s) => s.to)].map((id) => names.get(id) ?? 'Unknown');
+}
+
+/** Rounds an impact to one decimal place. */
+export const impact = (n: number) => (Math.round(n * 10) / 10).toString();
+
+const COLUMN = 280;
+const ROW = 80;
+
+/**
+ * A compromise laid out left to right: the compromised nodes in the first
+ * column, each reached node in the column of its depth, stacked and
+ * centred; and each step of the paths once.
+ */
+export function layoutCompromise(
+	compromised: string[],
+	reached: { nodeId: string; gained: string; depth: number; path: PathStep[] }[]
+) {
+	const column = new Map<string, number>(compromised.map((id) => [id, 0]));
+	const gained = new Map<string, string>();
+	for (const r of reached) {
+		column.set(r.nodeId, r.depth);
+		gained.set(r.nodeId, r.gained);
+	}
+	const columns = new Map<number, string[]>();
+	for (const [id, c] of column) columns.set(c, [...(columns.get(c) ?? []), id]);
+	const position = new Map<string, { x: number; y: number }>();
+	for (const [c, ids] of columns)
+		ids.forEach((id, i) =>
+			position.set(id, { x: c * COLUMN, y: (i - (ids.length - 1) / 2) * ROW })
+		);
+	const steps = new Map<string, PathStep & { id: string }>();
+	for (const r of reached)
+		for (const s of r.path) {
+			const id = `${s.edgeId}-${s.reverse}`;
+			if (!steps.has(id)) steps.set(id, { ...s, id });
+		}
+	return {
+		nodes: [...column.keys()].map((id) => ({
+			id,
+			position: position.get(id) ?? { x: 0, y: 0 },
+			gained: gained.get(id)
+		})),
+		steps: [...steps.values()]
+	};
+}

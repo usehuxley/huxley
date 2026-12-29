@@ -241,6 +241,7 @@
 							...item(on('grc') && can('grc:read'), '/compliance', 'Compliance Overview'),
 							...item(on('grc') && can('grc:read'), '/compliance/programs', 'Programs'),
 							...item(on('grc') && can('grc:read'), '/compliance/risks', 'Risks'),
+							...item(on('grc') && can('grc:read'), '/compliance/access-map', 'Access Map'),
 							...item(on('grc') && can('grc:read'), '/compliance/questionnaires', 'Questionnaires'),
 							...item(on('grc') && can('grc:read'), '/compliance/policies', 'Policies'),
 							...item(

@@ -1,0 +1,67 @@
+import { error, redirect } from '@sveltejs/kit';
+import { formString } from '#lib/forms.ts';
+import { api } from '#lib/server/api.ts';
+import { complianceAccess, failed } from '#lib/compliance/server.ts';
+import { edgeBody, nodeBody } from '#lib/compliance/access-form.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async (event) => {
+	const { user } = await event.parent();
+	complianceAccess(user);
+	const client = api(event);
+	const id = event.params.id;
+	const detail = await client.GET('/api/v1/grc/access-nodes/{id}', { params: { path: { id } } });
+	if (!detail.data) error(detail.response.status === 404 ? 404 : 503, 'No such node.');
+	const orgId = detail.data.node.orgId;
+	const vendors = await client.GET('/api/v1/grc/vendors', { params: { query: { orgId } } });
+	return {
+		detail: detail.data,
+		vendors: (vendors.data ?? []).map((v) => ({ value: v.id, label: v.name })),
+		canManage: user.grantedPermissions.includes('risk:manage'),
+		me: user.id
+	};
+};
+
+export const actions: Actions = {
+	save: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).PUT('/api/v1/grc/access-nodes/{id}', {
+			params: { path: { id: event.params.id } },
+			body: nodeBody(form)
+		});
+		if (!data) return failed(response.status, problem, 'Could not save it.');
+		return { message: 'Saved.' };
+	},
+	delete: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).DELETE('/api/v1/grc/access-nodes/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!response.ok) return failed(response.status, problem, 'Could not delete it.');
+		redirect(303, `/compliance/access-map?org=${formString(form, 'orgId')}`);
+	},
+	addEdge: async (event) => {
+		const form = await event.request.formData();
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/grc/access-edges', {
+			body: edgeBody(form)
+		});
+		if (!data) return failed(response.status, problem, 'Could not add it.');
+		return { message: 'Edge added.' };
+	},
+	removeEdge: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).DELETE('/api/v1/grc/access-edges/{id}', {
+			params: { path: { id: formString(form, 'edgeId') } }
+		});
+		if (!response.ok) return failed(response.status, problem, 'Could not remove it.');
+		return { message: 'Edge removed.' };
+	}
+};
