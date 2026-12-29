@@ -3,12 +3,30 @@
 //! packet sockets (and `io_uring`, which could sidestep it), and Landlock,
 //! where the kernel has network rules (6.7+), refuses TCP connect and bind
 //! as well. systemd's `IPAddressDeny=any` in the unit is a third layer.
+//! Landlock covers only the thread that applies it and the threads that
+//! thread starts later, so the core applies it ([`forbid_tcp`]) before its
+//! runtime starts any worker; seccomp covers every thread whenever it's
+//! applied ([`forbid_network`], once the core's sockets are open).
 //! On macOS, launchd starts the core under a sandbox profile that refuses
 //! IP traffic (`packaging/macos`): setting one from inside the process
 //! needs FFI the workspace forbids. Windows (a firewall rule for the
 //! service SID) comes with its build.
 
-/// Applies the restrictions to every thread of the process, now and later.
+/// Landlock's network rules (no TCP connect or bind), for this thread and
+/// every thread it starts from now on: call it before the async runtime
+/// starts. Whether the kernel enforces them (6.7+) is logged and returned.
+#[cfg(target_os = "linux")]
+pub fn forbid_tcp() -> bool {
+    landlock_network()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn forbid_tcp() -> bool {
+    false
+}
+
+/// Applies the seccomp filter to every thread of the process, now and
+/// later. (Landlock's rules are [`forbid_tcp`]'s, applied earlier.)
 #[cfg(target_os = "linux")]
 pub fn forbid_network() -> anyhow::Result<()> {
     use std::collections::BTreeMap;
@@ -47,21 +65,24 @@ pub fn forbid_network() -> anyhow::Result<()> {
     )?;
     let program: BpfProgram = filter.try_into()?;
     seccompiler::apply_filter_all_threads(&program)?;
-    landlock_network();
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
-fn landlock_network() {
-    use landlock::{ABI, Access, AccessNet, Ruleset, RulesetAttr as _};
+fn landlock_network() -> bool {
+    use landlock::{ABI, Access, AccessNet, Ruleset, RulesetAttr as _, RulesetStatus};
     let applied = Ruleset::default()
         .handle_access(AccessNet::from_all(ABI::V4))
         .and_then(landlock::Ruleset::create)
         .and_then(landlock::RulesetCreated::restrict_self);
     match applied {
-        Ok(status) => tracing::info!(?status.ruleset, "landlock network rules"),
+        Ok(status) => {
+            tracing::info!(?status.ruleset, "landlock network rules");
+            status.ruleset != RulesetStatus::NotEnforced
+        }
         Err(e) => {
             tracing::info!(error = %e, "landlock network rules unavailable (needs Linux 6.7+)");
+            false
         }
     }
 }
@@ -218,6 +239,42 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    /// Landlock's rules, applied before a runtime starts, cover the
+    /// runtime's worker threads (sc-379: the core used to apply them after
+    /// its runtime had started). Skipped where the kernel has no Landlock
+    /// network rules.
+    #[test]
+    fn tcp_is_refused_on_threads_started_after_forbid_tcp() {
+        std::thread::spawn(|| {
+            if !super::forbid_tcp() {
+                eprintln!("skipped: no Landlock network rules here");
+                return;
+            }
+            assert!(std::net::TcpListener::bind("127.0.0.1:0").is_err());
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
+            let on_worker = runtime.block_on(async {
+                tokio::spawn(async {
+                    (
+                        tokio::net::TcpListener::bind("127.0.0.1:0").await.is_err(),
+                        tokio::net::TcpStream::connect("127.0.0.1:9").await.is_err(),
+                        std::os::unix::net::UnixStream::pair().is_ok(),
+                    )
+                })
+                .await
+                .unwrap()
+            });
+            assert_eq!(on_worker, (true, true, true));
+        })
+        .join()
+        .unwrap();
+        // The test binary's other threads are untouched.
+        assert!(std::net::TcpListener::bind("127.0.0.1:0").is_ok());
     }
 
     /// The scan process's filter (ADR-158), on one thread: IP, netlink and

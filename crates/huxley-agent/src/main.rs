@@ -457,6 +457,11 @@ fn main() -> anyhow::Result<()> {
         }
         Command::Core { config, service } => {
             logging();
+            // No TCP, by Landlock, before the runtime starts any thread:
+            // its rules cover only this thread and those it starts. The
+            // core opens no IP socket at all; seccomp, applied once its
+            // Unix sockets are bound, covers every thread whenever it is.
+            huxley_agent::sandbox::forbid_tcp();
             if service {
                 as_service(huxley_agent::transport::CORE_SERVICE, move |stop| {
                     run_core(config.clone(), stop)
