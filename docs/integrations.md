@@ -440,7 +440,7 @@ Some systems can tell Huxley when something happens, such as a device going offl
 3. Under **Inbound URL**, click **Copy URL** and paste it into the vendor's webhook or callback settings.
 4. If the card shows a secret Huxley generated, click **Show Secret** and copy it into the vendor's settings too. Each view is recorded in the audit log.
 
-Some integrations subscribe for you: the card then says "Huxley registers this URL with the vendor while a published workflow uses these events", and **Subscriptions** shows what's registered, with any error from the vendor. There's nothing to paste.
+Some integrations subscribe for you: the card then says "Huxley registers this URL with the vendor while a published workflow uses these events", and **Subscriptions** shows what's registered, with any error from the vendor. There's nothing to paste. When a subscription stops working (it's still retried), `integration.subscription_failed` is raised once (`connectionId`, `subscriptionId`, `scope`, `eventTypes`, `error`, `renewing`), for a workflow to tell someone.
 
 **Event Types** lists the events the integration sends.
 

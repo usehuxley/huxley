@@ -108,6 +108,26 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// The steps added by sc-333 slices 6e and 6f, by type.
+    pub(crate) async fn later_hook(
+        &self,
+        step_type: &str,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        match step_type {
+            "core.sign.remind" => self.sign_remind(org_id, input).await,
+            "core.vendor.find" => self.vendor_find(org_id, input).await,
+            "core.vendor.upsert" => self.vendor_upsert(org_id, input).await,
+            "core.secret_request.create" => self.secret_request_create(org_id, input).await,
+            "core.agent.revoke_device" => self.agent_contain_device(org_id, input, true).await,
+            "core.agent.quarantine_device" => self.agent_contain_device(org_id, input, false).await,
+            other => Err(error("internal", format!("{other} isn't a step here"))),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

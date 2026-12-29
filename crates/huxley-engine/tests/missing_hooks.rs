@@ -825,3 +825,223 @@ async fn marketing_steps_only_ever_opt_out() {
         .unwrap_err();
     assert_eq!(err["kind"], "module_disabled", "{err}");
 }
+
+// ---- 6e: vendors, secret requests, devices, signing, health ----
+
+#[tokio::test]
+async fn platform_steps_keep_their_limits() {
+    let Some(h) = harness(
+        "hooks_platform",
+        &["crm", "inventory", "secret_links", "cx"],
+    )
+    .await
+    else {
+        return;
+    };
+    let provider: Uuid = sqlx::query_scalar("SELECT parent_id FROM organizations WHERE id = $1")
+        .bind(h.client)
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+
+    // Vendors: added and updated at the provider, never from a client run.
+    let added = h
+        .step(
+            provider,
+            "core.vendor.upsert",
+            json!({ "name": "Contoso Supplies", "email": "orders@contoso.example", "client_id": h.client }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(added["created"], true, "{added}");
+    let vendor: Uuid = added["vendor"]["id"].as_str().unwrap().parse().unwrap();
+    let changed = h
+        .step(
+            provider,
+            "core.vendor.upsert",
+            json!({ "name": "contoso supplies", "phone": "555-0100" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed["created"], false, "{changed}");
+    assert_eq!(changed["vendor"]["id"], vendor.to_string());
+    assert_eq!(
+        changed["vendor"]["email"], "orders@contoso.example",
+        "{changed}"
+    );
+    assert_eq!(changed["vendor"]["phone"], "555-0100", "{changed}");
+    let err = h
+        .step(h.client, "core.vendor.upsert", json!({ "name": "Nope" }))
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "input", "{err}");
+    let (_, _, created) = h.event("vendor.created", vendor).await;
+    assert_eq!(created["name"], "Contoso Supplies", "{created}");
+    let (_, _, used) = h.event("vendor.client_added", vendor).await;
+    assert_eq!(used["clientId"], h.client.to_string(), "{used}");
+    // The client sees the vendor it uses; the other client doesn't.
+    let found = h
+        .step(
+            h.client,
+            "core.vendor.find",
+            json!({ "name": "CONTOSO SUPPLIES" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(found["vendor"]["id"], vendor.to_string(), "{found}");
+    let found = h
+        .step(h.other, "core.vendor.find", json!({ "q": "contoso" }))
+        .await
+        .unwrap();
+    assert_eq!(found["vendors"], json!([]), "{found}");
+
+    // A secret request from a client run: made, its link sealed (a
+    // workflow's outputs can't carry it), and never tied to a vault item.
+    let mut ask = one_step(
+        "core.secret_request.create",
+        json!({ "message": "The Wi-Fi password", "label": "Wi-Fi", "expires_in": "72h" }),
+    );
+    ask["spec"].as_object_mut().unwrap().remove("outputs");
+    let (status, _, error) = h.run(h.client, ask, json!({}), json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let (request, org, vault): (Uuid, Uuid, Option<Uuid>) = sqlx::query_as(
+        "SELECT id, org_id, vault_item_id FROM secret_requests ORDER BY created_at DESC LIMIT 1",
+    )
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!((org, vault), (h.client, None));
+    let (output, tainted): (Option<Json>, bool) = sqlx::query_as(
+        "SELECT output, output_tainted FROM step_runs WHERE step_key = 's' \
+          AND step_type = 'core.secret_request.create' ORDER BY started_at DESC LIMIT 1",
+    )
+    .fetch_one(&h.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(output, Some(Json::String(huxley_expr::REDACTED.into())));
+    assert!(tainted);
+    let (_, _, asked) = h.event("secret_request.created", request).await;
+    assert_eq!(asked["label"], "Wi-Fi", "{asked}");
+    assert!(
+        asked.get("token").is_none() && !asked.to_string().contains("/r/"),
+        "{asked}"
+    );
+    // Not for an organization outside the run's.
+    let err = h
+        .step(
+            h.client,
+            "core.secret_request.create",
+            json!({ "message": "x", "org_id": h.other }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "input", "{err}");
+    // There's no step that approves a device or saves an answer.
+    for kind in [
+        "core.agent.approve_device",
+        "core.secret_request.save",
+        "core.secret_request.reveal",
+    ] {
+        let step = json!({ "id": "s", "type": kind, "with": {} });
+        assert!(
+            serde_json::from_value::<huxley_hwf::Step>(step).is_err(),
+            "{kind}"
+        );
+    }
+
+    // Devices: quarantined, then revoked, from the client's run; never one
+    // elsewhere.
+    let device = Uuid::now_v7();
+    let elsewhere = Uuid::now_v7();
+    for (id, org) in [(device, h.client), (elsewhere, h.other)] {
+        sqlx::query(
+            "INSERT INTO agent_devices (id, org_id, status, hostname, os, kem_public, kem_fingerprint, identity_key_hash, last_seen_at) \
+             VALUES ($1, $2, 'active', 'pc-01', 'windows', '\\x00', 'kem', '\\x00', now() - interval '2 hours')",
+        )
+        .bind(id)
+        .bind(org)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    }
+    let unseen = h
+        .step(
+            h.client,
+            "core.agent.list_devices",
+            json!({ "offline_minutes": 60 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unseen["devices"].as_array().unwrap().len(), 1, "{unseen}");
+    let recent = h
+        .step(
+            h.client,
+            "core.agent.list_devices",
+            json!({ "offline_minutes": 240 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(recent["devices"], json!([]), "{recent}");
+    let held = h
+        .step(
+            h.client,
+            "core.agent.quarantine_device",
+            json!({ "device_id": device, "reason": "EDR alert" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(held["status"], "quarantined", "{held}");
+    assert_eq!(held["statusReason"], "EDR alert", "{held}");
+    let gone = h
+        .step(
+            h.client,
+            "core.agent.revoke_device",
+            json!({ "device_id": device }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gone["status"], "revoked", "{gone}");
+    let err = h
+        .step(
+            h.client,
+            "core.agent.revoke_device",
+            json!({ "device_id": elsewhere }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    // Signing is off: the reminder says so (after finding no envelope).
+    let err = h
+        .step(
+            h.client,
+            "core.sign.remind",
+            json!({ "envelope_id": Uuid::now_v7() }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        err["kind"] == "not_found" || err["kind"] == "module_disabled",
+        "{err}"
+    );
+
+    // Health with its own idea of declining.
+    let scored = h
+        .step(
+            h.client,
+            "core.health.compute",
+            json!({ "decline_points": 5, "window_days": 14 }),
+        )
+        .await
+        .unwrap();
+    assert!(scored["companies"].is_number(), "{scored}");
+    let err = h
+        .step(
+            h.client,
+            "core.health.compute",
+            json!({ "decline_points": 0 }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "input", "{err}");
+}

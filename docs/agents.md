@@ -576,8 +576,10 @@ The workflow editor has these steps, under **Actions** and **Data**:
 |---|---|---|
 | **Run a script on devices** (`core.agent.run_script`) | Runs an approved library script (`script`: its key; `version` optional) on `devices` (up to 25 device IDs, of one client), with `parameters`, and `secrets` (the vault item for each of the script's secrets). With `wait` (the default), it waits for every device to finish. | `tasks` (each with `id`, `deviceId`, `hostname`, `status`, `exitCode`, `stdout`, `stderr`, `reason`) and `allSucceeded` |
 | **Get a device task** (`core.agent.get_task`) | One task, by `task_id`. | The task |
-| **List devices** (`core.agent.list_devices`) | Devices in the run's organization and below, optionally by `status` and `os`. | `devices` |
+| **List devices** (`core.agent.list_devices`) | Devices in the run's organization and below, optionally by `status` and `os`, or only those not seen for `offline_minutes` (to wait longer than `agent.device_offline`'s 10 minutes). | `devices` |
 | **Get a device’s inventory** (`core.agent.get_inventory`) | A device's latest inventory, by `device_id`. | The inventory |
+| **Revoke a device** (`core.agent.revoke_device`) | Revokes a device (`device_id`, with an optional `reason`), for example from an EDR alert. It must enrol again. | The device |
+| **Quarantine a device** (`core.agent.quarantine_device`) | Quarantines a pending or active device until staff approve it again. No step approves a device. | The device |
 | **Sync a device to its asset** (`core.agent.sync_inventory`) | Merges a device's latest inventory into its asset, by `device_id`; `create_missing` (default true) and `conflict` (`manual_wins`, the default, or `source_wins`). | `{ deviceId, assetId, outcome, problem, synced }` |
 | **Get agent evidence** (`core.agent.get_evidence`) | The agent evidence snapshot for an organization (`org_id`, `days` from 1 to 366, default 30). See below. | The evidence |
 
@@ -587,7 +589,7 @@ The workflow editor has these steps, under **Actions** and **Data**:
 - A waiting step checks its tasks every 10 seconds. By default it waits as long as an offline device may still pick the task up, plus the script's timeout. The step's `timeout` overrides that.
 - Script output (`stdout`, `stderr`) comes from the device: don't use it to decide anything sensitive without checking it.
 
-Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`), `agent.device_online` (with `offlineSince`) and `agent.relay_added` (a device reported itself as a relay; with `deviceId`, `hostname` and `listen`).
+Trigger events: `agent.device_enrolled`, `agent.inventory_changed`, `agent.task_finished` (with `taskId`, `deviceId`, `scriptId`, `version`, `status` and `exitCode`), `agent.task_rejected` (the device refused the task), `agent.device_offline` (an active device hasn't called in for 10 minutes; with `deviceId`, `hostname` and `lastSeenAt`), `agent.device_online` (with `offlineSince`) `agent.relay_added` (a device reported itself as a relay; with `deviceId`, `hostname` and `listen`) and `agent.script_approval_needed` (a script version was published where the agent is set up, so devices won't run it until approvers sign it; with `scriptId`, `key`, `name`, `language`, `version`, `publishedById` and `link`).
 
 ### Evidence for audits and GRC
 

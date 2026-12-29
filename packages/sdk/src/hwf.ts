@@ -5476,6 +5476,192 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.vendor.find';
+			with?: VendorFind;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.vendor.upsert';
+			with: VendorUpsert;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.secret_request.create';
+			with: SecretRequestCreate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.agent.revoke_device';
+			with: AgentDeviceAction;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.agent.quarantine_device';
+			with: AgentDeviceAction;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.sign.remind';
+			with: SignRemind;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'ai.prompt';
 			with: AiPrompt;
 	  }
@@ -6788,13 +6974,18 @@ export interface NpsSend {
  * the run's organization and below gets a score, 0 to 100, from weighted
  * factors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,
  * renewals, sentiment), with the reasons; those that dropped 10 points or
- * more from a week before emit `client.health_declining`, and those whose
+ * more from a week before (or as set below) emit `client.health_declining`, and those whose
  * messages turned negative emit `client.sentiment_declining` (at most
- * weekly). It takes nothing. Output: `{ companies, declining: [{ org_id,
- * name, score, previous, reasons }], sentiment_falling: [{ org_id, name,
- * recent, previous, explanations }] }`.
+ * weekly). `decline_points` (1 to 100, default 10) and `window_days` (1
+ * to 90, default 7) change what counts as declining. Output: `{
+ * companies, declining: [{ org_id, name, score, previous, reasons }],
+ * sentiment_falling: [{ org_id, name, recent, previous, explanations }]
+ * }`.
  */
-export interface HealthCompute {}
+export interface HealthCompute {
+	decline_points?: unknown;
+	window_days?: unknown;
+}
 /**
  * A client message's sentiment to record (`core.sentiment.record`): the
  * ticket (in the run's organization or below), the note judged (none: the
@@ -7771,9 +7962,12 @@ export interface AgentGetTask {
 /**
  * Huxley Agent devices (`core.agent.list_devices`) in the run's
  * organization and below, optionally only those with a `status` (e.g.
- * `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
+ * `active`) or `os` (`windows`, `macos`, `linux`), or not seen for
+ * `offline_minutes` (`agent.device_offline` comes after ten; a scheduled
+ * workflow can wait longer). Output: `{ devices }`.
  */
 export interface AgentListDevices {
+	offline_minutes?: unknown;
 	os?: unknown;
 	status?: unknown;
 }
@@ -8557,6 +8751,97 @@ export interface MarketingOptOut {
 	note?: unknown;
 }
 /**
+ * Vendors to find (`core.vendor.find`): those the run's organization can
+ * see (at a provider, its directory; at a client, the vendors it uses),
+ * by exact `name` (ignoring case) or `q` (name contains), optionally only
+ * those `client_id` uses, and with `include_inactive`. Output: `{ vendor,
+ * vendors }` (`vendor`: the first, or null).
+ */
+export interface VendorFind {
+	client_id?: unknown;
+	include_inactive?: unknown;
+	name?: unknown;
+	q?: unknown;
+}
+/**
+ * A vendor to add or update (`core.vendor.upsert`): the run's provider
+ * organization's vendor by `name` (ignoring case) gets what's given (what
+ * you leave out stays as it is), or is added. Not from a client run: the
+ * directory is the provider's. With `client_id` (a client below the run's
+ * organization), marks it as using the vendor. Output: `{ vendor, created
+ * }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "VendorUpsert".
+ */
+export interface VendorUpsert {
+	account_number?: unknown;
+	active?: unknown;
+	address?: unknown;
+	client_id?: unknown;
+	/**
+	 * Three letters, e.g. `USD` (the default for a new vendor).
+	 */
+	currency?: unknown;
+	email?: unknown;
+	name: unknown;
+	notes?: unknown;
+	payment_terms?: unknown;
+	phone?: unknown;
+	website?: unknown;
+}
+/**
+ * A secret request to make (`core.secret_request.create`): asks the run's
+ * organization (or `org_id` below it) to send a password or file through
+ * a one-time link in the client portal. `message` is shown to them,
+ * `label` only to staff; `contact_id` limits answering to that contact
+ * signed in to the portal; `allow_file` lets them send a file;
+ * `expires_in` is how long it waits (a duration, e.g. `72h`). Output: `{
+ * id, url, expires_at }`: the link to send them, sealed in the run's
+ * history. What they send never reaches the workflow: staff open it, or
+ * save it to the vault, from the request.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SecretRequestCreate".
+ */
+export interface SecretRequestCreate {
+	allow_file?: unknown;
+	contact_id?: unknown;
+	expires_in?: unknown;
+	label?: unknown;
+	message?: unknown;
+	org_id?: unknown;
+	ticket_id?: unknown;
+}
+/**
+ * A Huxley Agent device to revoke or quarantine
+ * (`core.agent.revoke_device`, `core.agent.quarantine_device`), at the
+ * run's organization or below, with an optional `reason`. Its certificate
+ * stops working on its next call. A quarantined device comes back only
+ * when staff approve it; a revoked one must enrol again. No step approves
+ * a device. Output: the device.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "AgentDeviceAction".
+ */
+export interface AgentDeviceAction {
+	device_id: unknown;
+	reason?: unknown;
+}
+/**
+ * An envelope whose signers to remind (`core.sign.remind`): emails the
+ * current step's signers (or only `recipient_id`) their link again, as
+ * Remind does; each is reminded at most once an hour. The envelope is at
+ * the run's organization or below. Output: `{ reminded }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SignRemind".
+ */
+export interface SignRemind {
+	envelope_id: unknown;
+	recipient_id?: unknown;
+}
+/**
  * A prompt (`ai.prompt`). Output: `{ text, model }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -8707,12 +8992,15 @@ export interface AgentGetEvidence1 {
 /**
  * Huxley Agent devices (`core.agent.list_devices`) in the run's
  * organization and below, optionally only those with a `status` (e.g.
- * `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
+ * `active`) or `os` (`windows`, `macos`, `linux`), or not seen for
+ * `offline_minutes` (`agent.device_offline` comes after ten; a scheduled
+ * workflow can wait longer). Output: `{ devices }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "AgentListDevices".
  */
 export interface AgentListDevices1 {
+	offline_minutes?: unknown;
 	os?: unknown;
 	status?: unknown;
 }
@@ -8871,16 +9159,21 @@ export interface GrcVendorReviews1 {
  * the run's organization and below gets a score, 0 to 100, from weighted
  * factors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,
  * renewals, sentiment), with the reasons; those that dropped 10 points or
- * more from a week before emit `client.health_declining`, and those whose
+ * more from a week before (or as set below) emit `client.health_declining`, and those whose
  * messages turned negative emit `client.sentiment_declining` (at most
- * weekly). It takes nothing. Output: `{ companies, declining: [{ org_id,
- * name, score, previous, reasons }], sentiment_falling: [{ org_id, name,
- * recent, previous, explanations }] }`.
+ * weekly). `decline_points` (1 to 100, default 10) and `window_days` (1
+ * to 90, default 7) change what counts as declining. Output: `{
+ * companies, declining: [{ org_id, name, score, previous, reasons }],
+ * sentiment_falling: [{ org_id, name, recent, previous, explanations }]
+ * }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
  * via the `definition` "HealthCompute".
  */
-export interface HealthCompute1 {}
+export interface HealthCompute1 {
+	decline_points?: unknown;
+	window_days?: unknown;
+}
 /**
  * Articles to embed (`core.kb.embed`): published knowledge base articles
  * at the run's organization and below whose embedding is missing or stale
@@ -9026,6 +9319,22 @@ export interface TicketEmbed1 {
  */
 export interface TriageOptions1 {
 	ticket_id?: unknown;
+}
+/**
+ * Vendors to find (`core.vendor.find`): those the run's organization can
+ * see (at a provider, its directory; at a client, the vendors it uses),
+ * by exact `name` (ignoring case) or `q` (name contains), optionally only
+ * those `client_id` uses, and with `include_inactive`. Output: `{ vendor,
+ * vendors }` (`vendor`: the first, or null).
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "VendorFind".
+ */
+export interface VendorFind1 {
+	client_id?: unknown;
+	include_inactive?: unknown;
+	name?: unknown;
+	q?: unknown;
 }
 /**
  * Certifications about to expire (`core.workforce.expiring_certifications`):

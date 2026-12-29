@@ -104,7 +104,7 @@ Huxley checks for a new release a minute after the scheduler starts, then daily.
 2. The page shows the **Running** version, the **Latest release** with a link to its **Release notes**, when it was **Last checked**, and the **Last error**, if any.
 3. Click **Check Now** to check straight away.
 
-When a release is newer than the running version, every active owner is notified once for that version, in the app and by email (`system.update_available`). Each owner can turn this off in their notification preferences. Huxley never updates itself: see [Updating](installation.md#updating) (Compose) or [Upgrading](kubernetes.md#upgrading) (Helm).
+When a release is newer than the running version, every active owner is notified once for that version, in the app and by email (`system.update_available`), and workflows can start on the `system.update_available` event (`version`, `running`, `name`, `url`, `link`). Each owner can turn this off in their notification preferences. Huxley never updates itself: see [Updating](installation.md#updating) (Compose) or [Upgrading](kubernetes.md#upgrading) (Helm).
 
 ### Turn update checks off
 

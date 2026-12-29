@@ -72,6 +72,7 @@ pub async fn once(s: &Sweeper) -> SignResult<()> {
         }
     }
     expire(s).await?;
+    expiring(s).await?;
     remind(s).await?;
     let due: Vec<Uuid> = {
         let mut tx = begin_scoped(&s.db, &OrgScope::System).await?;
@@ -123,6 +124,50 @@ async fn expire(s: &Sweeper) -> SignResult<()> {
     }
     tx.commit().await?;
     send(&s.mailer, mail);
+    Ok(())
+}
+
+/// How long before a sent envelope expires `envelope.expiring` is raised.
+const EXPIRING_WITHIN: &str = "3 days";
+
+/// Raises `envelope.expiring` once for sent envelopes that expire within
+/// [`EXPIRING_WITHIN`], for workflows (sc-333): e.g. remind the signers
+/// or tell the sender.
+async fn expiring(s: &Sweeper) -> SignResult<()> {
+    let mut tx = begin_scoped(&s.db, &OrgScope::System).await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "UPDATE sign_envelopes SET expiring_notified_at = now() \
+          WHERE id IN (SELECT id FROM sign_envelopes WHERE status = 'sent' \
+                         AND expiring_notified_at IS NULL AND expires_at > now() \
+                         AND expires_at <= now() + interval '{EXPIRING_WITHIN}' \
+                       ORDER BY expires_at LIMIT 50 FOR UPDATE SKIP LOCKED) \
+          RETURNING id"
+    )))
+    .fetch_all(&mut *tx)
+    .await?;
+    for id in ids {
+        let env = envelopes::get(&mut tx, id).await?;
+        let waiting = env
+            .recipients
+            .iter()
+            .filter(|r| {
+                r.role == envelopes::Role::Signer
+                    && !matches!(r.status, envelopes::RecipientStatus::Signed)
+            })
+            .count();
+        envelopes::emit(
+            &mut tx,
+            &env,
+            "envelope.expiring",
+            None,
+            Some(json!({
+                "expiresAt": env.expires_at.map(time::OffsetDateTime::unix_timestamp),
+                "waitingFor": waiting,
+            })),
+        )
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

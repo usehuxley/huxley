@@ -977,6 +977,24 @@ pub enum Step {
     /// Opt contacts out of marketing (the `marketing` module). Workflows can't opt anyone in.
     #[serde(rename = "core.marketing.opt_out")]
     MarketingOptOut(MarketingOptOutStep),
+    /// Find vendors in the directory (the `inventory` or `grc` module).
+    #[serde(rename = "core.vendor.find")]
+    VendorFind(VendorFindStep),
+    /// Add a vendor to the directory, or update it by name (the `inventory` or `grc` module).
+    #[serde(rename = "core.vendor.upsert")]
+    VendorUpsert(VendorUpsertStep),
+    /// Ask a client for a password or file through a one-time link (the `secret_links` module).
+    #[serde(rename = "core.secret_request.create")]
+    SecretRequestCreate(SecretRequestCreateStep),
+    /// Revoke a Huxley Agent device: it must enrol again to come back.
+    #[serde(rename = "core.agent.revoke_device")]
+    AgentRevokeDevice(AgentRevokeDeviceStep),
+    /// Quarantine a Huxley Agent device until staff approve it again.
+    #[serde(rename = "core.agent.quarantine_device")]
+    AgentQuarantineDevice(AgentQuarantineDeviceStep),
+    /// Remind an envelope's signers (the `sign` module).
+    #[serde(rename = "core.sign.remind")]
+    SignRemind(SignRemindStep),
     /// Ask the organization's AI provider; the answer is text.
     #[serde(rename = "ai.prompt")]
     AiPrompt(AiPromptStep),
@@ -2072,6 +2090,36 @@ step!(MarketingOptOutStep {
     pub contacts: MarketingOptOut,
 });
 
+step!(VendorFindStep {
+    #[serde(default, rename = "with")]
+    pub find: VendorFind,
+});
+
+step!(VendorUpsertStep {
+    #[serde(rename = "with")]
+    pub vendor: VendorUpsert,
+});
+
+step!(SecretRequestCreateStep {
+    #[serde(rename = "with")]
+    pub request: SecretRequestCreate,
+});
+
+step!(AgentRevokeDeviceStep {
+    #[serde(rename = "with")]
+    pub device: AgentDeviceAction,
+});
+
+step!(AgentQuarantineDeviceStep {
+    #[serde(rename = "with")]
+    pub device: AgentDeviceAction,
+});
+
+step!(SignRemindStep {
+    #[serde(rename = "with")]
+    pub remind: SignRemind,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -2328,6 +2376,12 @@ impl Step {
             StoryUpdate,
             SalesOrderFromQuote,
             MarketingProcessBounce,
+            SignRemind,
+            AgentQuarantineDevice,
+            AgentRevokeDevice,
+            SecretRequestCreate,
+            VendorUpsert,
+            VendorFind,
             MarketingOptOut,
             MarketingEmailRecipients,
             MarketingScheduleEmail,
@@ -2503,6 +2557,12 @@ impl Step {
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
             Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
+            Self::SignRemind(_) => "core.sign.remind",
+            Self::AgentQuarantineDevice(_) => "core.agent.quarantine_device",
+            Self::AgentRevokeDevice(_) => "core.agent.revoke_device",
+            Self::SecretRequestCreate(_) => "core.secret_request.create",
+            Self::VendorUpsert(_) => "core.vendor.upsert",
+            Self::VendorFind(_) => "core.vendor.find",
             Self::MarketingOptOut(_) => "core.marketing.opt_out",
             Self::MarketingEmailRecipients(_) => "core.marketing.email_recipients",
             Self::MarketingScheduleEmail(_) => "core.marketing.schedule_email",
@@ -3279,14 +3339,21 @@ pub struct NpsSend {
 /// the run's organization and below gets a score, 0 to 100, from weighted
 /// factors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,
 /// renewals, sentiment), with the reasons; those that dropped 10 points or
-/// more from a week before emit `client.health_declining`, and those whose
+/// more from a week before (or as set below) emit `client.health_declining`, and those whose
 /// messages turned negative emit `client.sentiment_declining` (at most
-/// weekly). It takes nothing. Output: `{ companies, declining: [{ org_id,
-/// name, score, previous, reasons }], sentiment_falling: [{ org_id, name,
-/// recent, previous, explanations }] }`.
+/// weekly). `decline_points` (1 to 100, default 10) and `window_days` (1
+/// to 90, default 7) change what counts as declining. Output: `{
+/// companies, declining: [{ org_id, name, score, previous, reasons }],
+/// sentiment_falling: [{ org_id, name, recent, previous, explanations }]
+/// }`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct HealthCompute {}
+pub struct HealthCompute {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decline_points: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_days: Option<Value>,
+}
 
 /// A client message's sentiment to record (`core.sentiment.record`): the
 /// ticket (in the run's organization or below), the note judged (none: the
@@ -4205,7 +4272,9 @@ pub struct AgentGetTask {
 
 /// Huxley Agent devices (`core.agent.list_devices`) in the run's
 /// organization and below, optionally only those with a `status` (e.g.
-/// `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
+/// `active`) or `os` (`windows`, `macos`, `linux`), or not seen for
+/// `offline_minutes` (`agent.device_offline` comes after ten; a scheduled
+/// workflow can wait longer). Output: `{ devices }`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentListDevices {
@@ -4213,6 +4282,8 @@ pub struct AgentListDevices {
     pub status: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offline_minutes: Option<Value>,
 }
 
 /// A Huxley Agent device's inventory into the CMDB
@@ -5347,6 +5418,111 @@ pub struct MarketingOptOut {
     pub contact_ids: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<Value>,
+}
+
+/// Vendors to find (`core.vendor.find`): those the run's organization can
+/// see (at a provider, its directory; at a client, the vendors it uses),
+/// by exact `name` (ignoring case) or `q` (name contains), optionally only
+/// those `client_id` uses, and with `include_inactive`. Output: `{ vendor,
+/// vendors }` (`vendor`: the first, or null).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VendorFind {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_inactive: Option<Value>,
+}
+
+/// A vendor to add or update (`core.vendor.upsert`): the run's provider
+/// organization's vendor by `name` (ignoring case) gets what's given (what
+/// you leave out stays as it is), or is added. Not from a client run: the
+/// directory is the provider's. With `client_id` (a client below the run's
+/// organization), marks it as using the vendor. Output: `{ vendor, created
+/// }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VendorUpsert {
+    pub name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_number: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<Value>,
+    /// Three letters, e.g. `USD` (the default for a new vendor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_terms: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<Value>,
+}
+
+/// A secret request to make (`core.secret_request.create`): asks the run's
+/// organization (or `org_id` below it) to send a password or file through
+/// a one-time link in the client portal. `message` is shown to them,
+/// `label` only to staff; `contact_id` limits answering to that contact
+/// signed in to the portal; `allow_file` lets them send a file;
+/// `expires_in` is how long it waits (a duration, e.g. `72h`). Output: `{
+/// id, url, expires_at }`: the link to send them, sealed in the run's
+/// history. What they send never reaches the workflow: staff open it, or
+/// save it to the vault, from the request.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretRequestCreate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_file: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<Value>,
+}
+
+/// A Huxley Agent device to revoke or quarantine
+/// (`core.agent.revoke_device`, `core.agent.quarantine_device`), at the
+/// run's organization or below, with an optional `reason`. Its certificate
+/// stops working on its next call. A quarantined device comes back only
+/// when staff approve it; a revoked one must enrol again. No step approves
+/// a device. Output: the device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentDeviceAction {
+    pub device_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Value>,
+}
+
+/// An envelope whose signers to remind (`core.sign.remind`): emails the
+/// current step's signers (or only `recipient_id`) their link again, as
+/// Remind does; each is reminded at most once an hour. The envelope is at
+/// the run's organization or below. Output: `{ reminded }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignRemind {
+    pub envelope_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_id: Option<Value>,
 }
 
 /// An email to send (`core.email`).

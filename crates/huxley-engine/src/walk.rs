@@ -573,6 +573,12 @@ impl<'a> Walker<'a> {
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
             | Step::MarketingProcessBounce(_)
+            | Step::SignRemind(_)
+            | Step::AgentQuarantineDevice(_)
+            | Step::AgentRevokeDevice(_)
+            | Step::SecretRequestCreate(_)
+            | Step::VendorUpsert(_)
+            | Step::VendorFind(_)
             | Step::MarketingOptOut(_)
             | Step::MarketingEmailRecipients(_)
             | Step::MarketingScheduleEmail(_)
@@ -734,8 +740,14 @@ impl<'a> Walker<'a> {
                     StepStatus::Running,
                 );
                 record.input = Some(input);
-                // A secret link's text is the secret: sealed in the history.
-                record.tainted = tainted || matches!(step, Step::SecretLinkCreate(_));
+                // A secret link's text is the secret, and a secret
+                // request's link lets anyone answer it: sealed in the
+                // history.
+                record.tainted = tainted
+                    || matches!(
+                        step,
+                        Step::SecretLinkCreate(_) | Step::SecretRequestCreate(_)
+                    );
                 self.schedules.push(Schedule {
                     step_key: record.step_key.clone(),
                     run_at: None,
@@ -1280,6 +1292,12 @@ fn with_block(step: &Step) -> Json {
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
         Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
+        Step::SignRemind(s) => serde_json::to_value(&s.remind),
+        Step::AgentQuarantineDevice(s) => serde_json::to_value(&s.device),
+        Step::AgentRevokeDevice(s) => serde_json::to_value(&s.device),
+        Step::SecretRequestCreate(s) => serde_json::to_value(&s.request),
+        Step::VendorUpsert(s) => serde_json::to_value(&s.vendor),
+        Step::VendorFind(s) => serde_json::to_value(&s.find),
         Step::MarketingOptOut(s) => serde_json::to_value(&s.contacts),
         Step::MarketingEmailRecipients(s) => serde_json::to_value(&s.email),
         Step::MarketingScheduleEmail(s) => serde_json::to_value(&s.email),

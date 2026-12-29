@@ -59,6 +59,7 @@ mod notify;
 pub mod oauth;
 mod pages;
 mod payload;
+mod platform_actions;
 mod procurement;
 pub mod queue;
 mod rate;

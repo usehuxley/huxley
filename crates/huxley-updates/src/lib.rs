@@ -334,6 +334,21 @@ async fn record(
         return Ok(());
     }
     tracing::info!(version = %release.version, running = %checker.running, "a new Huxley release is available");
+    // For workflows (sc-333), once per release, as the owners are told.
+    huxley_db::outbox::emit(
+        &mut *conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "system.update_available",
+            org_id: None,
+            subject_type: "update_check",
+            subject_id: uuid::Uuid::nil(),
+            payload: serde_json::json!({
+                "version": &release.version, "running": &checker.running,
+                "name": release.name, "url": release.url, "link": "/settings/updates",
+            }),
+        },
+    )
+    .await?;
     let title = format!("Huxley {} is available", release.version);
     let body = format!(
         "You're running {}. See what's new and how to update.",

@@ -88,7 +88,7 @@ When a client's score drops, or their sentiment falls, Huxley raises an event. T
 
 ### Workflow steps
 
-- `core.health.compute` scores the client companies of the run's organization and below for today. Running it again the same day replaces that day's score. Its output is `{ companies, declining: [{ org_id, name, score, previous, reasons }], sentiment_falling: [{ org_id, name, recent, previous, explanations }] }`.
+- `core.health.compute` scores the client companies of the run's organization and below for today. Running it again the same day replaces that day's score. By default a drop of 10 points or more from a week before counts as declining; `decline_points` (1 to 100) and `window_days` (1 to 90) change that. Its output is `{ companies, declining: [{ org_id, name, score, previous, reasons }], sentiment_falling: [{ org_id, name, recent, previous, explanations }] }`.
 - `core.sentiment.record` stores a message's sentiment: `ticket_id`, `note_id` (empty for the ticket's description), `score` (−2 to 2) and `reason`.
 
 ### API

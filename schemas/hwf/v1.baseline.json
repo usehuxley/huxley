@@ -21,6 +21,18 @@
       "description": "Business review cadence (`core.advisory.reviews_due`), in the run's\norganization and below: for each client whose service tier's cadence\nsays a review is due within its lead time, and that has none being\nprepared, the next review is created (assigned to the vCIO, assembled)\nand `review.due` raised; and each action item past its due date raises\n`action_item.overdue` once. Output: `{ reminders: [...] }`, each with a\n`kind` (`review_due`, `action_item_overdue`) and a `recipient`.",
       "type": "object"
     },
+    "AgentDeviceAction": {
+      "additionalProperties": false,
+      "description": "A Huxley Agent device to revoke or quarantine\n(`core.agent.revoke_device`, `core.agent.quarantine_device`), at the\nrun's organization or below, with an optional `reason`. Its certificate\nstops working on its next call. A quarantined device comes back only\nwhen staff approve it; a revoked one must enrol again. No step approves\na device. Output: the device.",
+      "properties": {
+        "device_id": true,
+        "reason": true
+      },
+      "required": [
+        "device_id"
+      ],
+      "type": "object"
+    },
     "AgentGetEvidence": {
       "additionalProperties": false,
       "description": "An organization's Huxley Agent posture and what ran on its devices\n(`core.agent.get_evidence`), for GRC control tests and audits: the\nsigning root, the signed policy's rules, the organization's controls,\napprovers, devices, and runs by script with who approved them, over the\nlast `days` (default 30, at most 366). `org_id`: the run's organization\nor one below it (default: the run's). Output: the evidence.",
@@ -54,8 +66,9 @@
     },
     "AgentListDevices": {
       "additionalProperties": false,
-      "description": "Huxley Agent devices (`core.agent.list_devices`) in the run's\norganization and below, optionally only those with a `status` (e.g.\n`active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.",
+      "description": "Huxley Agent devices (`core.agent.list_devices`) in the run's\norganization and below, optionally only those with a `status` (e.g.\n`active`) or `os` (`windows`, `macos`, `linux`), or not seen for\n`offline_minutes` (`agent.device_offline` comes after ten; a scheduled\nworkflow can wait longer). Output: `{ devices }`.",
       "properties": {
+        "offline_minutes": true,
         "os": true,
         "status": true
       },
@@ -1202,7 +1215,11 @@
     },
     "HealthCompute": {
       "additionalProperties": false,
-      "description": "Client health for today (`core.health.compute`): each client company in\nthe run's organization and below gets a score, 0 to 100, from weighted\nfactors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,\nrenewals, sentiment), with the reasons; those that dropped 10 points or\nmore from a week before emit `client.health_declining`, and those whose\nmessages turned negative emit `client.sentiment_declining` (at most\nweekly). It takes nothing. Output: `{ companies, declining: [{ org_id,\nname, score, previous, reasons }], sentiment_falling: [{ org_id, name,\nrecent, previous, explanations }] }`.",
+      "description": "Client health for today (`core.health.compute`): each client company in\nthe run's organization and below gets a score, 0 to 100, from weighted\nfactors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,\nrenewals, sentiment), with the reasons; those that dropped 10 points or\nmore from a week before (or as set below) emit `client.health_declining`, and those whose\nmessages turned negative emit `client.sentiment_declining` (at most\nweekly). `decline_points` (1 to 100, default 10) and `window_days` (1\nto 90, default 7) change what counts as declining. Output: `{\ncompanies, declining: [{ org_id, name, score, previous, reasons }],\nsentiment_falling: [{ org_id, name, recent, previous, explanations }]\n}`.",
+      "properties": {
+        "decline_points": true,
+        "window_days": true
+      },
       "type": "object"
     },
     "HmacAlgorithm": {
@@ -2146,6 +2163,20 @@
       },
       "type": "object"
     },
+    "SecretRequestCreate": {
+      "additionalProperties": false,
+      "description": "A secret request to make (`core.secret_request.create`): asks the run's\norganization (or `org_id` below it) to send a password or file through\na one-time link in the client portal. `message` is shown to them,\n`label` only to staff; `contact_id` limits answering to that contact\nsigned in to the portal; `allow_file` lets them send a file;\n`expires_in` is how long it waits (a duration, e.g. `72h`). Output: `{\nid, url, expires_at }`: the link to send them, sealed in the run's\nhistory. What they send never reaches the workflow: staff open it, or\nsave it to the vault, from the request.",
+      "properties": {
+        "allow_file": true,
+        "contact_id": true,
+        "expires_in": true,
+        "label": true,
+        "message": true,
+        "org_id": true,
+        "ticket_id": true
+      },
+      "type": "object"
+    },
     "SentimentRecord": {
       "additionalProperties": false,
       "description": "A client message's sentiment to record (`core.sentiment.record`): the\nticket (in the run's organization or below), the note judged (none: the\nticket's description), `score` from -2 (very negative) to 2 (very\npositive), and a one-line `reason`. Again for the same message replaces\nit. Output: `{ id, org_id, ticket_id, score }`.",
@@ -2189,6 +2220,18 @@
       "description": "An envelope (`core.sign.get`) in the run's organization or below:\n`envelope_id`. Output: the envelope, with its `status` (`draft`,\n`sent`, `completed`, `declined`, `voided`, `expired`), recipients and\ntheir statuses, and `final_sha256` once sealed.",
       "properties": {
         "envelope_id": true
+      },
+      "required": [
+        "envelope_id"
+      ],
+      "type": "object"
+    },
+    "SignRemind": {
+      "additionalProperties": false,
+      "description": "An envelope whose signers to remind (`core.sign.remind`): emails the\ncurrent step's signers (or only `recipient_id`) their link again, as\nRemind does; each is reminded at most once an hour. The envelope is at\nthe run's organization or below. Output: `{ reminded }`.",
+      "properties": {
+        "envelope_id": true,
+        "recipient_id": true
       },
       "required": [
         "envelope_id"
@@ -13613,6 +13656,408 @@
         },
         {
           "additionalProperties": false,
+          "description": "Find vendors in the directory (the `inventory` or `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.vendor.find",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/VendorFind",
+              "default": {}
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add a vendor to the directory, or update it by name (the `inventory` or `grc` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.vendor.upsert",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/VendorUpsert"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ask a client for a password or file through a one-time link (the `secret_links` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.secret_request.create",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SecretRequestCreate"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Revoke a Huxley Agent device: it must enrol again to come back.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.revoke_device",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentDeviceAction"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Quarantine a Huxley Agent device until staff approve it again.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.agent.quarantine_device",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/AgentDeviceAction"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remind an envelope's signers (the `sign` module).",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.sign.remind",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/SignRemind"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Ask the organization's AI provider; the answer is text.",
           "properties": {
             "continue_on_error": {
@@ -14626,6 +15071,40 @@
           "type": "object"
         }
       ]
+    },
+    "VendorFind": {
+      "additionalProperties": false,
+      "description": "Vendors to find (`core.vendor.find`): those the run's organization can\nsee (at a provider, its directory; at a client, the vendors it uses),\nby exact `name` (ignoring case) or `q` (name contains), optionally only\nthose `client_id` uses, and with `include_inactive`. Output: `{ vendor,\nvendors }` (`vendor`: the first, or null).",
+      "properties": {
+        "client_id": true,
+        "include_inactive": true,
+        "name": true,
+        "q": true
+      },
+      "type": "object"
+    },
+    "VendorUpsert": {
+      "additionalProperties": false,
+      "description": "A vendor to add or update (`core.vendor.upsert`): the run's provider\norganization's vendor by `name` (ignoring case) gets what's given (what\nyou leave out stays as it is), or is added. Not from a client run: the\ndirectory is the provider's. With `client_id` (a client below the run's\norganization), marks it as using the vendor. Output: `{ vendor, created\n}`.",
+      "properties": {
+        "account_number": true,
+        "active": true,
+        "address": true,
+        "client_id": true,
+        "currency": {
+          "description": "Three letters, e.g. `USD` (the default for a new vendor)."
+        },
+        "email": true,
+        "name": true,
+        "notes": true,
+        "payment_terms": true,
+        "phone": true,
+        "website": true
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
     },
     "WebhookAuth": {
       "description": "How webhook callers prove who they are. Secrets are expressions, usually\na secret organization variable: `{{ vars.webhook_secret }}`.",
