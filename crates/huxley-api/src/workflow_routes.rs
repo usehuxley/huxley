@@ -49,6 +49,7 @@ pub fn workflow_routes() -> Router<AppState> {
 
 pub fn job_routes() -> Router<AppState> {
     Router::new()
+        .route("/queue", get(job_queue))
         .route("/dead", get(dead_jobs))
         .route("/{id}/retry", post(retry_job))
 }
@@ -1209,6 +1210,54 @@ pub async fn resume_run(
     }
     tx.commit().await.map_err(db_err)?;
     Ok(Json(ResumeRunResponse { resumed }))
+}
+
+/// Whether workers keep up with the job queue (sc-394).
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobQueueStatus {
+    /// How long the oldest job due has waited for a worker (0: none).
+    pub oldest_due_secs: f64,
+    /// It has waited more than a minute: workers are down, stuck or too
+    /// few, and runs, timers and schedules wait with it.
+    pub delayed: bool,
+    /// The counts by kind, for those who manage workflow jobs.
+    pub detail: Option<huxley_engine::queue::QueueHealth>,
+}
+
+/// How long due workflow jobs have waited for a worker. Anyone who can
+/// read workflows somewhere sees the wait; the counts need the Workflow
+/// Jobs permission.
+#[utoipa::path(get, path = "/api/v1/jobs/queue", operation_id = "get_job_queue", tag = "workflows",
+    responses((status = 200, body = JobQueueStatus)))]
+pub async fn job_queue(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<Json<JobQueueStatus>> {
+    let manages = authed.principal.can_instance(permissions::JOBS_MANAGE);
+    if !manages {
+        let OrgScope::Orgs(readable) = authed
+            .permission_scope(&state, permissions::WORKFLOW_READ, None)
+            .await?
+        else {
+            return Err(ApiError::forbidden());
+        };
+        if readable.is_empty() {
+            return Err(ApiError::forbidden());
+        }
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let health = huxley_engine::queue::health(&mut tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(JobQueueStatus {
+        oldest_due_secs: health.oldest_due_secs,
+        delayed: health.delayed,
+        detail: manages.then_some(health),
+    }))
 }
 
 /// Workflow jobs that failed repeatedly and were set aside (dead letters).

@@ -5,10 +5,14 @@ import { problemMessage } from '#lib/server/problems.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
-	const { data, response } = await api(event).GET('/api/v1/jobs/dead');
-	if (response.status === 403) error(403, 'You do not have access to workflow jobs.');
-	if (!data) error(503, 'Could not load workflow jobs.');
-	return { jobs: data };
+	const client = api(event);
+	const [dead, queue] = await Promise.all([
+		client.GET('/api/v1/jobs/dead'),
+		client.GET('/api/v1/jobs/queue')
+	]);
+	if (dead.response.status === 403) error(403, 'You do not have access to workflow jobs.');
+	if (!dead.data || !queue.data?.detail) error(503, 'Could not load workflow jobs.');
+	return { jobs: dead.data, queue: queue.data.detail };
 };
 
 export const actions: Actions = {

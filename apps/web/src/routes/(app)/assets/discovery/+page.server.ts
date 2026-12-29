@@ -94,7 +94,8 @@ export const load: PageServerLoad = async (event) => {
 		profiles: profiles.data ?? [],
 		settings,
 		canReview: user.grantedPermissions.includes('discovery:review'),
-		canManage: user.grantedPermissions.includes('discovery:manage')
+		canManage: user.grantedPermissions.includes('discovery:manage'),
+		canWriteAssets: user.grantedPermissions.includes('asset:write')
 	};
 };
 
@@ -250,6 +251,18 @@ export const actions: Actions = {
 					? `${data.displayName} is back in review.`
 					: `${data.displayName} is kept as its asset again.`
 		};
+	},
+	allowRelationship: async (event) => {
+		const form = await event.request.formData();
+		const { error: problem, response } = await api(event).DELETE(
+			'/api/v1/discovery/topology/blocks/{id}',
+			{ params: { path: { id: formString(form, 'id') } } }
+		);
+		if (!response.ok)
+			return fail(response.status, {
+				message: problemMessage(problem, 'Could not allow it again.')
+			});
+		return { message: `Discovery may relate ${formString(form, 'name')} again.` };
 	},
 	bulk: async (event) => {
 		const form = await event.request.formData();

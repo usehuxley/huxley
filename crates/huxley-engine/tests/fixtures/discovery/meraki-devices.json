@@ -1,0 +1,7 @@
+[
+  {"name":"Acme MX","serial":"Q2XX-AAAA-0001","mac":"e0:55:3d:00:00:01","model":"MX68","productType":"appliance","lanIp":null,"wan1Ip":"203.0.113.5","firmware":"wired-18-211","networkId":"L_100"},
+  {"name":"Acme Core MS","serial":"Q2XX-AAAA-0002","mac":"e0:55:3d:00:00:02","model":"MS225-48FP","productType":"switch","lanIp":"10.0.0.2","firmware":"switch-16-8","networkId":"L_100"},
+  {"name":"Acme MR Lobby","serial":"Q2XX-AAAA-0003","mac":"e0:55:3d:00:00:03","model":"MR46","productType":"wireless","lanIp":"10.0.0.3","firmware":"wireless-30-7","networkId":"L_100"},
+  {"name":"Door Cam","serial":"Q2XX-AAAA-0004","mac":"e0:55:3d:00:00:04","model":"MV12W","productType":"camera","lanIp":"10.0.0.4","firmware":"camera-5-1","networkId":"L_100"},
+  {"name":"Unconfigured MS","serial":"Q2XX-AAAA-0005","mac":"e0:55:3d:00:00:05","model":"MS120-8","productType":"switch","lanIp":null,"networkId":"L_100"}
+]

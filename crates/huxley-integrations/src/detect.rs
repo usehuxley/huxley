@@ -308,6 +308,9 @@ fn fields_in_schema(schema: &Json) -> Fields {
 /// `link_header`: whether the spec says a success response has a `Link`
 /// header.
 pub fn from_spec(action: &Action, link_header: bool) -> Guess {
+    if action.graphql.is_some() {
+        return graphql_from_spec(action);
+    }
     let params = params(action);
     let schema = action.output_schema.clone().unwrap_or(Json::Null);
     let fields = fields_in_schema(&schema);
@@ -468,6 +471,9 @@ fn guess(
 /// (`{ name: value }`, lower-case names). The spec fills in what a
 /// response can't show, such as which parameter carries a cursor.
 pub fn from_response(action: &Action, body: &Json, headers: &Json) -> Guess {
+    if action.graphql.is_some() {
+        return graphql_from_response(action, body);
+    }
     let params = params(action);
     let items = items_in_body(body);
     let link_next = headers["link"]
@@ -496,6 +502,142 @@ pub fn from_response(action: &Action, body: &Json, headers: &Json) -> Guess {
         }];
     }
     result
+}
+
+// ------------------------------------------------- GraphQL operations
+
+/// How deep below `data` a Relay connection's `pageInfo` is looked for.
+const GRAPHQL_DEPTH: usize = 3;
+
+/// A GraphQL operation's Relay paging from `page_info` (the dotted path
+/// to a `pageInfo`, from the response's top) and the connection's fields.
+/// The cursor goes in a variable: `after` by default (the engine's), else
+/// the operation's own cursor variable.
+fn graphql_relay(action: &Action, page_info: &str, has: impl Fn(&str) -> bool) -> Guess {
+    let mut p = Pagination::new(PageStyle::Relay);
+    p.page_info = Some(page_info.to_owned());
+    let parent = page_info.rsplit_once('.').map_or("", |(p, _)| p);
+    let sibling = |name: &str| {
+        if parent.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{parent}.{name}")
+        }
+    };
+    p.items = ["nodes", "edges"]
+        .iter()
+        .map(|n| sibling(n))
+        .find(|path| has(path));
+    let mut reasons = vec![format!(
+        "the response has {page_info} with endCursor and hasNextPage"
+    )];
+    let variables: Vec<&String> = action.input_schema["properties"]
+        .as_object()
+        .map_or_default(|o| o.keys().collect());
+    let cursor = CURSOR_PARAMS
+        .iter()
+        .find_map(|n| variables.iter().find(|v| norm(v) == *n));
+    let confidence = match cursor {
+        Some(v) if v.as_str() == "after" => Confidence::High,
+        Some(v) => {
+            p.body_field = Some(format!("variables.{v}"));
+            Confidence::High
+        }
+        None => {
+            reasons.push(
+                "the operation has no cursor variable: add $after to its query to follow pages"
+                    .into(),
+            );
+            Confidence::Medium
+        }
+    };
+    Guess {
+        pagination: Some(p),
+        confidence,
+        reasons,
+    }
+}
+
+/// A GraphQL operation's paging from its document: the `paginate` it
+/// was made with, else a `pageInfo` in its output schema.
+fn graphql_from_spec(action: &Action) -> Guess {
+    fn find(schema: &Json, prefix: &str, depth: usize) -> Option<String> {
+        let props = properties(schema)?;
+        for (name, field) in &props {
+            let path = format!("{prefix}.{name}");
+            if norm(name) == "pageinfo"
+                && let Some(p) = properties(field)
+                && p.keys().any(|k| norm(k) == "endcursor")
+                && p.keys().any(|k| norm(k) == "hasnextpage")
+            {
+                return Some(path);
+            }
+        }
+        if depth >= GRAPHQL_DEPTH {
+            return None;
+        }
+        props
+            .iter()
+            .find_map(|(name, field)| find(field, &format!("{prefix}.{name}"), depth + 1))
+    }
+    if let Some(p) = &action.pagination {
+        return Guess {
+            pagination: Some(p.clone()),
+            confidence: Confidence::High,
+            reasons: vec!["the operation's document says how it pages".into()],
+        };
+    }
+    let schema = action.output_schema.clone().unwrap_or(Json::Null);
+    let data = &schema["properties"]["data"];
+    match find(data, "data", 0) {
+        Some(path) => {
+            let at = |p: &str| {
+                let mut s = &schema;
+                for part in p.split('.') {
+                    s = &s["properties"][part];
+                }
+                !s.is_null()
+            };
+            graphql_relay(action, &path, at)
+        }
+        None => Guess::none("the operation's output has no Relay pageInfo"),
+    }
+}
+
+/// A GraphQL operation's paging from one real response: a Relay
+/// connection's `pageInfo` under `data`.
+fn graphql_from_response(action: &Action, body: &Json) -> Guess {
+    fn find(value: &Json, prefix: &str, depth: usize) -> Option<String> {
+        let object = value.as_object()?;
+        for (name, field) in object {
+            if norm(name) == "pageinfo"
+                && field.get("endCursor").is_some()
+                && field.get("hasNextPage").is_some()
+            {
+                return Some(format!("{prefix}.{name}"));
+            }
+        }
+        if depth >= GRAPHQL_DEPTH {
+            return None;
+        }
+        object
+            .iter()
+            .find_map(|(name, field)| find(field, &format!("{prefix}.{name}"), depth + 1))
+    }
+    match find(&body["data"], "data", 0) {
+        Some(path) => {
+            let at = |p: &str| {
+                p.split('.')
+                    .try_fold(body, |v, part| v.get(part))
+                    .is_some_and(Json::is_array)
+            };
+            graphql_relay(action, &path, at)
+        }
+        None if body["data"].is_object() => Guess::none(
+            "the response has no Relay pageInfo (endCursor and hasNextPage) in its data",
+        ),
+        None => Guess::none("the response has no data: is the query right?"),
+    }
 }
 
 fn items_in_body(body: &Json) -> Option<String> {
@@ -781,5 +923,94 @@ mod tests {
             (PageStyle::Page, Some("results"))
         );
         assert_eq!(g.confidence, Confidence::Medium);
+    }
+
+    fn operation(variables: &[&str], output: Json) -> Action {
+        let mut a = action(&[], output);
+        a.method = "POST".into();
+        a.path = String::new();
+        a.parameters = Vec::new();
+        a.input_schema = json!({ "type": "object", "properties":
+            variables.iter().map(|v| ((*v).to_owned(), json!({}))).collect::<Map<_, _>>() });
+        a.graphql = Some(crate::graphql::Call {
+            kind: crate::graphql::OperationKind::Query,
+            query: "query { issues { nodes { id } pageInfo { endCursor hasNextPage } } }".into(),
+            operation_name: None,
+        });
+        a
+    }
+
+    #[test]
+    fn graphql_operations_page_by_relay_variables() {
+        // One real response: pageInfo under data, the cursor in `after`.
+        let a = operation(&["first", "after"], json!({ "type": "object" }));
+        let body = json!({ "data": { "repository": { "issues": {
+            "nodes": [{ "id": 1 }],
+            "pageInfo": { "endCursor": "c1", "hasNextPage": true } } } } });
+        let g = from_response(&a, &body, &json!({}));
+        assert_eq!(g.confidence, Confidence::High);
+        let p = g.pagination.unwrap();
+        assert_eq!(
+            (
+                p.style,
+                p.page_info.as_deref(),
+                p.items.as_deref(),
+                p.param.as_deref(),
+                p.body_field.as_deref()
+            ),
+            (
+                PageStyle::Relay,
+                Some("data.repository.issues.pageInfo"),
+                Some("data.repository.issues.nodes"),
+                None,
+                None
+            )
+        );
+        assert_eq!(p.check(), Ok(()));
+
+        // Another cursor variable: sent in the body's variables, never the URL.
+        let cursor = operation(&["cursor"], json!({}));
+        let p = from_response(&cursor, &body, &json!({}))
+            .pagination
+            .unwrap();
+        assert_eq!(
+            (p.param.as_deref(), p.body_field.as_deref()),
+            (None, Some("variables.cursor"))
+        );
+        // No cursor variable: a guess, with what to add.
+        let none = from_response(&operation(&[], json!({})), &body, &json!({}));
+        assert_eq!(none.confidence, Confidence::Medium);
+
+        // No pageInfo, or no data at all.
+        let flat = from_response(&a, &json!({ "data": { "me": { "id": 1 } } }), &json!({}));
+        assert_eq!(flat.pagination, None);
+        let failed = from_response(&a, &json!({ "errors": [] }), &json!({}));
+        assert_eq!(failed.pagination, None);
+    }
+
+    #[test]
+    fn graphql_operations_page_from_their_document() {
+        let output = json!({ "type": "object", "properties": { "data": { "type": "object",
+            "properties": { "issues": { "type": "object", "properties": {
+                "edges": { "type": "array" },
+                "pageInfo": { "type": "object", "properties": {
+                    "endCursor": { "type": "string" }, "hasNextPage": { "type": "boolean" } } } } } } } } });
+        let p = from_spec(&operation(&["after"], output), false)
+            .pagination
+            .unwrap();
+        assert_eq!(
+            (p.page_info.as_deref(), p.items.as_deref()),
+            (Some("data.issues.pageInfo"), Some("data.issues.edges"))
+        );
+        // A paginate set in the document wins.
+        let mut set = operation(&["after"], json!({}));
+        let mut given = Pagination::new(PageStyle::Relay);
+        given.page_info = Some("data.x.pageInfo".into());
+        set.pagination = Some(given.clone());
+        assert_eq!(from_spec(&set, false).pagination, Some(given));
+        assert_eq!(
+            from_spec(&operation(&[], json!({})), false).pagination,
+            None
+        );
     }
 }

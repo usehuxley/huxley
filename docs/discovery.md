@@ -7,7 +7,7 @@ Discovery is part of **Assets and CMDB**: it needs that module on.
 ## Where devices come from
 
 - **Agents' scans.** An agent whose local config allows it scans the ranges it's allowed to, when Huxley asks (see [Scanning through an agent](#scanning-through-an-agent)). Huxley can never switch it on for a device: that takes the device's own config.
-- **Imports.** A workflow can feed in devices from elsewhere, such as a Windows DHCP server's leases or a vendor's API, with the `core.discovery.ingest` step.
+- **Imports.** A workflow can feed in devices from elsewhere with the `core.discovery.ingest` step: a Windows DHCP server's leases, or the devices a UniFi or Meraki controller knows (see [Imports](#imports)).
 
 ## What Huxley does with them
 
@@ -84,13 +84,77 @@ Links come from what scans read from switches and routers over SNMP:
 
 A MAC address no scan has found as a device yet shows as a dashed box, with the maker its address is registered to. Links a switch's newest table no longer shows are dropped. Links not seen for 30 days are dropped as well.
 
-Without SNMP there are no links: scans that only ping and listen see devices, not the cables between them.
+Without SNMP there are no links: scans that only ping and listen see devices, not the cables between them. [UniFi and Meraki imports](#imports) add links from what their controllers know.
 
 ### In the CMDB
 
 Links between two devices that are both assets become **connects to** relationships on the assets, marked **Found by discovery**, with the ports, VLAN and how the link was seen. Huxley keeps them up to date. They're added when a scan sees the link or a device is approved, and removed when the link hasn't been seen for 7 days or a device is ignored.
 
-Relationships people make are never changed. If someone has already related two assets with **connects to**, in either direction, discovery leaves that pair alone. Removing a relationship discovery made is only lasting if the link goes away; while switches still report it, the next scan adds it back.
+Relationships people make are never changed. If someone has already related two assets with **connects to**, in either direction, discovery leaves that pair alone.
+
+Deleting a relationship discovery made is lasting: discovery doesn't add that pair back, even while switches still report the link. On the map the link is drawn dotted and labelled **Not in CMDB**, and the pair is listed under **Removed From the CMDB** below the map. **Allow Again** there (with `asset:write` at the client) lets discovery relate them again, at once if the link is still seen.
+
+Each time discovery adds or removes relationships, the audit log gets one `discovery.relationships_changed` record: how many were added and removed, how many linked pairs were left out because someone removed them, and the first 50 changes by asset name. It names the scan or the device decision that caused them. Deleting a discovery relationship is audited as `asset.unrelated` with `"blocked": true`, and allowing it again as `asset.relationship_allowed`.
+
+## Imports
+
+Imports feed devices in from somewhere other than a scan. Each one is kept as a scan of its own (its **source** says where it came from: `dhcp`, `unifi` or `meraki`), and its devices are matched, reviewed and turned into assets exactly like a scan's. A MAC address from a DHCP lease or a vendor's API counts as the device's own, so imports match the devices scans found, and the assets agents keep, by MAC address.
+
+Each import workflow takes the client (**Client**, the organization; default the run's), optionally a **Site**, and **New devices**: `review` (the default), `auto` or `never`, as in [Assets](#assets). Run them by hand, or turn on their daily schedule (off when installed) and set the inputs on the schedule.
+
+### Windows DHCP leases
+
+The **Network discovery** pack's *Import DHCP leases* workflow reads a Windows DHCP server's leases through the [Huxley Agent](agents.md) on the server, and imports them for the server's client: each lease's address, its client's MAC address and the host name the client gave. It reads active leases and reservations in use, from every IPv4 scope (or the **IPv4 scopes** you list) and, unless you turn it off, the IPv6 ones. An IPv6 lease gives a MAC address only when the client's DUID carries one. A computer's IPv4 and IPv6 leases are one device.
+
+To set it up:
+
+1. Install the Huxley Agent on the DHCP server.
+2. Approve the *Read DHCP leases for network discovery* script (`huxley-dhcp-leases`, a PowerShell 7 script the pack adds to the script library) under **Engine → Scripts**, with your policy's approvals (see [Approve a script version](agents.md#approve-a-script-version)). It only reads: it runs `Get-DhcpServerv4Scope`, `Get-DhcpServerv4Lease`, `Get-DhcpServerv6Scope` and `Get-DhcpServerv6Lease` from the `DhcpServer` module and prints what it found. It runs as SYSTEM.
+3. Run *Import DHCP leases* with the server's device ID as **DHCP Server** (the ID is on the device's page under **Settings → Huxley Agent → Devices**). For a nightly import, turn on its schedule and set `device_id` in the schedule's inputs. Add a schedule for each DHCP server.
+
+The run fails, and imports nothing, if the device isn't a Windows agent device at the run's organization or below, or if the script doesn't succeed (its error is in the run's error). A scope the script can't read is left out, and the run's `notes` output says which. At most 4096 leases are read; the rest are left out, with a note.
+
+### UniFi
+
+The **UniFi** pack (`huxley/unifi`, in the community [pack registry](packs.md#integration-packs)) adds the `unifi` integration, for the official UniFi Network API (UniFi Network 9.0 and later), and the *Import UniFi devices* workflow.
+
+1. In UniFi, make an API key: **Settings → Control Plane → Integrations → Create API Key**.
+2. Install the pack, then add a connection to the **UniFi Network** integration with the console's address (such as `unifi.example.com`) and the API key. Huxley must be able to reach the console, with a certificate it can check. A console on a client's private network needs the operator to allow it (`HUXLEY_ENGINE__EGRESS__PRIVATE_HOSTS`; see [Configuration](configuration.md)).
+3. Run *Import UniFi devices*. Leave **UniFi Site** empty for every site on the console (each is kept as its own import), and leave **Include Clients** on to import the clients connected now as well.
+
+What comes from UniFi:
+
+| UniFi | Discovery |
+|---|---|
+| A device's MAC and IP address, and name | Its MAC (`api`), address and name |
+| Its model and firmware version | Model and firmware, with Ubiquiti as the maker |
+| Its features: `gateway`, `accessPoint`, `switching` | Router, access point or switch (in that order) |
+| The device it connects up to | A link to that device, shown in [Topology](#topology) |
+| A client's MAC and IP address, and name | A device of its own. VPN clients, which have no MAC address, are left out. |
+
+UniFi's API doesn't give serial numbers or switch ports, so UniFi devices match by MAC address, and their links show no ports.
+
+### Meraki
+
+The **Cisco Meraki** pack (`huxley/meraki`, in the community registry) adds the `meraki` integration, for the Meraki Dashboard API (v1), and the *Import Meraki devices* workflow.
+
+1. In the Meraki dashboard, turn on **Organization → Settings → Dashboard API access**, then make an API key under **My Profile → API keys**, as a user who can read the organizations you'll import (read-only is enough).
+2. Install the pack, then add a connection to the **Cisco Meraki Dashboard** integration with the key. Change **host** only if your dashboard isn't on `api.meraki.com` (for example `api.meraki.ca`).
+3. Run *Import Meraki devices* with a **Meraki Network** ID, or a **Meraki Organization** ID for all of its networks (each kept as its own import). **Clients Seen in the Last (days)** (default 1, at most 31; 0 for none) says which clients come too.
+
+What comes from Meraki:
+
+| Meraki | Discovery |
+|---|---|
+| A device's MAC, LAN IP (an appliance's WAN IP if it has none), and name | Its MAC (`api`), address and name. A device with neither address is left out. |
+| Its model, serial number and firmware | Model, serial number and firmware, with Cisco Meraki as the maker |
+| Its model family: MS (and Catalyst C9), MR and CW, MX, Z and MG, MV | Switch, access point, router or camera |
+| The switch port each wired client was last seen on | A link from that port to the client, as from a switch's forwarding table (only on an access port: at most two clients) |
+| A client's MAC and IP address, and its DHCP, mDNS or given name | A device of its own. Clients with no IPv4 address are left out. |
+
+### Which connection
+
+The UniFi and Meraki workflows use the connection to their integration nearest the run's organization. To keep one per client, add each client's connection at the client's organization and run the workflow there; a run at your MSP uses your MSP's connection, with **Client** saying whose devices they are.
 
 ## In workflows
 
@@ -212,7 +276,8 @@ Client admins with `portal.agent:read` see whether discovery is on, which of the
 | `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
 | `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
 | `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices, identifiers, and the `connections` from links (`asset:read`). |
-| `GET /api/v1/discovery/topology?orgId=` | A client's map (`discovery:read` there): its devices that aren't ignored (at most 2,000, most recently seen first), the links between them, a node for each MAC address no device has (`status` `ghost`, id `mac:<address>`), and its sites. Filter by `siteId`. |
+| `GET /api/v1/discovery/topology?orgId=` | A client's map (`discovery:read` there): its devices that aren't ignored (at most 2,000, most recently seen first), the links between them, a node for each MAC address no device has (`status` `ghost`, id `mac:<address>`), and its sites. Filter by `siteId`. Each link says whether it's `blocked`, and `blocked` lists the client's pairs that discovery leaves out of the CMDB. |
+| `DELETE /api/v1/discovery/topology/blocks/{id}` | Lets discovery relate a blocked pair again (`asset:write` at the client). |
 | `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`, `mdns`, `ssdp`, `netbios`; SNMP needs a profile), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
 | `GET /api/v1/discovery/scans` | Scans you can see, newest first. Filter by `orgId`, `profileId`, `deviceId` and `status`. |
 | `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. `reissuedAs` names the scan it was handed on to. |
