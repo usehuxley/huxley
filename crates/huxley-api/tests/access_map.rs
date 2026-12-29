@@ -885,3 +885,79 @@ async fn risks_are_raised_from_nodes_and_scoring_is_tuned_per_instance() {
     assert_eq!(reset["changed"], 0);
     assert_eq!(score(&key).await, before);
 }
+
+/// A Google Workspace delegation client older than the audit log, added by
+/// hand to the tenant a sync made (sc-415).
+#[tokio::test]
+async fn delegation_clients_are_added_to_a_google_tenant() {
+    let Some((_db, s)) = setup_isolated("access_map_dwd").await else {
+        return;
+    };
+    let tenant = Uuid::now_v7();
+    let connection = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO grc_access_nodes (id, org_id, kind, name, source, source_ref, external_id) \
+         VALUES ($1, $2, 'tenant', 'acme.example (Google Workspace)', 'google_workspace', $3, 'tenant')",
+    )
+    .bind(tenant)
+    .bind(s.client)
+    .bind(connection)
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+    let manual = s
+        .node(s.client, json!({ "kind": "tenant", "name": "By hand" }))
+        .await;
+    let body = json!({ "clientId": "1122334455", "name": "Legacy Sync",
+                       "scopes": ["https://www.googleapis.com/auth/admin.directory.user"] });
+    // Not to a tenant no sync made.
+    let (status, _) = s
+        .call(
+            &s.tech,
+            "POST",
+            &format!("/api/v1/grc/access-nodes/{manual}/delegation-clients"),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let n = s
+        .ok(
+            &s.tech,
+            "POST",
+            &format!("/api/v1/grc/access-nodes/{tenant}/delegation-clients"),
+            Some(body),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(n["name"], "Legacy Sync (domain-wide delegation)");
+    assert_eq!(n["externalId"], "dwd:1122334455");
+    assert_eq!(n["source"], "google_workspace");
+    assert_eq!(n["privilege"], "owner");
+    assert_eq!(n["authMechanism"], "service_account");
+    assert_eq!(n["providerDetails"]["addedByHand"], true);
+    let detail = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{tenant}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(
+        detail["incoming"].as_array().map(Vec::len),
+        Some(1),
+        "{detail}"
+    );
+    // Someone else's organization: not found.
+    let outsider = login(&s.app, &user(&s.pools, Some(("technician", s.other))).await).await;
+    let (status, _) = s
+        .call(
+            &outsider,
+            "POST",
+            &format!("/api/v1/grc/access-nodes/{tenant}/delegation-clients"),
+            Some(json!({ "clientId": "1", "scopes": ["x"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

@@ -16,7 +16,9 @@ export const NODE_KINDS: Option[] = [
 	{ value: 'agent', label: 'Agent' },
 	{ value: 'tenant', label: 'Tenant' },
 	{ value: 'system', label: 'System' },
-	{ value: 'data_store', label: 'Data Store' }
+	{ value: 'data_store', label: 'Data Store' },
+	{ value: 'role', label: 'Role' },
+	{ value: 'group', label: 'Group' }
 ];
 
 export const AUTH_MECHANISMS: Option[] = [
@@ -161,7 +163,25 @@ export function providerFacts(d: Record<string, unknown>): ProviderFacts {
 		if (some.length > 0) add('Some of them', some.join(', '));
 		const apis = strings(d.usedApis);
 		if (apis.length > 0) add('APIs used recently', apis.join(', '));
+		add('User ID', d.userId);
+		add('Group ID', d.groupId);
+		add('Email', d.email);
+		add('Super admin', d.superAdmin);
+		add('Delegated admin', d.delegatedAdmin);
+		add('Enrolled in 2-step verification', d.enrolledIn2Sv);
+		add('2-step verification enforced', d.enforcedIn2Sv);
+		add('Added by hand', d.addedByHand);
 	}
+	// Identities (sc-415): users, groups and admin roles.
+	add('Sign-in name', d.principal);
+	add('User type', d.userType);
+	add('MFA registered', d.mfaRegistered);
+	add('Role ID', d.roleId);
+	add('Built-in role', d.builtIn);
+	const roles = strings(d.roles);
+	if (roles.length > 0) add('Admin roles', roles.join(', '));
+	const scoped = strings(d.scopedRoles);
+	if (scoped.length > 0) add('Roles over part of the tenant', scoped.join(', '));
 	const permissions = [
 		...strings(d.applicationPermissions).map((name) => ({ kind: 'application' as const, name })),
 		...strings(d.delegatedPermissions).map((name) => ({ kind: 'delegated' as const, name }))

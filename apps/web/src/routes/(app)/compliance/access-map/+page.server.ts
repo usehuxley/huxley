@@ -45,7 +45,7 @@ export const actions: Actions = {
 			const name = `${p.provider === 'entra' ? 'Entra ID' : 'Google Workspace'} (${p.connectionName})`;
 			if (!p.synced) return `${name} couldn't be read: ${p.warnings[0] ?? 'the call failed'}`;
 			const gone = p.nodesRemoved + p.nodesDisabled;
-			return `${name}: ${p.apps} apps, ${p.nodesAdded} new${gone > 0 ? `, ${gone} gone` : ''}.`;
+			return `${name}: ${p.apps} apps, ${p.identities} users, groups and roles, ${p.nodesAdded} new${gone > 0 ? `, ${gone} gone` : ''}.`;
 		});
 		return { message: [own, ...providers].join(' ') };
 	},

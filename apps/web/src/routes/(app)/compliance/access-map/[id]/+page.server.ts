@@ -3,6 +3,7 @@ import { formString } from '#lib/forms.ts';
 import { api } from '#lib/server/api.ts';
 import { complianceAccess, failed } from '#lib/compliance/server.ts';
 import { edgeBody, nodeBody } from '#lib/compliance/access-form.ts';
+import { scopeList } from '#lib/compliance/access.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -97,6 +98,24 @@ export const actions: Actions = {
 		});
 		if (!data) return failed(response.status, problem, 'Could not add it.');
 		return { message: 'Risk added.' };
+	},
+	addDelegation: async (event) => {
+		const form = await event.request.formData();
+		const name = formString(form, 'name');
+		const {
+			data,
+			error: problem,
+			response
+		} = await api(event).POST('/api/v1/grc/access-nodes/{id}/delegation-clients', {
+			params: { path: { id: event.params.id } },
+			body: {
+				clientId: formString(form, 'clientId'),
+				name: name || null,
+				scopes: scopeList(formString(form, 'scopes'))
+			}
+		});
+		if (!data) return failed(response.status, problem, 'Could not add it.');
+		return { message: 'Delegation client added.' };
 	},
 	removeEdge: async (event) => {
 		const form = await event.request.formData();

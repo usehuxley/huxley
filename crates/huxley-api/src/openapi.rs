@@ -877,6 +877,7 @@ use crate::workforce_routes;
         crate::grc_access_routes::get_access_node,
         crate::grc_access_routes::update_access_node,
         crate::grc_access_routes::delete_access_node,
+        crate::grc_access_routes::add_delegation_client,
         crate::grc_access_routes::create_access_edge,
         crate::grc_access_routes::update_access_edge,
         crate::grc_access_routes::delete_access_edge,

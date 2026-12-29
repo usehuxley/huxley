@@ -22811,6 +22811,45 @@
 				}
 			}
 		},
+		"/api/v1/grc/access-nodes/{id}/delegation-clients": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Adds a Google Workspace domain-wide delegation client by hand to the\ntenant `id` (a `google_workspace` tenant node): one authorized before\nthe admin audit log's six months, which the sync can't find. The sync\nkeeps it until the log shows it removed (ADR-161, sc-415).",
+				"operationId": "add_delegation_client",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessDelegationClientInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessNode"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/grc/assessments/{id}": {
 			"get": {
 				"tags": ["compliance"],
@@ -55230,6 +55269,27 @@
 				"description": "The most sensitive data it reaches.",
 				"enum": ["none", "public", "internal", "confidential", "restricted"]
 			},
+			"AccessDelegationClientInput": {
+				"type": "object",
+				"description": "A domain-wide delegation client added by hand (sc-415): one authorized\nbefore the admin audit log's six months, so the sync can't find it.",
+				"required": ["clientId", "scopes"],
+				"properties": {
+					"clientId": {
+						"type": "string",
+						"description": "The service account's OAuth client ID (Admin console → Security →\nAPI controls → Domain-wide delegation)."
+					},
+					"name": {
+						"type": ["string", "null"]
+					},
+					"scopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The OAuth scopes it was granted."
+					}
+				}
+			},
 			"AccessEdge": {
 				"type": "object",
 				"required": [
@@ -56017,7 +56077,17 @@
 			"AccessNodeKind": {
 				"type": "string",
 				"description": "What a node is.",
-				"enum": ["identity", "app", "connection", "agent", "tenant", "system", "data_store"]
+				"enum": [
+					"identity",
+					"app",
+					"connection",
+					"agent",
+					"tenant",
+					"system",
+					"data_store",
+					"role",
+					"group"
+				]
 			},
 			"AccessNodeName": {
 				"type": "object",
@@ -56108,6 +56178,7 @@
 					"provider",
 					"synced",
 					"apps",
+					"identities",
 					"nodesAdded",
 					"nodesUpdated",
 					"nodesRemoved",
@@ -56135,6 +56206,11 @@
 					"edgesRemoved": {
 						"type": "integer",
 						"format": "int64",
+						"minimum": 0
+					},
+					"identities": {
+						"type": "integer",
+						"description": "Users, groups and admin roles reported.",
 						"minimum": 0
 					},
 					"nodesAdded": {
