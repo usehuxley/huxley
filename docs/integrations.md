@@ -192,7 +192,7 @@ An OpenAPI integration has one action per endpoint. A GraphQL API can have one a
   with: { id: "{{ inputs.ticket_id }}" }   # the variables
 ```
 
-The call goes to the API's URL through the connection, as a GraphQL request step would: credentials, egress policy, persisted queries, and `errors` failing the step (`kind: graphql`). The output is the response body, `{ data, … }`. Only the API's own organization's connections (and shared ones above it) are used to read the schema, never a client's below it, whose view could differ. You can also write operations into the document by hand:
+The call goes to the API's URL through the connection, as a GraphQL request step would: credentials, egress policy, persisted queries, and `errors` failing the step (`kind: graphql`). The output is the response body, `{ data, … }`. To set up paging for a query, use **Edit** and then **Try It** under Pagination (see [Set up paging for a list action](#set-up-paging-for-a-list-action)). Only the API's own organization's connections (and shared ones above it) are used to read the schema, never a client's below it, whose view could differ. You can also write operations into the document by hand:
 
 ```yaml
 graphql:
@@ -469,7 +469,7 @@ Your changes are kept apart from the vendor's spec (they're called the integrati
 Many APIs return long lists a page at a time. Tell Huxley how an action pages and workflows can collect every page for you:
 
 1. Click **Edit** under the action and find **Pagination**.
-2. Click **Detect** to have Huxley guess from the spec. Or, for an action that reads data, choose a **Connection**, give any required **Inputs** as JSON, and click **Try It**: Huxley makes one real call and looks at the answer.
+2. Click **Detect** to have Huxley guess from the spec. Or, for an action that reads data, choose a **Connection**, give any required **Inputs** as JSON, and click **Try It**: Huxley makes one real call and looks at the answer. Try It works for actions that only read: a GET, or a GraphQL API's query. A query is sent as a workflow would send it, with persisted queries when they're on, and Huxley looks for a Relay `pageInfo` under `data`; the cursor goes in the `after` variable, or the operation's own cursor variable.
 3. Huxley shows its guess and why. Check the **Style** and **Items** fields, adjust them, and click **Save**. Nothing changes until you save.
 
 Huxley's integration packs already have their paging set. See [Paging styles](#paging-styles) for what each style means.

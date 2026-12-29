@@ -26508,8 +26508,9 @@ export interface components {
 			/**
 			 * Format: uuid
 			 * @description Make one call through this connection and read the response (Try
-			 *     It). Only for GET actions; needs `connection:manage` where the
-			 *     connection is. Without it, the guess comes from the spec alone.
+			 *     It). Only for read-only actions (a GET or a GraphQL query); needs
+			 *     `connection:manage` where the connection is. Without it, the guess
+			 *     comes from the spec alone.
 			 */
 			connectionId?: string | null;
 			/** @description The action's inputs for that call: its required parameters. */
