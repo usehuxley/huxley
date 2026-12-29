@@ -71,7 +71,7 @@ Pick several devices to **Approve Picked** (each as its suggested type) or **Ign
 
 People who can review get a notification when a scan finds new devices waiting. The **Network discovery** pack (`huxley/network-discovery`) sends it. It's installed with Assets and CMDB; change who's told in its workflow.
 
-An asset that discovery or the agent knows shows a **Network** card, with its addresses, maker, when it was last seen, and the MAC addresses and SNMP engine IDs that recognise it. **Connected To** lists what it's plugged into (or, for a switch, what's plugged into it): the device at the other end, the ports at both ends, the VLAN, and how Huxley knows (LLDP, CDP or FDB).
+An asset that discovery or the agent knows shows a **Network** card, with its addresses, maker, when it was last seen, and the MAC addresses and SNMP engine IDs that recognise it. **Connected To** lists what it's plugged into (or, for a switch, what's plugged into it): the device at the other end, the ports at both ends, the VLAN, and how Huxley knows (LLDP, CDP, FDB, or API for a link a UniFi or Meraki controller reported).
 
 ## Topology
 
@@ -84,7 +84,7 @@ Links come from what scans read from switches and routers over SNMP:
 
 A MAC address no scan has found as a device yet shows as a dashed box, with the maker its address is registered to. Links a switch's newest table no longer shows are dropped. Links not seen for 30 days are dropped as well.
 
-Without SNMP there are no links: scans that only ping and listen see devices, not the cables between them. [UniFi and Meraki imports](#imports) add links from what their controllers know.
+Without SNMP there are no links: scans that only ping and listen see devices, not the cables between them. [UniFi and Meraki imports](#imports) add links from what their controllers know. They're shown as **API** links, whether the controller gave them as LLDP neighbours or as the switch port a client is on, and the same rules apply to them (a client's switch port is linked only on an access port). An import drops the links its devices' newest import no longer shows.
 
 ### In the CMDB
 
@@ -99,6 +99,10 @@ Each time discovery adds or removes relationships, the audit log gets one `disco
 ## Imports
 
 Imports feed devices in from somewhere other than a scan. Each one is kept as a scan of its own (its **source** says where it came from: `dhcp`, `unifi` or `meraki`), and its devices are matched, reviewed and turned into assets exactly like a scan's. A MAC address from a DHCP lease or a vendor's API counts as the device's own, so imports match the devices scans found, and the assets agents keep, by MAC address.
+
+A record Huxley can't take, such as a device whose address isn't an IP address, is left out and the rest are imported. The import's output says how many were left out (`skipped`) and why (`warnings`, the first 50).
+
+A client that has [switched network discovery off](#the-clients-off-switch) in the portal gets no imports either: the import fails with `discovery_off` and nothing is kept.
 
 Each import workflow takes the client (**Client**, the organization; default the run's), optionally a **Site**, and **New devices**: `review` (the default), `auto` or `never`, as in [Assets](#assets). Run them by hand, or turn on their daily schedule (off when installed) and set the inputs on the schedule.
 
@@ -131,8 +135,11 @@ What comes from UniFi:
 | Its features: `gateway`, `accessPoint`, `switching` | Router, access point or switch (in that order) |
 | The device it connects up to | A link to that device, shown in [Topology](#topology) |
 | A client's MAC and IP address, and name | A device of its own. VPN clients, which have no MAC address, are left out. |
+| From the classic API: a device's serial number | Its serial number |
+| From the classic API: the port a device connects up through, and the port at the other end | The ports at both ends of its link |
+| From the classic API: the switch port each wired client is on | A link from that port to the client (only on an access port: at most two clients) |
 
-UniFi's API doesn't give serial numbers or switch ports, so UniFi devices match by MAC address, and their links show no ports.
+UniFi's official API doesn't give serial numbers or switch ports, so the workflow also reads UniFi's classic API (`stat/device` and `stat/sta`), which a UniFi OS console answers with the same API key. Turn **Serial Numbers and Switch Ports** off to leave it out. A console that doesn't answer it (an older one, say) is imported without them: the devices match by MAC address and their links show no ports.
 
 ### Meraki
 
@@ -140,7 +147,7 @@ The **Cisco Meraki** pack (`huxley/meraki`, in the community registry) adds the 
 
 1. In the Meraki dashboard, turn on **Organization → Settings → Dashboard API access**, then make an API key under **My Profile → API keys**, as a user who can read the organizations you'll import (read-only is enough).
 2. Install the pack, then add a connection to the **Cisco Meraki Dashboard** integration with the key. Change **host** only if your dashboard isn't on `api.meraki.com` (for example `api.meraki.ca`).
-3. Run *Import Meraki devices* with a **Meraki Network** ID, or a **Meraki Organization** ID for all of its networks (each kept as its own import). **Clients Seen in the Last (days)** (default 1, at most 31; 0 for none) says which clients come too.
+3. Run *Import Meraki devices* with a **Meraki Network** ID, or a **Meraki Organization** ID for all of its networks (each kept as its own import). With a client's own key, **Every Meraki Organization** imports every network the key reaches instead. **Clients Seen in the Last (days)** (default 1, at most 31; 0 for none) says which clients come too.
 
 What comes from Meraki:
 
@@ -149,12 +156,15 @@ What comes from Meraki:
 | A device's MAC, LAN IP (an appliance's WAN IP if it has none), and name | Its MAC (`api`), address and name. A device with neither address is left out. |
 | Its model, serial number and firmware | Model, serial number and firmware, with Cisco Meraki as the maker |
 | Its model family: MS (and Catalyst C9), MR and CW, MX, Z and MG, MV | Switch, access point, router or camera |
+| The LLDP and CDP neighbours on each port of a switch, security appliance or access point | A link from that port to the neighbour: how Meraki devices connect to each other (and to others that speak LLDP or CDP). Turn **Links Between Devices** off to skip it (it's one call a device). |
 | The switch port each wired client was last seen on | A link from that port to the client, as from a switch's forwarding table (only on an access port: at most two clients) |
 | A client's MAC and IP address, and its DHCP, mDNS or given name | A device of its own. Clients with no IPv4 address are left out. |
 
 ### Which connection
 
-The UniFi and Meraki workflows use the connection to their integration nearest the run's organization. To keep one per client, add each client's connection at the client's organization and run the workflow there; a run at your MSP uses your MSP's connection, with **Client** saying whose devices they are.
+The UniFi and Meraki workflows use the connection to their integration nearest the run's organization. A run at your MSP uses your MSP's connection, with **Client** saying whose devices they are.
+
+To keep one per client, add each client's connection at the client's organization. Then either run the workflow in the client's organization, or run it at your MSP with **Every Client** on (and on its schedule, set `every_client: true` in the inputs). It then finds each client below with its own connection to the integration, and runs the import again in that client's organization, with its own connection: every site on a UniFi console, every Meraki organization a client's key reaches. **New Devices** and the client settings carry over. Clients that have switched discovery off are skipped, and the run's `skipped` output names them; a client whose import fails doesn't stop the others, and its `error` is in the run's `clients` output.
 
 ## In workflows
 
@@ -167,6 +177,7 @@ The UniFi and Meraki workflows use the connection to their integration nearest t
 | `core.discovery.ignore` | Ignores devices. |
 | `core.discovery.scan` | Scans a profile with its first ready collector, and (by default) waits for the results. |
 | `core.discovery.list_profiles` | Lists profiles: `enabled` ones, at a `site_id`, or `allowed` ones (where scans may run now). |
+| `core.discovery.connected_clients` | Lists the clients below with their own connection to an `integration`, leaving out those that switched discovery off. |
 | `core.discovery.missing_devices` | Marks devices not seen for `days` (default 14) as missing, and announces each once. |
 
 A workflow can scan only profiles at its own organization or below, through the same gates as any scan. Approving and ignoring in a workflow happens as the run's identity: the person who started it, or the workflow's run-as service account. That identity needs `discovery:review` where the devices are.
@@ -247,13 +258,14 @@ The **Network discovery** pack's *Scan clients' networks* workflow scans every t
 
 ### The client's off switch
 
-A client's portal admins (`portal.agent:manage`) can switch network discovery off for their organization, under **Huxley Agent → Network Discovery** in the portal (`PUT /api/portal/v1/agents/discovery` with `{"allowed": false}`). Off wins over the MSP's opt-in, its profiles and its schedule:
+A client's portal admins (`portal.agent:manage`) can switch network discovery off for their organization, under **Huxley Agent → Network Discovery** in the portal (`PUT /api/portal/v1/agents/discovery` with `{"allowed": false}`). It means no network discovery for them, whatever the source. Off wins over the MSP's opt-in, its profiles, its imports and its schedules:
 
 - scans not yet started are cancelled at once, and no new ones are made;
+- [imports](#imports) (DHCP leases, UniFi, Meraki, or any workflow's `core.discovery.ingest`) into the client's organization fail with `discovery_off`, and import nothing;
 - the client's devices stop asking for scans;
 - the next signed policy turns discovery off for the client, so its devices refuse scans themselves.
 
-A scan already running finishes. Switching it back on only lifts the client's own veto: the MSP's opt-in still decides.
+A scan already running finishes. What was found before stays. Switching it back on only lifts the client's own veto: the MSP's opt-in still decides scans (imports don't need it).
 
 Client admins with `portal.agent:read` see whether discovery is on, which of their devices can scan, the latest scans and the devices found (`GET /api/portal/v1/agents/discovery`).
 

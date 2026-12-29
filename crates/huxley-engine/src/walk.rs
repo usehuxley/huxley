@@ -569,6 +569,7 @@ impl<'a> Walker<'a> {
             | Step::DiscoveryIgnore(_)
             | Step::DiscoveryScan(_)
             | Step::DiscoveryListProfiles(_)
+            | Step::DiscoveryConnectedClients(_)
             | Step::DiscoveryMissingDevices(_)
             | Step::StoryMove(_)
             | Step::StoryUpdate(_)
@@ -633,7 +634,9 @@ impl<'a> Walker<'a> {
             | Step::AiClassify(_)
             | Step::AiExtract(_) => self.external(step, &with_block(step), frame),
             Step::Subworkflow(s) => {
-                let value = json!({ "workflow": s.workflow, "inputs": s.inputs, "wait": s.wait });
+                let value = json!({
+                    "workflow": s.workflow, "inputs": s.inputs, "wait": s.wait, "org_id": s.org_id,
+                });
                 self.external(step, &value, frame)
             }
             Step::WaitForCallback(s) => self.callback_step(step, s, frame),
@@ -1299,6 +1302,7 @@ fn with_block(step: &Step) -> Json {
         Step::DiscoveryIgnore(s) => serde_json::to_value(&s.ignore),
         Step::DiscoveryScan(s) => serde_json::to_value(&s.scan),
         Step::DiscoveryListProfiles(s) => serde_json::to_value(&s.profiles),
+        Step::DiscoveryConnectedClients(s) => serde_json::to_value(&s.clients),
         Step::DiscoveryMissingDevices(s) => serde_json::to_value(&s.missing),
         Step::StoryMove(s) => serde_json::to_value(&s.story),
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),

@@ -361,6 +361,7 @@ Hand-written (small, fuzzed): SSDP, NBSTAT, and the HTTP `HEAD` reading on top o
    - Windows DHCP lease pack script plus `import-dhcp-leases`.
    - Vendor API packs (UniFi, Meraki first) feeding `core.discovery.ingest`.
    - If Q6 is yes: `huxley-agent-netwin` (Windows ICMP and `GetIpNetTable2`).
+   - Follow-ups (sc-406, sc-408): the client's portal off switch also stops imports (`core.discovery.ingest` fails with `discovery_off`), so it means "no network discovery for us", whatever the source. A host ingest can't take is left out with a warning instead of failing the import. An import's links are kept as `via = api`. UniFi reads its classic API (`stat/device`, `stat/sta`, with the same API key on UniFi OS) for serials and ports; Meraki reads each device's `lldpCdp`. Per-client imports from the MSP: `core.discovery.connected_clients` lists the clients below with their own connection, and the import runs again in each one's organization as a `subworkflow` with `org_id` (found from the caller's organization, never one below).
 
 D1 and D2 need no agent changes. D3 can merge before D4 (it is tested through the minimal API). D5 and D6 each depend only on D3 and D4.
 

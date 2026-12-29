@@ -1,0 +1,10 @@
+{
+  "Q2XX-AAAA-0002": {"sourceMac":"e0:55:3d:00:00:02","ports":{
+    "1": {"lldp":{"sourcePort":"1","systemName":"Acme MX","systemDescription":"Meraki MX68 Cloud Managed Security Appliance","chassisId":"e0:55:3d:00:00:01","portId":"3","managementAddress":"203.0.113.5","systemCapabilities":"Router"}},
+    "24": {"lldp":{"sourcePort":"24","systemName":"Acme MR Lobby","chassisId":"e0:55:3d:00:00:03","portId":"0","managementAddress":"10.0.0.3","systemCapabilities":"WLAN access point"},
+           "cdp":{"sourcePort":"24","deviceId":"e0553d000003","portId":"Port 0","address":"10.0.0.3","platform":"Meraki MR46 Cloud Managed AP","capabilities":"Switch"}}
+  }},
+  "Q2XX-AAAA-0003": {"sourceMac":"e0:55:3d:00:00:03","ports":{
+    "wired0": {"lldp":{"sourcePort":"wired0","systemName":"Acme Core MS","chassisId":"e0:55:3d:00:00:02","portId":"24","managementAddress":"e0:55:3d:00:00:02","systemCapabilities":"Bridge"}}
+  }}
+}

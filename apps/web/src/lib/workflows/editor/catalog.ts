@@ -1026,6 +1026,29 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.discovery.connected_clients',
+		label: 'List clients to import',
+		description:
+			'The clients below with their own connection to an integration, for importing each one’s devices in its own organization.',
+		group: 'Data',
+		module: 'cmdb',
+		template: { with: { integration: 'unifi' } },
+		fields: [
+			{
+				path: 'with.integration',
+				label: 'Integration',
+				kind: 'expression',
+				hint: 'Its key, e.g. unifi or meraki'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Below organization',
+				kind: 'expression',
+				hint: 'Leave empty for the run’s organization'
+			}
+		]
+	},
+	{
 		type: 'core.discovery.missing_devices',
 		label: 'Find missing devices',
 		description:
@@ -4066,6 +4089,12 @@ export const STEPS: StepSpec[] = [
 		fields: [
 			{ path: 'workflow', label: 'Workflow key', kind: 'text' },
 			{ path: 'with', label: 'Inputs', kind: 'json', hint: 'An object' },
+			{
+				path: 'org_id',
+				label: 'Run in organization',
+				kind: 'expression',
+				hint: 'Leave empty for the run’s; or one below it'
+			},
 			{ path: 'wait', label: 'Wait for it to finish', kind: 'boolean' }
 		]
 	},

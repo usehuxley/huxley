@@ -1,0 +1,5 @@
+{"meta":{"rc":"ok"},"data":[
+  {"_id":"6560a0000000000000000001","mac":"70:a7:41:10:00:01","ip":"192.168.1.1","name":"Gateway","model":"UDMPRO","serial":"70A741100001","version":"4.1.13.1234","type":"udm","uplink":{"type":"wire","port_idx":9,"name":"eth8"}},
+  {"_id":"6560a0000000000000000002","mac":"70:a7:41:10:00:02","ip":"192.168.1.2","name":"Core Switch","model":"US24P250","serial":"70A741100002","version":"7.1.26.15869","type":"usw","uplink":{"type":"wire","uplink_mac":"70:a7:41:10:00:01","uplink_remote_port":1,"port_idx":24}},
+  {"_id":"6560a0000000000000000003","mac":"70:a7:41:10:00:03","ip":"192.168.1.3","name":"Lobby AP","model":"UAP6MP","serial":"70A741100003","version":"6.6.77.15402","type":"uap","uplink":{"type":"wire","uplink_mac":"70:a7:41:10:00:02","uplink_remote_port":5,"port_idx":1}}
+]}

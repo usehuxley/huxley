@@ -66,6 +66,9 @@ pub enum Via {
     Lldp,
     Cdp,
     Fdb,
+    /// A controller's API said so (an import from a vendor's controller),
+    /// whichever of LLDP, CDP or a forwarding table it was given as.
+    Api,
 }
 
 impl Via {
@@ -74,6 +77,7 @@ impl Via {
             Self::Lldp => "lldp",
             Self::Cdp => "cdp",
             Self::Fdb => "fdb",
+            Self::Api => "api",
         }
     }
 }
@@ -329,6 +333,40 @@ pub fn links(seen: &[(Uuid, &Observed)], dir: &Directory) -> (Vec<Link>, BTreeSe
     (out, reporters)
 }
 
+/// An import's links (sc-408): a vendor's API reported them, so they're
+/// `api` links, each once, and its reporters' older `api` links can go.
+pub fn as_api(
+    links: Vec<Link>,
+    reporters: BTreeSet<(Uuid, Via)>,
+) -> (Vec<Link>, BTreeSet<(Uuid, Via)>) {
+    let mut keys = HashSet::new();
+    let links = links
+        .into_iter()
+        .map(|l| Link { via: Via::Api, ..l })
+        .filter(|l| {
+            keys.insert((
+                l.a,
+                l.a_port.clone(),
+                l.b,
+                if l.b.is_some() { None } else { l.b_mac },
+            ))
+        })
+        .collect();
+    let reporters = reporters.into_iter().map(|(a, _)| (a, Via::Api)).collect();
+    (links, reporters)
+}
+
+/// Whether a scan is an import (`core.discovery.ingest`), not a
+/// collector's.
+async fn imported(conn: &mut PgConnection, scan: Uuid) -> DiscoveryResult<bool> {
+    let source: Option<String> =
+        sqlx::query_scalar("SELECT source FROM discovery_scans WHERE id = $1")
+            .bind(scan)
+            .fetch_optional(conn)
+            .await?;
+    Ok(source.is_some_and(|s| s != "agent"))
+}
+
 /// Stores what a reconciled scan shows of the topology, then mirrors it.
 /// Returns the links seen.
 pub async fn build(
@@ -373,7 +411,12 @@ pub async fn build(
         }
     }
     let dir = Directory::new(&refs, &known);
-    let (found, reporters) = links(&refs, &dir);
+    let (mut found, mut reporters) = links(&refs, &dir);
+    // An import's links came from a vendor's API, not a collector's own
+    // view of the network.
+    if imported(&mut *conn, scan.id).await? {
+        (found, reporters) = as_api(found, reporters);
+    }
     for l in &found {
         let b_mac = l.b_mac.map(|m| m.to_string());
         let vlan = l.vlan.map(i32::from);
@@ -451,7 +494,8 @@ const fn via_rank(via: &str) -> u8 {
     match via.as_bytes() {
         b"lldp" => 0,
         b"cdp" => 1,
-        _ => 2,
+        b"api" => 2,
+        _ => 3,
     }
 }
 
@@ -680,7 +724,7 @@ pub struct MapLink {
     pub source_port: Option<String>,
     pub target_port: Option<String>,
     pub vlan: Option<i32>,
-    /// `lldp`, `cdp` or `fdb`.
+    /// `lldp`, `cdp`, `fdb` or `api` (a controller's API said so).
     pub via: String,
     #[serde(with = "time::serde::rfc3339")]
     pub last_seen: OffsetDateTime,
@@ -889,7 +933,7 @@ pub struct Connection {
     /// The other end's port.
     pub remote_port: Option<String>,
     pub vlan: Option<i32>,
-    /// `lldp`, `cdp` or `fdb`.
+    /// `lldp`, `cdp`, `fdb` or `api` (a controller's API said so).
     pub via: String,
     #[serde(with = "time::serde::rfc3339")]
     pub last_seen: OffsetDateTime,
@@ -933,6 +977,24 @@ mod tests {
 
     use super::*;
     use crate::observe::DeviceMac;
+
+    #[test]
+    fn an_imports_links_are_api_links_each_once() {
+        let (sw, ap) = (Uuid::now_v7(), Uuid::now_v7());
+        let link = |via| Link {
+            a: sw,
+            a_port: Some("24".into()),
+            b: Some(ap),
+            b_mac: None,
+            b_port: None,
+            via,
+            vlan: None,
+        };
+        let reporters = BTreeSet::from([(sw, Via::Lldp), (sw, Via::Cdp), (sw, Via::Fdb)]);
+        let (links, reporters) = as_api(vec![link(Via::Lldp), link(Via::Cdp)], reporters);
+        assert_eq!(links, vec![link(Via::Api)]);
+        assert_eq!(reporters, BTreeSet::from([(sw, Via::Api)]));
+    }
 
     fn mac(s: &str) -> Mac {
         s.parse().unwrap()

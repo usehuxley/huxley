@@ -811,6 +811,18 @@
       ],
       "type": "object"
     },
+    "DiscoveryConnectedClients": {
+      "additionalProperties": false,
+      "description": "The organizations below the run's (or below `org_id`, which is the\nrun's or one below it) that have their own connection to the\n`integration` (its key, e.g. `unifi`), for importing each client's\ndevices with its own connection (`core.discovery.connected_clients`):\nrun the import as a `subworkflow` with `org_id` set to each one. Only\norganizations with Assets and CMDB on are listed, and clients that\nhave switched network discovery off in the portal are left out.\nOutput: `{ clients: [{ orgId, name, connections: [key] }], skipped: [{\norgId, name, reason }] }`.",
+      "properties": {
+        "integration": true,
+        "org_id": true
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
     "DiscoveryIgnore": {
       "additionalProperties": false,
       "description": "Discovered devices set aside (`core.discovery.ignore`): `device_ids`\n(up to 200), with an optional `reason`. They leave the review queue,\nand scans stop updating their assets. The run's identity needs\n`discovery:review`, as for `core.discovery.approve`. Raises\n`discovery.device_ignored`. Output: `{ devices, problems }`.",
@@ -4847,6 +4859,9 @@
                 "string",
                 "null"
               ]
+            },
+            "org_id": {
+              "description": "Run it in this organization (its id): the run's or one below it,\ne.g. to run an import with a client's own connections. Default: the\nrun's. The workflow is still found from the run's organization."
             },
             "retry": {
               "anyOf": [
@@ -11462,6 +11477,73 @@
           "required": [
             "type",
             "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The clients below with their own connection to an integration,\nfor importing each one's devices in its own organization.",
+          "properties": {
+            "continue_on_error": {
+              "description": "Record the error as the step's output and carry on.",
+              "type": "boolean"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Unique in the workflow: lowercase letters, digits, underscores.\nOther steps read this step's output as `steps.<id>.output`.",
+              "type": "string"
+            },
+            "if": {
+              "description": "Skip the step unless this expression is true.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "retry": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RetryPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "description": "Fail the attempt after this long, e.g. `30s`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trust_ai": {
+              "description": "Act on AI output without a person's approval. Text the AI\nread (an email, a ticket) can steer what it says, so a step\nthat acts on `ai.prompt` or `ai.extract` output must\notherwise run only once an approval step approves it.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "core.discovery.connected_clients",
+              "type": "string"
+            },
+            "with": {
+              "$ref": "#/$defs/DiscoveryConnectedClients"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "with"
           ],
           "type": "object"
         },

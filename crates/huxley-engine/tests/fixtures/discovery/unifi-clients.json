@@ -1,6 +1,7 @@
-{"offset":0,"limit":200,"count":4,"totalCount":4,"data":[
+{"offset":0,"limit":200,"count":5,"totalCount":5,"data":[
   {"type":"WIRED","id":"c0000000-0000-4000-8000-000000000001","name":"ACME-PC7","connectedAt":"2026-12-28T08:01:00Z","ipAddress":"192.168.1.50","macAddress":"00:15:5d:aa:bb:01","uplinkDeviceId":"0d6c8b1e-0000-4000-8000-000000000002","access":{"type":"DEFAULT"}},
   {"type":"WIRELESS","id":"c0000000-0000-4000-8000-000000000002","name":"Pixel-8","connectedAt":"2026-12-28T08:05:00Z","ipAddress":"192.168.1.51","macAddress":"da:a1:19:00:00:02","uplinkDeviceId":"0d6c8b1e-0000-4000-8000-000000000003","access":{"type":"DEFAULT"}},
   {"type":"WIRED","id":"c0000000-0000-4000-8000-000000000003","name":"Printer\u0007 Room","connectedAt":"2026-12-28T08:06:00Z","ipAddress":"192.168.1.60","macAddress":"00:1b:a9:00:00:60","uplinkDeviceId":"0d6c8b1e-0000-4000-8000-000000000002","access":{"type":"DEFAULT"}},
-  {"type":"VPN","id":"c0000000-0000-4000-8000-000000000004","name":"remote-user","connectedAt":"2026-12-28T08:07:00Z","ipAddress":"192.168.2.10","access":{"type":"VPN"}}
+  {"type":"VPN","id":"c0000000-0000-4000-8000-000000000004","name":"remote-user","connectedAt":"2026-12-28T08:07:00Z","ipAddress":"192.168.2.10","access":{"type":"VPN"}},
+  {"type":"WIRED","id":"c0000000-0000-4000-8000-000000000005","name":"Bad Address","connectedAt":"2026-12-28T08:08:00Z","ipAddress":"192.168.1.300","macAddress":"00:1b:a9:00:00:61","uplinkDeviceId":"0d6c8b1e-0000-4000-8000-000000000002","access":{"type":"DEFAULT"}}
 ]}

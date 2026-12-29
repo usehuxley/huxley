@@ -796,10 +796,47 @@ async fn at_limit(
 /// How deep subworkflows may nest.
 pub(crate) const MAX_SUBWORKFLOW_DEPTH: usize = 8;
 
+/// The organization a subworkflow runs in: `org_id` if given (the
+/// caller's or one below it), else the caller's.
+async fn child_org(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    given: &Json,
+) -> EngineResult<Result<Uuid, Json>> {
+    let target = match given {
+        Json::Null => org_id,
+        Json::String(s) if s.trim().is_empty() => org_id,
+        Json::String(s) => match s.trim().parse::<Uuid>() {
+            Ok(target) => target,
+            Err(_) => return Ok(Err(error("input", "org_id is an organization's id"))),
+        },
+        _ => return Ok(Err(error("input", "org_id is an organization's id"))),
+    };
+    if target != org_id {
+        let below: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM organizations o \
+              WHERE o.id = $1 AND o.path <@ (SELECT path FROM organizations WHERE id = $2))",
+        )
+        .bind(target)
+        .bind(org_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !below {
+            return Ok(Err(error(
+                "not_found",
+                "there's no such organization here: org_id is the run's organization or one below it",
+            )));
+        }
+    }
+    Ok(Ok(target))
+}
+
 /// Starts a subworkflow run for a parent's step, in the caller's
-/// transaction. The child runs in the parent's org; the workflow is found
-/// by key there or on the nearest ancestor that has it published. Returns
-/// the child's run id, or a step error.
+/// transaction. The child runs in the parent's org, or in `org_id` (the
+/// parent's or one below it); the workflow is found by key in the
+/// parent's org or on the nearest ancestor that has it published, never
+/// in the child's own (so a workflow an organization below made can't
+/// stand in for it). Returns the child's run id, or a step error.
 pub(crate) async fn start_child(
     engine: &Engine,
     conn: &mut PgConnection,
@@ -809,6 +846,10 @@ pub(crate) async fn start_child(
     input: &Json,
 ) -> EngineResult<Result<Uuid, Json>> {
     let key = input["workflow"].as_str().unwrap_or_default();
+    let target = match child_org(&mut *conn, org_id, &input["org_id"]).await? {
+        Ok(target) => target,
+        Err(failure) => return Ok(Err(failure)),
+    };
     let inputs = match &input["inputs"] {
         Json::Null => json!({}),
         other => other.clone(),
@@ -869,7 +910,7 @@ pub(crate) async fn start_child(
         .start_run(
             conn,
             StartRun {
-                org_id,
+                org_id: target,
                 workflow_id: Some(workflow_id),
                 version: Some(version),
                 document: None,

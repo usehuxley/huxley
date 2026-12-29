@@ -104,8 +104,9 @@
 		</SvelteFlow>
 	</div>
 	<p class="mt-2 text-xs text-fg-subtle">
-		From LLDP, CDP and switches' forwarding tables. Dashed boxes are devices a switch saw that no
-		scan has found yet. Dotted links are ones someone removed from the CMDB.
+		From LLDP, CDP, switches' forwarding tables and UniFi and Meraki imports. Dashed boxes are
+		devices a switch saw that no scan has found yet. Dotted links are ones someone removed from the
+		CMDB.
 		{#if topology.truncated}Only the most recently seen devices are shown.{/if}
 	</p>
 {/if}

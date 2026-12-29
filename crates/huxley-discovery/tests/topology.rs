@@ -60,7 +60,7 @@ fn network(pc_port: &str, printer: bool) -> Vec<Host> {
 
 async fn scan(pools: &TestPools, org: Uuid, hosts: &[Host]) -> Reconciled {
     let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO discovery_scans (id, org_id, source, status) VALUES ($1, $2, 'test', 'succeeded')")
+    sqlx::query("INSERT INTO discovery_scans (id, org_id, source, status) VALUES ($1, $2, 'agent', 'succeeded')")
         .bind(id)
         .bind(org)
         .execute(&pools.owner)

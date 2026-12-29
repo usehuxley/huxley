@@ -4,13 +4,15 @@ info:
   version: v1
   description: >-
     Sites, devices and clients of a UniFi Network application, through its
-    official API (UniFi Network 9.0 and later). Make an API key in UniFi
+    official API (UniFi Network 9.0 and later), and the serial numbers and
+    switch ports its classic API gives (the same API key works for both on
+    a UniFi OS console). Make an API key in UniFi
     (Settings → Control Plane → Integrations → Create API Key) and set the
     console to its address, e.g. unifi.example.com or 203.0.113.10:443
     (Huxley must be able to reach it, with a certificate it can check). The
     key reads everything on that console: keep a connection per client.
 servers:
-  - url: https://{console}/proxy/network/integration
+  - url: https://{console}/proxy/network
     variables:
       console:
         default: ""
@@ -27,6 +29,7 @@ components:
     deviceId: { name: deviceId, in: path, required: true, description: The device's ID, schema: { type: string, format: uuid } }
     offset: { name: offset, in: query, description: How many to skip, schema: { type: integer, minimum: 0 } }
     limit: { name: limit, in: query, description: How many a page (at most 200), schema: { type: integer, minimum: 0, maximum: 200 } }
+    siteName: { name: siteName, in: path, required: true, description: "The site's name in the controller's URLs (its internalReference), e.g. default", schema: { type: string } }
     filter: { name: filter, in: query, description: "A filter, e.g. name.like('office*')", schema: { type: string } }
   schemas:
     Site:
@@ -74,6 +77,41 @@ components:
         ipAddress: { type: string }
         macAddress: { type: string }
         uplinkDeviceId: { type: string, format: uuid, description: The device it's connected to }
+    ClassicDevice:
+      type: object
+      description: A device as the classic API gives it.
+      properties:
+        mac: { type: string }
+        ip: { type: string }
+        name: { type: string }
+        model: { type: string }
+        serial: { type: string }
+        version: { type: string, description: The firmware version }
+        type: { type: string, description: "ugw, usw, uap, udm, uxg, …" }
+        uplink:
+          type: object
+          description: How the device connects up.
+          properties:
+            uplink_mac: { type: string, description: The MAC of the device it connects up to }
+            uplink_remote_port: { type: integer, description: The port on that device }
+            port_idx: { type: integer, description: The device's own port }
+            type: { type: string, description: wire or wireless }
+    ClassicClient:
+      type: object
+      description: A connected client as the classic API gives it.
+      properties:
+        mac: { type: string }
+        ip: { type: string }
+        hostname: { type: string }
+        name: { type: string }
+        is_wired: { type: boolean }
+        sw_mac: { type: string, description: "Wired: the switch it's on" }
+        sw_port: { type: integer, description: "Wired: the switch port it's on" }
+        ap_mac: { type: string, description: "Wireless: the access point it's on" }
+    ClassicList:
+      type: object
+      properties:
+        meta: { type: object, properties: { rc: { type: string } } }
     Page:
       type: object
       properties:
@@ -83,7 +121,7 @@ components:
         totalCount: { type: integer }
 security: [{ apiKey: [] }]
 paths:
-  /v1/sites:
+  /integration/v1/sites:
     get:
       operationId: listSites
       summary: List sites
@@ -103,7 +141,7 @@ paths:
                   - type: object
                     properties:
                       data: { type: array, items: { $ref: "#/components/schemas/Site" } }
-  /v1/sites/{siteId}/devices:
+  /integration/v1/sites/{siteId}/devices:
     get:
       operationId: listDevices
       summary: List a site's devices
@@ -125,7 +163,7 @@ paths:
                   - type: object
                     properties:
                       data: { type: array, items: { $ref: "#/components/schemas/Device" } }
-  /v1/sites/{siteId}/devices/{deviceId}:
+  /integration/v1/sites/{siteId}/devices/{deviceId}:
     get:
       operationId: getDevice
       summary: Get a device
@@ -138,7 +176,7 @@ paths:
         "200":
           description: The device
           content: { application/json: { schema: { $ref: "#/components/schemas/DeviceDetails" } } }
-  /v1/sites/{siteId}/clients:
+  /integration/v1/sites/{siteId}/clients:
     get:
       operationId: listClients
       summary: List a site's clients
@@ -160,3 +198,41 @@ paths:
                   - type: object
                     properties:
                       data: { type: array, items: { $ref: "#/components/schemas/Client" } }
+  /api/s/{siteName}/stat/device:
+    get:
+      operationId: listClassicDevices
+      summary: List a site's devices (classic API)
+      description: The site's devices with their serial numbers and the switch port each one connects up through.
+      tags: [Classic]
+      parameters:
+        - { $ref: "#/components/parameters/siteName" }
+      responses:
+        "200":
+          description: The devices
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/ClassicList" }
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/ClassicDevice" } }
+  /api/s/{siteName}/stat/sta:
+    get:
+      operationId: listClassicClients
+      summary: List a site's clients (classic API)
+      description: The clients connected now, with the switch port each wired one is on.
+      tags: [Classic]
+      parameters:
+        - { $ref: "#/components/parameters/siteName" }
+      responses:
+        "200":
+          description: The clients
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/ClassicList" }
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/ClassicClient" } }

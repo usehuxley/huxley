@@ -7,11 +7,13 @@ metadata:
     Reads a UniFi Network application's devices (gateways, switches, access
     points) and the clients connected now, and feeds them into network
     discovery, where they're matched to devices found before and to assets.
-    New ones wait for review. A device's model, firmware and role come from
-    UniFi, and the device it connects up to becomes a link in the topology.
-    Each UniFi site is kept as its own import. Uses the UniFi connection
-    nearest the run: a client's own when it runs in the client's
-    organization.
+    New ones wait for review. A device's model, serial number, firmware and
+    role come from UniFi; the device it connects up to, and the switch port
+    each wired client is on, become links in the topology. Each UniFi site
+    is kept as its own import. Uses the UniFi connection nearest the run: a
+    client's own when it runs in the client's organization. With Every
+    Client, it imports each client below that has its own UniFi
+    connection, in the client's organization.
 spec:
   triggers:
     - type: manual
@@ -25,6 +27,15 @@ spec:
         type: string
         title: UniFi site
         description: The UniFi site's ID. Leave empty for every site on the console.
+      every_client:
+        type: boolean
+        title: Every client
+        description: >-
+          Import each client below this organization that has its own UniFi
+          connection, in the client's organization and with its own
+          connection (every site on its console). Clients that have
+          switched network discovery off are skipped.
+        default: false
       org_id:
         type: string
         title: Client
@@ -38,6 +49,14 @@ spec:
         title: Include clients
         description: Also import the computers, phones and other clients connected now.
         default: true
+      classic:
+        type: boolean
+        title: Serial numbers and switch ports
+        description: >-
+          Also read UniFi's classic API, for serial numbers, the ports
+          devices connect through and the switch port each wired client is
+          on. If the console doesn't answer it, the import goes on without.
+        default: true
       create_missing:
         type: string
         title: New devices
@@ -45,19 +64,64 @@ spec:
         enum: [review, auto, never]
         default: review
   steps:
+    # Every client with its own connection: the import runs again in each
+    # client's organization, where its own connection is the nearest.
+    - id: fan_out
+      type: if
+      condition: "{{ inputs.every_client | default(false) }}"
+      then:
+        - id: targets
+          type: core.discovery.connected_clients
+          with:
+            integration: unifi
+        - id: each
+          type: foreach
+          items: "{{ steps.targets.output.clients }}"
+          as: client
+          steps:
+            - id: import
+              type: subworkflow
+              workflow: unifi-import-devices
+              org_id: "{{ client.orgId }}"
+              continue_on_error: true
+              with:
+                include_clients: "{{ inputs.include_clients | default(true) }}"
+                classic: "{{ inputs.classic | default(true) }}"
+                create_missing: "{{ inputs.create_missing | default('review') }}"
+            - id: result
+              type: transform
+              output:
+                client: "{{ client.name }}"
+                org_id: "{{ client.orgId }}"
+                sites: "{{ steps.import.output.sites or [] }}"
+                error: "{{ steps.import.output.message or none }}"
+        - id: summary
+          type: return
+          outputs:
+            clients: "{{ steps.each.output }}"
+            skipped: "{{ steps.targets.output.skipped }}"
+    # The sites, with each one's name in the controller's URLs (for the
+    # classic API).
+    - id: list
+      type: integration.action
+      action: unifi/listSites
+      all_pages: true
     - id: pick
       type: if
       condition: "{{ inputs.unifi_site }}"
       then:
+        - id: known
+          type: if
+          condition: "{{ not (steps.list.output.items | selectattr('id', 'equalto', inputs.unifi_site) | list) }}"
+          then:
+            - id: unknown
+              type: fail
+              message: "There's no UniFi site {{ inputs.unifi_site }} on this console."
         - id: one
           type: set_var
           vars:
-            sites: "{{ [{'id': inputs.unifi_site, 'name': inputs.unifi_site}] }}"
+            sites: "{{ steps.list.output.items | selectattr('id', 'equalto', inputs.unifi_site) | list }}"
       else:
-        - id: list
-          type: integration.action
-          action: unifi/listSites
-          all_pages: true
         - id: all
           type: set_var
           vars:
@@ -98,27 +162,67 @@ spec:
               max_pages: 25
               with:
                 siteId: "{{ site.id }}"
+        # The classic API: serial numbers, the ports devices connect
+        # through, and the switch port each wired client is on. A console
+        # that doesn't answer it leaves them out.
+        - id: classic
+          type: if
+          condition: "{{ (inputs.classic | default(true)) and site.internalReference }}"
+          then:
+            - id: classic_devices
+              type: integration.action
+              action: unifi/listClassicDevices
+              continue_on_error: true
+              with:
+                siteName: "{{ site.internalReference }}"
+            - id: classic_clients
+              type: integration.action
+              action: unifi/listClassicClients
+              if: "{{ inputs.include_clients | default(true) }}"
+              continue_on_error: true
+              with:
+                siteName: "{{ site.internalReference }}"
         # The discovery results format: each device's own view (model,
-        # firmware, role as LLDP capabilities, its uplink as a neighbour)
-        # in its snmp block, and each client's address, MAC and name.
+        # serial, firmware, role as LLDP capabilities, its uplink as a
+        # neighbour, the wired clients on its ports as its forwarding
+        # table) in its snmp block, and each client's address, MAC and
+        # name. A record ingest can't take (a bad address, say) is left
+        # out with a warning.
         - id: hosts
           type: transform
           output: >-
             {%- set devs = steps.devices.output.items -%}
+            {%- set cdevs = steps.classic_devices.output.data if steps.classic_devices and steps.classic_devices.output and steps.classic_devices.output.data is sequence else [] -%}
+            {%- set csta = steps.classic_clients.output.data if steps.classic_clients and steps.classic_clients.output and steps.classic_clients.output.data is sequence else [] -%}
             {"devices": [
             {%- for x in steps.details.output if x.ipAddress and x.macAddress -%}
             {%- set d = devs | selectattr('id', 'equalto', x.id) | first | default({}) -%}
+            {%- set mac = x.macAddress | lower -%}
+            {%- set c = cdevs | selectattr('mac', 'equalto', mac) | first | default({}) -%}
             {%- set f = d.features or [] -%}
             {%- set caps = ['router'] if 'gateway' in f else (['wlan_ap'] if 'accessPoint' in f else (['bridge'] if 'switching' in f else [])) -%}
             {%- set up = (devs | selectattr('id', 'equalto', x.uplink.deviceId) | map(attribute='macAddress') | first | default(none)) if x.uplink and x.uplink.deviceId else none -%}
+            {%- set cu = c.uplink if c.uplink and c.uplink.uplink_mac else none -%}
             {%- set n = ((x.name or '') | regex_replace('\\p{C}', ''))[:255] | trim or none -%}
+            {%- set serial = ((((c.serial or '') | string) | regex_replace('\\p{C}', ''))[:200] | trim or none) -%}
+            {%- set wired = csta | selectattr('is_wired') | selectattr('sw_mac', 'equalto', mac) | list -%}
             {%- if not loop.first %},{% endif -%}
             {"ip": {{ x.ipAddress | tojson }}, "macs": [{"mac": {{ x.macAddress | tojson }}, "via": "api"}],
             "hostname": {{ n | tojson }},
             "snmp": {"sys_name": {{ n | tojson }}, "sys_descr": {{ ('Ubiquiti UniFi ' ~ (x.model or 'device')) | tojson }},
             "local_caps": {{ caps | tojson }},
-            "entity": [{"class": "chassis", "manufacturer": "Ubiquiti", "model": {{ (x.model or none) | tojson }}, "firmware": {{ (x.firmwareVersion or none) | tojson }}, "name": {{ n | tojson }}}],
-            "lldp": {{ ([{'chassis_id': up}] if up else []) | tojson }}}}
+            "entity": [{"class": "chassis", "manufacturer": "Ubiquiti", "model": {{ (x.model or none) | tojson }}, "serial": {{ serial | tojson }}, "firmware": {{ (x.firmwareVersion or c.version or none) | tojson }}, "name": {{ n | tojson }}}],
+            {%- if cu %}
+            "lldp": [{"chassis_id": {{ cu.uplink_mac | string | tojson }}, "local_port": {{ ((cu.port_idx | string) if cu.port_idx is not none else none) | tojson }}, "port_id": {{ ((cu.uplink_remote_port | string) if cu.uplink_remote_port is not none else none) | tojson }}}],
+            {%- else %}
+            "lldp": {{ ([{'chassis_id': up}] if up else []) | tojson }},
+            {%- endif %}
+            "fdb": [
+            {%- for w in wired if w.mac and w.sw_port is not none -%}
+            {%- if not loop.first %},{% endif -%}
+            {"mac": {{ w.mac | tojson }}, "port": {{ (w.sw_port | string) | tojson }}}
+            {%- endfor -%}
+            ]}}
             {%- endfor -%}
             ], "clients": [
             {%- for c in (steps.connected.output.items if steps.connected else []) if c.ipAddress and c.macAddress -%}
@@ -141,6 +245,8 @@ spec:
             found: "{{ steps.ingest.output.found }}"
             new: "{{ steps.ingest.output.new }}"
             links: "{{ steps.ingest.output.links }}"
+            skipped: "{{ steps.ingest.output.skipped }}"
+            warnings: "{{ steps.ingest.output.warnings }}"
             scan: "{{ steps.ingest.output.scanId }}"
   outputs:
     sites: "{{ steps.sites.output }}"

@@ -59,6 +59,64 @@ fn source(input: &Json) -> Result<String, Json> {
     }
 }
 
+/// Warnings kept in a step's output, at most.
+const MAX_WARNINGS: usize = 50;
+
+/// The hosts to import, each checked on its own: one that isn't in the
+/// discovery results format (a vendor's record with a bad address, say)
+/// is left out with a warning instead of failing the import (sc-408).
+fn hosts_of(input: &Json) -> Result<(Vec<Host>, Vec<String>), Json> {
+    let Json::Array(items) = &input["hosts"] else {
+        return Err(error("input", "hosts is a list of hosts"));
+    };
+    if items.len() > MAX_HOSTS {
+        return Err(error("input", format!("at most {MAX_HOSTS} hosts at once")));
+    }
+    let mut hosts = Vec::with_capacity(items.len());
+    let mut warnings = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let what = item["ip"].as_str().map_or_else(
+            || format!("hosts/{i}"),
+            |ip| {
+                let ip: String = ip.chars().filter(|c| !c.is_control()).take(64).collect();
+                format!("hosts/{i} ({ip})")
+            },
+        );
+        let host = match serde_json::from_value::<Host>(item.clone()) {
+            Ok(host) => host,
+            Err(e) => {
+                warnings.push(format!("{what} left out: {e}"));
+                continue;
+            }
+        };
+        let one = ScanResults {
+            version: VERSION,
+            hosts: vec![host],
+            ..ScanResults::default()
+        };
+        match one.check() {
+            Ok(()) => hosts.extend(one.hosts),
+            Err(e) => {
+                let e = e.to_string();
+                let e = e.strip_prefix("hosts/0: ").unwrap_or(&e).to_owned();
+                warnings.push(format!("{what} left out: {e}"));
+            }
+        }
+    }
+    Ok((hosts, warnings))
+}
+
+/// `skipped` (how many hosts were left out) and the first warnings.
+fn with_warnings(out: &mut Json, warnings: &[String]) {
+    out["skipped"] = json!(warnings.len());
+    let shown: Vec<String> = warnings
+        .iter()
+        .take(MAX_WARNINGS)
+        .map(|w| w.chars().filter(|c| !c.is_control()).take(300).collect())
+        .collect();
+    out["warnings"] = json!(shown);
+}
+
 fn output(scan_id: Uuid, r: &Reconciled) -> Json {
     let mut out = serde_json::to_value(r).unwrap_or_else(|_| json!({}));
     out["scanId"] = json!(scan_id);
@@ -98,24 +156,12 @@ impl Engine {
         record: &Record,
         input: &Json,
     ) -> Result<Json, Json> {
-        let hosts: Vec<Host> = match &input["hosts"] {
-            Json::Array(_) => serde_json::from_value(input["hosts"].clone()).map_err(|e| {
-                error(
-                    "input",
-                    format!("hosts isn't in the discovery results format: {e}"),
-                )
-            })?,
-            _ => return Err(error("input", "hosts is a list of hosts")),
-        };
-        if hosts.len() > MAX_HOSTS {
-            return Err(error("input", format!("at most {MAX_HOSTS} hosts at once")));
-        }
+        let (hosts, warnings) = hosts_of(input)?;
         let results = ScanResults {
             version: VERSION,
             hosts,
             ..ScanResults::default()
         };
-        results.check().map_err(|e| error("input", e.to_string()))?;
         let source = source(input)?;
         let create_missing = mode(input)?.unwrap_or_default();
         let site = id(input, "site_id")?;
@@ -124,6 +170,18 @@ impl Engine {
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(internal)?;
+        // The client's off switch (sc-406): no network discovery for it,
+        // whatever the source.
+        let allowed = huxley_agent_gateway::scans::settings(&mut tx, org)
+            .await
+            .map_err(internal)?
+            .client_allowed;
+        if !allowed {
+            return Err(error(
+                "discovery_off",
+                "the client has switched network discovery off in its portal, so nothing was imported",
+            ));
+        }
         let done: Option<(Uuid, Option<Json>)> = sqlx::query_as(
             "SELECT id, result FROM discovery_scans WHERE run_id = $1 AND step_key = $2 AND attempt = $3",
         )
@@ -136,6 +194,7 @@ impl Engine {
         if let Some((scan, Some(result))) = done {
             let mut out = result;
             out["scanId"] = json!(scan);
+            with_warnings(&mut out, &warnings);
             return Ok(out);
         }
         if let Some(site) = site {
@@ -192,7 +251,81 @@ impl Engine {
         .await
         .map_err(discovery_error)?;
         tx.commit().await.map_err(internal)?;
-        Ok(output(scan, &r))
+        let mut out = output(scan, &r);
+        with_warnings(&mut out, &warnings);
+        Ok(out)
+    }
+
+    /// `core.discovery.connected_clients`: the organizations below with
+    /// their own connection to an integration, for a per-client import
+    /// (sc-408). Clients that switched discovery off, or have Assets and
+    /// CMDB off, are skipped with the reason.
+    pub(crate) async fn discovery_connected_clients(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> Result<Json, Json> {
+        let integration = match &input["integration"] {
+            Json::String(s) if !s.trim().is_empty() => s.trim().to_owned(),
+            _ => {
+                return Err(error(
+                    "input",
+                    "integration is an integration's key, e.g. unifi",
+                ));
+            }
+        };
+        let base = id(input, "org_id")?.unwrap_or(org_id);
+        let subtree = self.subtree(org_id).await?;
+        if !subtree.contains(&base) {
+            return Err(error("not_found", "there's no such organization here"));
+        }
+        let below: Vec<Uuid> = self
+            .subtree(base)
+            .await?
+            .into_iter()
+            .filter(|o| *o != base)
+            .collect();
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let found: Vec<(Uuid, String, Vec<String>)> = sqlx::query_as(
+            "SELECT o.id, o.name, array_agg(c.key ORDER BY c.key) \
+               FROM connections c \
+               JOIN integrations i ON i.id = c.integration_id \
+               JOIN organizations o ON o.id = c.org_id \
+              WHERE c.org_id = ANY ($1) AND i.key = $2 \
+              GROUP BY o.id, o.name ORDER BY lower(o.name), o.id",
+        )
+        .bind(&below)
+        .bind(&integration)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(internal)?;
+        let mut allowed = Vec::with_capacity(found.len());
+        for (org, ..) in &found {
+            allowed.push(
+                huxley_agent_gateway::scans::settings(&mut tx, *org)
+                    .await
+                    .map_err(internal)?
+                    .client_allowed,
+            );
+        }
+        tx.commit().await.map_err(internal)?;
+        let mut clients = Vec::new();
+        let mut skipped = Vec::new();
+        for ((org, name, keys), allowed) in found.into_iter().zip(allowed) {
+            if !self.module_on(huxley_cmdb::MODULE, org).await? {
+                skipped.push(json!({ "orgId": org, "name": name, "reason": "Assets and CMDB is turned off" }));
+            } else if !allowed {
+                skipped.push(json!({
+                    "orgId": org, "name": name,
+                    "reason": "the client has switched network discovery off in its portal",
+                }));
+            } else {
+                clients.push(json!({ "orgId": org, "name": name, "connections": keys }));
+            }
+        }
+        Ok(json!({ "clients": clients, "skipped": skipped }))
     }
 
     /// `core.discovery.reconcile`: a scan's kept results, matched again.

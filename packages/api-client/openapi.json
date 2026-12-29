@@ -470,7 +470,7 @@
 			},
 			"put": {
 				"tags": ["portal"],
-				"summary": "Switches network discovery off for your company, or back on\n(`portal.agent:manage`). Off wins over your provider's setup: scans not\nyet started are cancelled at once, no new ones run, and your devices\nrefuse them themselves once your provider signs its next policy.",
+				"summary": "Switches network discovery off for your company, or back on\n(`portal.agent:manage`). Off means no network discovery for you,\nwhatever the source, and wins over your provider's setup: scans not\nyet started are cancelled at once, no new ones run, imports into your\norganization are refused, and your devices refuse scans themselves once\nyour provider signs its next policy.",
 				"operationId": "portal_set_agent_discovery",
 				"requestBody": {
 					"content": {
@@ -70926,7 +70926,7 @@
 					},
 					"via": {
 						"type": "string",
-						"description": "`lldp`, `cdp` or `fdb`."
+						"description": "`lldp`, `cdp`, `fdb` or `api` (a controller's API said so)."
 					},
 					"vlan": {
 						"type": ["integer", "null"],
@@ -71520,7 +71520,7 @@
 					},
 					"via": {
 						"type": "string",
-						"description": "`lldp`, `cdp` or `fdb`."
+						"description": "`lldp`, `cdp`, `fdb` or `api` (a controller's API said so)."
 					},
 					"vlan": {
 						"type": ["integer", "null"],
@@ -85988,7 +85988,7 @@
 				"properties": {
 					"allowed": {
 						"type": "boolean",
-						"description": "You allow it. Off: no scans run on your networks, whatever your\nprovider has set up."
+						"description": "You allow it. Off: no network discovery for you, whatever your\nprovider has set up: no scans run on your networks, and nothing is\nimported (from DHCP servers, network controllers or anything else)."
 					},
 					"canManage": {
 						"type": "boolean",

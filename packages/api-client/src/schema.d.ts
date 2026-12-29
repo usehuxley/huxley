@@ -208,9 +208,11 @@ export interface paths {
 		get: operations['portal_agent_discovery'];
 		/**
 		 * Switches network discovery off for your company, or back on
-		 *     (`portal.agent:manage`). Off wins over your provider's setup: scans not
-		 *     yet started are cancelled at once, no new ones run, and your devices
-		 *     refuse them themselves once your provider signs its next policy.
+		 *     (`portal.agent:manage`). Off means no network discovery for you,
+		 *     whatever the source, and wins over your provider's setup: scans not
+		 *     yet started are cancelled at once, no new ones run, imports into your
+		 *     organization are refused, and your devices refuse scans themselves once
+		 *     your provider signs its next policy.
 		 */
 		put: operations['portal_set_agent_discovery'];
 		post?: never;
@@ -27287,7 +27289,7 @@ export interface components {
 			name: string;
 			/** @description The other end's port. */
 			remotePort?: string | null;
-			/** @description `lldp`, `cdp` or `fdb`. */
+			/** @description `lldp`, `cdp`, `fdb` or `api` (a controller's API said so). */
 			via: string;
 			/** Format: int32 */
 			vlan?: number | null;
@@ -27558,7 +27560,7 @@ export interface components {
 			sourcePort?: string | null;
 			target: string;
 			targetPort?: string | null;
-			/** @description `lldp`, `cdp` or `fdb`. */
+			/** @description `lldp`, `cdp`, `fdb` or `api` (a controller's API said so). */
 			via: string;
 			/** Format: int32 */
 			vlan?: number | null;
@@ -34028,8 +34030,9 @@ export interface components {
 		};
 		PortalDiscovery: {
 			/**
-			 * @description You allow it. Off: no scans run on your networks, whatever your
-			 *     provider has set up.
+			 * @description You allow it. Off: no network discovery for you, whatever your
+			 *     provider has set up: no scans run on your networks, and nothing is
+			 *     imported (from DHCP servers, network controllers or anything else).
 			 */
 			allowed: boolean;
 			/** @description Whether you may switch it off or on. */
