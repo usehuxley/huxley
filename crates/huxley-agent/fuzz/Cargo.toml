@@ -1,0 +1,31 @@
+# Fuzz targets for the agent's parsers of hostile LAN input (ADR-158).
+#
+#   cargo +nightly fuzz run snmp_response
+#
+# A workspace of its own, so `cargo build --workspace` and `cargo deny`
+# leave it (and libfuzzer-sys) out.
+[package]
+name = "huxley-agent-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+huxley-agent = { path = ".." }
+huxley-agent-proto = { path = "../../huxley-agent-proto" }
+serde_json = "1"
+
+[[bin]]
+name = "snmp_response"
+path = "fuzz_targets/snmp_response.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

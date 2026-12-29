@@ -99,6 +99,51 @@ test.describe('credential vault', () => {
 		await expect(page.getByRole('tabpanel').getByText('No passwords yet')).toBeVisible();
 	});
 
+	test('an SNMP credential shows its settings, never its keys', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const client = await setUp(stamp);
+		await signIn(page);
+		await gotoHydrated(page, `/clients/${client}?tab=vault`);
+		const panel = page.getByRole('tabpanel');
+		await expect(async () => {
+			await panel.getByRole('button', { name: 'Add', exact: true }).click();
+			await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
+		}).toPass({ timeout: 15_000 });
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Name', { exact: true }).fill('Switches');
+		await dialog.getByLabel('Kind').selectOption('snmp');
+		await expect(dialog.getByLabel('Secret', { exact: true })).toHaveCount(0);
+		await dialog.getByLabel('SNMPv3 User').fill('huxley');
+		await dialog.getByLabel('Authentication', { exact: true }).selectOption('sha512');
+		await dialog.getByLabel('Authentication Key').fill(`auth-${stamp}`);
+		await dialog.getByLabel('Privacy', { exact: true }).selectOption('aes256');
+		// A key that's too short is refused where it was typed.
+		await dialog.getByLabel('Privacy Key').fill('short');
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(dialog.getByText(/8 to 128 characters/)).toBeVisible();
+		await dialog.getByLabel('Privacy Key').fill(`priv-${stamp}`);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Added.')).toBeVisible();
+
+		const list = page.getByRole('list', { name: 'Passwords' });
+		await expect(list).toContainText('SNMP v3 · Authentication and privacy · SHA-512 · AES-256');
+		await expect(page.locator('body')).not.toContainText(`auth-${stamp}`);
+		await list.getByRole('button', { name: 'Reveal the secret of Switches' }).click();
+		await page.getByLabel('Reason').fill('Checking the switch');
+		await page.getByRole('dialog').getByRole('button', { name: 'Reveal' }).click();
+		await expect(page.getByTestId('vault-secret')).toContainText(
+			`Authentication key: auth-${stamp}`
+		);
+		await expect(page.getByTestId('vault-secret')).toContainText(`Privacy key: priv-${stamp}`);
+
+		// The protocol changes, the keys stay.
+		await page.getByRole('button', { name: 'Edit Switches' }).click();
+		await page.getByRole('dialog').getByLabel('Privacy', { exact: true }).selectOption('aes128');
+		await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('Saved.')).toBeVisible();
+		await expect(list).toContainText('SHA-512 · AES-128');
+	});
+
 	test('a file a client sends is saved to the vault and downloaded', async ({ page }) => {
 		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 		const client = await setUp(stamp);

@@ -37,6 +37,7 @@ toml.workspace = true
 tonic.workspace = true
 tokio-util.workspace = true
 socket2.workspace = true
+snmp2.workspace = true
 tokio-stream.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -68,11 +69,14 @@ huxley-agent-gateway.workspace = true
 huxley-agent-release.workspace = true
 huxley-auth.workspace = true
 huxley-core.workspace = true
+huxley-discovery.workspace = true
 huxley-orgs.workspace = true
+huxley-vault.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
 sqlx.workspace = true
 tempfile.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

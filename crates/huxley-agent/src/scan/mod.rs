@@ -15,9 +15,10 @@
 //!
 //! Methods ([`METHODS`]): the neighbour tables ([`neighbours`]), the nudge
 //! and TCP connects ([`probe`]), ICMP echo where the system allows it
-//! ([`icmp`]), and what devices say about themselves over mDNS, SSDP and
-//! `NetBIOS` ([`services`]). Every probe takes a turn from one budget
-//! ([`rate`]).
+//! ([`icmp`]), what devices say about themselves over mDNS, SSDP and
+//! `NetBIOS` ([`services`]), and SNMP with the job's credentials
+//! ([`snmp`], read-only, its answers decoded by [`snmp_decode`]). Every
+//! probe takes a turn from one budget ([`rate`]).
 
 pub mod icmp;
 pub mod link;
@@ -27,6 +28,8 @@ pub mod netbios;
 pub mod probe;
 pub mod rate;
 pub mod services;
+pub mod snmp;
+pub mod snmp_decode;
 pub mod ssdp;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,7 +58,10 @@ pub const METHODS: &[Method] = &[
     Method::Mdns,
     Method::Ssdp,
     Method::Netbios,
+    Method::Snmp,
 ];
+/// Hosts asked over SNMP at once (each one request at a time).
+const SNMP_HOSTS_AT_ONCE: usize = 16;
 /// Hosts in one piece of results.
 const HOSTS_PER_CHUNK: usize = 200;
 /// Ports tried first on an address nothing else has heard from (off the
@@ -240,6 +246,7 @@ struct Seen {
     server: Option<(u16, String)>,
     /// What it said about itself over mDNS, SSDP or `NetBIOS`.
     heard: services::Heard,
+    snmp: Option<discovery::Snmp>,
 }
 
 impl Seen {
@@ -248,6 +255,7 @@ impl Seen {
             || self.rtt_ms.is_some()
             || !self.open.is_empty()
             || self.answered
+            || self.snmp.is_some()
             || !self.heard.is_empty()
     }
 }
@@ -409,6 +417,14 @@ async fn scan(
                 !methods.contains(&Method::Nudge),
             )
             .await;
+        }
+        if methods.contains(&Method::Snmp) {
+            if job.snmp.is_empty() {
+                skipped.push(Method::Snmp.as_str().into());
+            } else {
+                ran.push(Method::Snmp.as_str().into());
+                snmp_sweep(&job, &targets, &plan, &own, &attached, &found, &limiter).await;
+            }
         }
         if services::METHODS.iter().any(|m| methods.contains(m)) {
             // Last, so node status goes to every host the others found.
@@ -583,6 +599,63 @@ async fn tcp_sweep(
     while tasks.join_next().await.is_some() {}
 }
 
+/// SNMP: the hosts something else found, and the addresses the job says
+/// answered SNMP before, each with the job's credentials in order (the
+/// one that answered there before first).
+async fn snmp_sweep(
+    job: &ScanJob,
+    targets: &[IpAddr],
+    plan: &Plan,
+    own: &[IpAddr],
+    attached: &[IpNet],
+    found: &Arc<Mutex<Found>>,
+    limiter: &Arc<rate::Limiter>,
+) {
+    let hints = snmp::hints(&job.snmp_known);
+    let mut hosts: BTreeSet<IpAddr> = found.lock().map_or_default(|f| {
+        f.seen
+            .iter()
+            .filter(|(_, s)| s.alive())
+            .map(|(ip, _)| *ip)
+            .collect()
+    });
+    hosts.extend(
+        hints
+            .keys()
+            .filter(|ip| targets.contains(ip) && plan.permits(**ip, own, attached)),
+    );
+    let credentials = Arc::new(job.snmp.clone());
+    let hints = Arc::new(hints);
+    let slots = Arc::new(tokio::sync::Semaphore::new(
+        SNMP_HOSTS_AT_ONCE.min(usize::try_from(job.max_concurrency.max(1)).unwrap_or(1)),
+    ));
+    let mut tasks = tokio::task::JoinSet::new();
+    for ip in hosts {
+        let Ok(permit) = slots.clone().acquire_owned().await else {
+            return;
+        };
+        let (credentials, hints, limiter, found) = (
+            credentials.clone(),
+            hints.clone(),
+            limiter.clone(),
+            found.clone(),
+        );
+        tasks.spawn(async move {
+            let _permit = permit;
+            let addr = std::net::SocketAddr::new(ip, snmp::PORT);
+            let first = hints.get(&ip).map(String::as_str);
+            if let Some(answer) =
+                snmp::ask(addr, &credentials, first, &limiter, snmp::Timing::default()).await
+                && let Ok(mut f) = found.lock()
+            {
+                f.with(ip, |s| s.snmp = Some(answer));
+            }
+        });
+        while tasks.try_join_next().is_some() {}
+    }
+    while tasks.join_next().await.is_some() {}
+}
+
 /// The hosts that showed themselves, as the results schema has them.
 fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -> Vec<Host> {
     seen.iter()
@@ -624,7 +697,7 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
                     server: Some(server.clone()),
                     title: None,
                 }),
-            ..Host::default()
+            snmp: s.snmp.clone(),
         })
         .collect()
 }
@@ -632,12 +705,21 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
 /// The results in pieces the gateway takes: the first carries the refused
 /// ranges and notes, the last says it's the last. Never none.
 fn chunks(scan_id: Uuid, hosts: &[Host], refused: &[String], notes: &[String]) -> Vec<ScanItem> {
-    let mut groups: Vec<Vec<Host>> = hosts
-        .chunks(HOSTS_PER_CHUNK)
-        .map(<[Host]>::to_vec)
-        .collect();
-    if groups.is_empty() {
-        groups.push(Vec::new());
+    // At most HOSTS_PER_CHUNK hosts, and room for the refused ranges and
+    // notes (64 of each) below the gateway's limit: SNMP makes some hosts
+    // big.
+    let budget = discovery::MAX_CHUNK_BYTES - 64 * 1024;
+    let mut groups: Vec<Vec<Host>> = vec![Vec::new()];
+    let mut size = 0;
+    for host in hosts {
+        let bytes = serde_json::to_vec(host).map_or(budget, |b| b.len() + 1);
+        let group = groups.last_mut().expect("never empty");
+        if !group.is_empty() && (group.len() >= HOSTS_PER_CHUNK || size + bytes > budget) {
+            groups.push(Vec::new());
+            size = 0;
+        }
+        groups.last_mut().expect("never empty").push(host.clone());
+        size += bytes;
     }
     let n = groups.len();
     groups
@@ -710,6 +792,25 @@ mod tests {
             assert_eq!(parsed.refused_ranges.is_empty(), i != 0);
             assert_eq!(parsed.notes.is_empty(), i != 0);
         }
+        // Big SNMP hosts: pieces by size too.
+        let big = snmp_decode::tests::big_switch();
+        let hosts: Vec<Host> = (0..12)
+            .map(|i| Host {
+                snmp: Some(big.clone()),
+                ..host(&format!("10.2.0.{}", i + 1))
+            })
+            .collect();
+        let pieces = chunks(id, &hosts, &[], &[]);
+        assert!(pieces.len() > 1);
+        let mut all = 0;
+        for piece in &pieces {
+            let ScanItem::Chunk { json, .. } = piece else {
+                panic!("a report");
+            };
+            assert!(json.len() <= discovery::MAX_CHUNK_BYTES, "{}", json.len());
+            all += ScanResults::parse(json.as_bytes()).unwrap().hosts.len();
+        }
+        assert_eq!(all, 12);
     }
 
     /// Only what showed itself becomes a host; MACs come from the
@@ -787,6 +888,8 @@ mod tests {
             rate_pps: 1000,
             max_duration_secs: 30,
             max_concurrency: 4,
+            snmp: Vec::new(),
+            snmp_known: BTreeMap::new(),
         };
         let abilities = Abilities {
             icmp: false,
@@ -833,6 +936,11 @@ mod tests {
     fn lab() {
         let nets = std::env::var("HUXLEY_DISCOVERY_LAB_NETS").expect("HUXLEY_DISCOVERY_LAB_NETS");
         let expect = std::env::var("HUXLEY_DISCOVERY_LAB_EXPECT").unwrap_or_default();
+        // SNMP credentials, as `[["slot", {credential}], ...]`.
+        let snmp_credentials: Vec<(String, huxley_agent_proto::scan::SnmpCredential)> =
+            std::env::var("HUXLEY_DISCOVERY_LAB_SNMP")
+                .ok()
+                .map_or_default(|j| serde_json::from_str(&j).expect("HUXLEY_DISCOVERY_LAB_SNMP"));
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -876,6 +984,8 @@ mod tests {
                 rate_pps: 200,
                 max_duration_secs: 120,
                 max_concurrency: 32,
+                snmp: snmp_credentials.clone(),
+                snmp_known: BTreeMap::new(),
             };
             let net = Net { path, uid: None };
             let finished = scan(job, &net, &abilities, &CancellationToken::new()).await;
@@ -894,7 +1004,7 @@ mod tests {
         println!("lab: {status}, notes {notes:?}");
         for h in &hosts {
             println!(
-                "lab: {} macs {:?} adjacent {} tcp {:?} http {:?} mdns {:?} ssdp {:?} netbios {:?}",
+                "lab: {} macs {:?} adjacent {} tcp {:?} http {:?} mdns {:?} ssdp {:?} netbios {:?} snmp {:?}",
                 h.ip,
                 h.macs.iter().map(|m| m.mac.as_str()).collect::<Vec<_>>(),
                 h.l2_adjacent,
@@ -903,6 +1013,11 @@ mod tests {
                 h.mdns,
                 h.ssdp,
                 h.netbios,
+                h.snmp.as_ref().map(|s| (
+                    s.credential.as_deref(),
+                    s.sys_name.as_deref(),
+                    s.interfaces.len()
+                ))
             );
         }
         assert_eq!(status, "succeeded");
@@ -935,6 +1050,20 @@ mod tests {
             } else if let Some((ip, _)) = want.split_once('/') {
                 let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
                 assert!(!host.macs.is_empty(), "{want}: {host:?}");
+            } else if let Some((ip, name)) = want.split_once('~') {
+                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+                let snmp = host
+                    .snmp
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{want}: no SNMP: {host:?}"));
+                assert_eq!(snmp.sys_name.as_deref(), Some(name), "{want}: {snmp:?}");
+            } else if let Some((ip, slot)) = want.split_once('@') {
+                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+                let snmp = host
+                    .snmp
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{want}: no SNMP: {host:?}"));
+                assert_eq!(snmp.credential.as_deref(), Some(slot), "{want}: {snmp:?}");
             } else if let Some((ip, server)) = want.split_once('=') {
                 let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
                 let seen = host.http.as_ref().and_then(|x| x.server.as_deref());

@@ -1,0 +1,103 @@
+# The endpoint agent on macOS and Windows (moved out of ci.yml, sc-396).
+# macOS runners are scarce: a job no runner picks up is cancelled after a
+# while with no steps run. So on pull requests these jobs run only when
+# something they build changes (the agent crates, every workspace crate
+# they compile, the lockfile, the toolchain or this file), and
+# ci-retry.yml re-runs a job that no runner picked up. Pushes to main
+# always run them.
+#
+# The crate list is every workspace crate `cargo test -p huxley-agent`
+# and the other agent crates compile, dev-dependencies included. The
+# "Agent paths" job below fails when it drifts: a new dependency changes
+# some listed crate's Cargo.toml, so the check runs exactly then.
+name: Agent platforms
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "crates/huxley-agent*/**"
+      - "crates/huxley-auth/**"
+      - "crates/huxley-cmdb/**"
+      - "crates/huxley-core/**"
+      - "crates/huxley-crm/**"
+      - "crates/huxley-crypto/**"
+      - "crates/huxley-datasets/**"
+      - "crates/huxley-db/**"
+      - "crates/huxley-email/**"
+      - "crates/huxley-entity/**"
+      - "crates/huxley-hwf/**"
+      - "crates/huxley-mail/**"
+      - "crates/huxley-modules/**"
+      - "crates/huxley-notify/**"
+      - "crates/huxley-orgs/**"
+      - "crates/huxley-pdf-fonts/**"
+      - "crates/huxley-servicedesk/**"
+      - "crates/huxley-storage/**"
+      - "crates/huxley-testkit/**"
+      - "crates/huxley-vault/**"
+      - "migrations/**"
+      - "packages/ui/src/styles/theme.css"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - ".github/workflows/agent-platforms.yml"
+      - ".github/scripts/agent-paths.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-platforms-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: short
+
+jobs:
+  paths:
+    name: Agent paths
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.100"
+      # The paths above cover every workspace crate the jobs below build.
+      - run: python3 .github/scripts/agent-paths.py
+
+  agent-platforms:
+    name: Agent (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      # aws-lc-rs on Windows: use its prebuilt NASM objects.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.100"
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The endpoint agent builds and its own tests pass on each platform
+      # (the gateway tests, which need PostgreSQL, run on Linux).
+      - run: cargo build -p huxley-agent --locked
+      # On its own platform too: the Windows TPM crate's unsafe code (every
+      # block documented) is only compiled there.
+      - run: cargo clippy -p huxley-agent -p huxley-agent-tpm-win -p huxley-agent-gss -p huxley-agent-macos --locked -- -D warnings
+      - run: cargo clippy -p huxley-agent-macos --all-targets --locked -- -D warnings
+      - run: cargo test -p huxley-agent --lib --locked
+      - run: cargo test -p huxley-agent-tpm-win --locked
+      # GSSAPI loads at run time: macOS's GSS framework (sc-288).
+      - run: cargo test -p huxley-agent-gss --locked
+      # PAC files through CFNetwork, in the pac-eval child (sc-288).
+      - run: cargo test -p huxley-agent-macos --locked
+      - run: cargo test -p huxley-agent --test pac_eval --locked
+

@@ -1009,6 +1009,11 @@ mod tests {
         ("get", "/api/v1/security/mfa-policy", "who must use MFA"),
         (
             "get",
+            "/api/v1/discovery/snmp-credentials",
+            "SNMP vault items' names and settings, never their secrets",
+        ),
+        (
+            "get",
             "/api/v1/service-accounts/{id}/tokens",
             "token names and prefixes only",
         ),

@@ -5,6 +5,11 @@
 //!   default), set up its profiles and their collectors, and scan now.
 //! - `discovery:read`: see its scans, profiles, collectors and opt-in.
 //!
+//! A profile's SNMP credentials (slice D5) are vault items of kind `snmp`
+//! of the client or its provider. Adding one to a profile needs
+//! `vault:reveal` where it is: each scan reveals it (audited) to seal it
+//! to the collector.
+//!
 //! A profile's collectors are always its own organization's agent
 //! devices, so nobody at a client can point a scan at a device of the
 //! provider's (and `POST /discovery/scans` needs `discovery:manage` at the
@@ -51,6 +56,10 @@ pub fn routes() -> Router<AppState> {
             post(scan_discovery_profile),
         )
         .route("/discovery/collectors", get(list_discovery_collectors))
+        .route(
+            "/discovery/snmp-credentials",
+            get(list_discovery_snmp_credentials),
+        )
         .route(
             "/discovery/settings/{org_id}",
             get(get_discovery_settings).put(set_discovery_settings),
@@ -278,6 +287,41 @@ pub async fn list_discovery_profiles(
     Ok(Json(items))
 }
 
+/// The caller may reveal each SNMP credential a profile adds
+/// (`vault:reveal` where it is, with the vault module on there). The ones
+/// it already had stay without the check, so editing other settings
+/// doesn't need it.
+async fn may_use_snmp(
+    state: &AppState,
+    authed: &Authed,
+    org: Uuid,
+    items: &[Uuid],
+    already: &[Uuid],
+) -> ApiResult<()> {
+    let added: Vec<Uuid> = items
+        .iter()
+        .filter(|i| !already.contains(i))
+        .copied()
+        .collect();
+    if added.is_empty() {
+        return Ok(());
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let orgs = profiles::snmp_item_orgs(&mut tx, org, &added)
+        .await
+        .map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    for (_, item_org) in orgs {
+        require_module_at(state, huxley_vault::MODULE, item_org).await?;
+        authed
+            .require_at(state, permissions::VAULT_REVEAL, item_org)
+            .await?;
+    }
+    Ok(())
+}
+
 /// The organization a profile belongs to, once Assets and CMDB is on there
 /// and the caller holds `permission` there (404 otherwise, for reading).
 async fn profile_access(
@@ -341,6 +385,7 @@ pub async fn create_discovery_profile(
     authed
         .require_at(&state, permissions::DISCOVERY_MANAGE, org)
         .await?;
+    may_use_snmp(&state, &authed, org, &body.snmp_items, &[]).await?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -362,7 +407,13 @@ pub async fn update_discovery_profile(
     Path(id): Path<Uuid>,
     Json(body): Json<ProfileInput>,
 ) -> ApiResult<Json<Profile>> {
-    profile_access(&state, &authed, id, permissions::DISCOVERY_MANAGE).await?;
+    let org = profile_access(&state, &authed, id, permissions::DISCOVERY_MANAGE).await?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let before = profiles::get(&mut tx, id).await.map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    may_use_snmp(&state, &authed, org, &body.snmp_items, &before.snmp_items).await?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
@@ -445,4 +496,59 @@ pub async fn list_discovery_collectors(
         .map_err(map_discovery)?;
     tx.commit().await.map_err(db_err)?;
     Ok(Json(items))
+}
+
+/// The SNMP vault items a client's profiles can use: the client's own and
+/// its provider's (`discovery:read` at the client; only the items the
+/// caller may see in the vault, never their secrets).
+#[utoipa::path(get, path = "/api/v1/discovery/snmp-credentials", tag = "discovery", params(DiscoveryCollectorParams),
+    responses((status = 200, body = Vec<huxley_vault::Item>), (status = 404, body = ApiError, content_type = "application/problem+json")))]
+pub async fn list_discovery_snmp_credentials(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(params): Query<DiscoveryCollectorParams>,
+) -> ApiResult<Json<Vec<huxley_vault::Item>>> {
+    require_module_at(&state, MODULE, params.org_id).await?;
+    authed
+        .require_at(&state, permissions::DISCOVERY_READ, params.org_id)
+        .await
+        .map_err(|_| ApiError::not_found())?;
+    if crate::module_routes::require_module(&state, huxley_vault::MODULE)
+        .await
+        .is_err()
+    {
+        return Ok(Json(Vec::new()));
+    }
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(db_err)?;
+    let orgs = profiles::snmp_orgs(&mut tx, params.org_id)
+        .await
+        .map_err(map_discovery)?;
+    tx.commit().await.map_err(db_err)?;
+    let Ok(scope) = authed
+        .module_scope(&state, permissions::VAULT_READ, huxley_vault::MODULE)
+        .await
+    else {
+        return Ok(Json(Vec::new()));
+    };
+    let mut tx = begin_scoped(&state.db, &scope).await.map_err(db_err)?;
+    let mut out = Vec::new();
+    for org in orgs {
+        out.extend(
+            huxley_vault::list(
+                &mut tx,
+                &huxley_vault::Filter {
+                    q: None,
+                    org_id: Some(org),
+                    kind: Some("snmp".into()),
+                    limit: 200,
+                },
+            )
+            .await
+            .map_err(crate::vault_routes::map)?,
+        );
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(Json(out))
 }

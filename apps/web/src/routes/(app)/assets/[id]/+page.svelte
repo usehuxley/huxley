@@ -174,6 +174,9 @@
 											type="submit"
 											class="text-fg-subtle hover:text-fg"
 											aria-label="Remove: {relationLabel(r.kind, r.direction)} {r.otherName}"
+											title={r.source
+												? "Discovery won't add it back until it's allowed again on its Topology tab"
+												: undefined}
 										>
 											<X size={14} />
 										</button>

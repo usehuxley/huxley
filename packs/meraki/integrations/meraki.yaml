@@ -1,0 +1,137 @@
+openapi: 3.0.3
+info:
+  title: Cisco Meraki Dashboard
+  version: v1
+  description: >-
+    Organizations, networks, devices and clients in the Meraki Dashboard,
+    through its API (v1). Turn on API access for the organization
+    (Organization → Settings → Dashboard API access), then make an API key
+    under My Profile → API keys, as a user who can read the organizations
+    you'll import. Read-only access is enough. Use the regional server for
+    your dashboard if it isn't api.meraki.com (e.g. api.meraki.ca, or
+    api.meraki.cn for China).
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: api.meraki.com
+        description: The Dashboard API's host, e.g. api.meraki.com
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: A Meraki Dashboard API key.
+  parameters:
+    organizationId: { name: organizationId, in: path, required: true, description: The organization's ID, schema: { type: string } }
+    networkId: { name: networkId, in: path, required: true, description: "The network's ID, e.g. L_123456789012345678 or N_123456789012345678", schema: { type: string } }
+    perPage: { name: perPage, in: query, description: How many a page, schema: { type: integer, minimum: 3 } }
+    startingAfter: { name: startingAfter, in: query, description: The page after this token (from the Link header), schema: { type: string } }
+  schemas:
+    Organization:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        url: { type: string }
+    Network:
+      type: object
+      properties:
+        id: { type: string }
+        organizationId: { type: string }
+        name: { type: string }
+        productTypes: { type: array, items: { type: string } }
+        timeZone: { type: string }
+        tags: { type: array, items: { type: string } }
+    Device:
+      type: object
+      properties:
+        name: { type: string }
+        serial: { type: string, description: "e.g. Q2XX-XXXX-XXXX" }
+        mac: { type: string }
+        model: { type: string, description: "e.g. MS225-48FP, MR46, MX68, MV12" }
+        productType: { type: string, description: "appliance, switch, wireless, camera, sensor, cellularGateway, …" }
+        lanIp: { type: string }
+        wan1Ip: { type: string }
+        firmware: { type: string }
+        networkId: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        tags: { type: array, items: { type: string } }
+    Client:
+      type: object
+      properties:
+        id: { type: string }
+        mac: { type: string }
+        ip: { type: string }
+        ip6: { type: string }
+        description: { type: string }
+        dhcpHostname: { type: string }
+        mdnsName: { type: string }
+        manufacturer: { type: string }
+        os: { type: string }
+        user: { type: string }
+        vlan: { type: string }
+        ssid: { type: string }
+        switchport: { type: string, description: The switch port a wired client is on }
+        recentDeviceSerial: { type: string, description: The Meraki device it was last seen through }
+        recentDeviceName: { type: string }
+        recentDeviceMac: { type: string }
+        recentDeviceConnection: { type: string, description: Wired or Wireless }
+        firstSeen: { type: string }
+        lastSeen: { type: string }
+        status: { type: string, description: Online or Offline }
+security: [{ apiKey: [] }]
+paths:
+  /organizations:
+    get:
+      operationId: listOrganizations
+      summary: List organizations
+      description: The organizations the API key can reach.
+      tags: [Organizations]
+      parameters:
+        - { $ref: "#/components/parameters/perPage" }
+        - { $ref: "#/components/parameters/startingAfter" }
+      responses:
+        "200":
+          description: The organizations
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Organization" } } } }
+  /organizations/{organizationId}/networks:
+    get:
+      operationId: listNetworks
+      summary: List an organization's networks
+      tags: [Networks]
+      parameters:
+        - { $ref: "#/components/parameters/organizationId" }
+        - { $ref: "#/components/parameters/perPage" }
+        - { $ref: "#/components/parameters/startingAfter" }
+      responses:
+        "200":
+          description: The networks
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Network" } } } }
+  /networks/{networkId}/devices:
+    get:
+      operationId: listNetworkDevices
+      summary: List a network's devices
+      tags: [Devices]
+      parameters:
+        - { $ref: "#/components/parameters/networkId" }
+      responses:
+        "200":
+          description: The devices
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Device" } } } }
+  /networks/{networkId}/clients:
+    get:
+      operationId: listNetworkClients
+      summary: List a network's clients
+      description: The clients seen on the network in the last timespan.
+      tags: [Clients]
+      parameters:
+        - { $ref: "#/components/parameters/networkId" }
+        - { name: timespan, in: query, description: "Seconds to look back (at most 2678400, 31 days; default 86400)", schema: { type: integer, minimum: 1, maximum: 2678400 } }
+        - { $ref: "#/components/parameters/perPage" }
+        - { $ref: "#/components/parameters/startingAfter" }
+      responses:
+        "200":
+          description: The clients
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Client" } } } }

@@ -605,4 +605,64 @@ async fn the_topology_map_is_read_by_the_people_who_may() {
         (json!("SW-D6"), json!("Gi1/0/12"), json!(20), json!("fdb")),
         "{network}"
     );
+    // With the switch approved too, discovery relates them. Someone deletes
+    // that relationship: it stays deleted, and the map lists the block.
+    s.ok(
+        &s.owner,
+        "POST",
+        &format!("/api/v1/discovery/devices/{sw}/approve"),
+        Some(json!({})),
+    )
+    .await;
+    let rel: Uuid = sqlx::query_scalar(
+        "SELECT id FROM cmdb_relationships WHERE org_id = $1 AND kind = 'connects_to' AND source = 'huxley_discovery'",
+    )
+    .bind(client)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "DELETE",
+            &format!("/api/v1/asset-relationships/{rel}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let map = s
+        .ok(
+            &reader,
+            "GET",
+            &format!("/api/v1/discovery/topology?orgId={client}"),
+            None,
+        )
+        .await;
+    let block = map["blocked"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(map["blocked"][0]["source"], "huxley_discovery");
+    let to_ap = map["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["target"] == json!(ap.to_string()))
+        .unwrap();
+    assert_eq!(to_ap["blocked"], true);
+    // Allowing it again takes asset:write there; then it's back at once.
+    let uri = format!("/api/v1/discovery/topology/blocks/{block}");
+    let (status, _) = s.call(&reader, "DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s.call(&outsider, "DELETE", &uri, None).await;
+    assert!(!status.is_success(), "{status}");
+    let (status, _) = s.call(&s.owner, "DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let back: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cmdb_relationships WHERE org_id = $1 AND kind = 'connects_to' AND source = 'huxley_discovery'",
+    )
+    .bind(client)
+    .fetch_one(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(back, 1);
+    let (status, _) = s.call(&s.owner, "DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

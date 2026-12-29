@@ -175,6 +175,16 @@ If the destination fails, the stream keeps its place, backs off (up to 10 minute
 
 Streams go out through the same egress rules as workflow steps. A destination on a private network has to be allowed with `engine.egress.private_hosts` or `engine.egress.allow_private` (see [Workflows](configuration.md#workflows)).
 
+## When jobs wait for workers
+
+Runs, timers, schedules and run timeouts all move through the job queue, and only worker processes take jobs from it. If the workers are down, stuck or too few, due jobs pile up.
+
+- **Engine → Overview** warns everyone who can see workflows once the oldest due job has waited more than a minute: **Workflow jobs are waiting for workers**.
+- **Settings → Workflow Jobs** (`platform:jobs:manage`) has a **Queue** card. It shows the jobs waiting and running for each kind, and the oldest wait. Worker pools can take only some kinds (`HUXLEY_ENGINE__KINDS`), so one stalled kind points to its pool.
+- With telemetry export on, the `huxley.jobs.oldest_due` gauge and the `HuxleyJobsDelayed` and `HuxleyJobsWaiting` alerts report the same wait (see [Observability](observability.md)).
+
+The API doesn't run these jobs itself while workers are away. The one exception is an approval past its expiry: deciding it in Huxley or the portal expires it on the spot.
+
 ## Retry jobs set aside
 
 A workflow job that keeps failing for reasons outside the workflow, such as the database or a worker crashing, is set aside rather than retried forever. You need permission to see and retry failed jobs (`platform:jobs:manage`).

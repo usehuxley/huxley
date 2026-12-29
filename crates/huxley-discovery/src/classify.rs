@@ -44,6 +44,38 @@ pub struct Classification {
     pub evidence: Vec<Evidence>,
 }
 
+/// Signals only SNMP gives.
+pub const SNMP_SIGNALS: &[&str] = &[
+    "sys_services",
+    "sys_object_id",
+    "sys_descr",
+    "snmp_mib",
+    "interfaces",
+    "entity",
+    "storage",
+];
+
+impl Classification {
+    /// Whether SNMP backs it.
+    pub fn from_snmp(&self) -> bool {
+        self.evidence
+            .iter()
+            .any(|e| SNMP_SIGNALS.contains(&e.signal.as_str()))
+    }
+
+    /// What to keep for a device seen again: a scan that heard no SNMP
+    /// (its credentials failed, or the profile left SNMP out) doesn't
+    /// downgrade a classification SNMP made more sure. Anything else, the
+    /// new scan's.
+    #[must_use]
+    pub fn keep_over(self, before: Option<Self>, answered_snmp: bool) -> Self {
+        match before {
+            Some(b) if !answered_snmp && b.from_snmp() && b.confidence > self.confidence => b,
+            _ => self,
+        }
+    }
+}
+
 /// A private enterprise number's vendor, and the type its devices usually
 /// are (if they're mostly one kind).
 #[derive(Debug, Clone, Copy)]
@@ -477,6 +509,51 @@ pub fn classify(o: &Observed) -> Classification {
         score.add("ups", 60, "snmp_mib", "answers the UPS MIB");
     }
 
+    // ENTITY-MIB: what the chassis says it is.
+    let chassis: Vec<String> = o
+        .snmp()
+        .flat_map(|s| s.entity.iter())
+        .filter(|e| e.class.as_deref() == Some("chassis"))
+        .flat_map(|e| [e.descr.clone(), e.model.clone(), e.name.clone()])
+        .flatten()
+        .map(|t| t.to_lowercase())
+        .collect();
+    if let Some((word, ty, weight)) = chassis.iter().find_map(|t| {
+        TEXT_HINTS
+            .iter()
+            .find(|(w, ..)| mentions(t, w))
+            .map(|(w, ty, weight)| (*w, *ty, *weight))
+    }) {
+        score.add(
+            ty,
+            weight,
+            "entity",
+            format!("its chassis mentions \"{word}\""),
+        );
+    }
+
+    // HOST-RESOURCES: a box that answers it with large volumes and no
+    // printer or switch signs is a NAS (or a server, which the agent
+    // covers).
+    let volumes: u64 = o
+        .snmp()
+        .flat_map(|s| s.storage.iter())
+        .filter_map(|v| v.size_bytes)
+        .filter(|b| *b >= 100 * 1024 * 1024 * 1024)
+        .count()
+        .try_into()
+        .unwrap_or(u64::MAX);
+    if volumes > 0
+        && (o.open_tcp.contains(&445) || o.open_tcp.contains(&2049) || o.open_tcp.contains(&5000))
+    {
+        score.add(
+            "nas",
+            30,
+            "storage",
+            format!("{volumes} large volume(s) and file sharing"),
+        );
+    }
+
     for (port, ty, weight) in PORT_HINTS {
         if o.open_tcp.contains(port) {
             score.add(ty, *weight, "port", format!("TCP {port} open"));
@@ -578,5 +655,48 @@ pub fn classify(o: &Observed) -> Classification {
         type_key: top.to_owned(),
         confidence,
         evidence,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn class(type_key: &str, confidence: u8, signal: &str) -> Classification {
+        Classification {
+            type_key: type_key.into(),
+            confidence,
+            evidence: vec![Evidence {
+                signal: signal.into(),
+                detail: String::new(),
+                type_key: type_key.into(),
+                weight: confidence,
+            }],
+        }
+    }
+
+    #[test]
+    fn snmp_classifications_are_not_downgraded_by_quiet_scans() {
+        let sure = class("switch", 90, "sys_object_id");
+        let weak = class("unknown_device", 20, "port");
+        assert_eq!(
+            weak.clone().keep_over(Some(sure.clone()), false).type_key,
+            "switch"
+        );
+        // A scan that heard SNMP decides afresh.
+        assert_eq!(
+            weak.clone().keep_over(Some(sure.clone()), true).type_key,
+            "unknown_device"
+        );
+        // A guess that wasn't SNMP's gives way.
+        let guess = class("printer", 60, "port");
+        assert_eq!(
+            weak.clone().keep_over(Some(guess), false).type_key,
+            "unknown_device"
+        );
+        // Surer news wins.
+        let better = class("router", 95, "port");
+        assert_eq!(better.keep_over(Some(sure), false).type_key, "router");
+        assert_eq!(weak.keep_over(None, false).type_key, "unknown_device");
     }
 }

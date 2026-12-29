@@ -156,6 +156,25 @@
 		</nav>
 	</div>
 
+	{#if data.queue?.delayed}
+		<div
+			role="alert"
+			class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card bg-warning-soft px-3.5 py-2.5 text-[13.5px] text-warning"
+		>
+			<CircleAlert size={16} class="shrink-0" />
+			<p class="min-w-0 flex-1">
+				<span class="font-semibold">Workflow jobs are waiting for workers.</span>
+				The oldest has waited {duration(data.queue.oldestDueSecs * 1000)}. Runs, timers and
+				schedules wait with it until a worker is back.
+			</p>
+			{#if data.queue.detail}
+				<a href={resolve('/(app)/settings/jobs')} class="font-semibold hover:underline">
+					See the Queue
+				</a>
+			{/if}
+		</div>
+	{/if}
+
 	<ul class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="Engine numbers">
 		{#each tiles as tile (tile.label)}
 			<li class="rounded-card border border-border bg-surface px-4 py-3">

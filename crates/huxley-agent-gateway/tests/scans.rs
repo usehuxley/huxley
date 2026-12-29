@@ -179,7 +179,10 @@ impl Gw {
         let mut tx = self.tx().await;
         let job = scans::next_scan(&mut tx, &self.device).await.unwrap();
         tx.commit().await.unwrap();
-        job
+        job.map(|j| {
+            assert_eq!(j.secrets_json, None, "no SNMP here");
+            j.job_json
+        })
     }
 }
 
