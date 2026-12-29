@@ -8636,6 +8636,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/access-nodes/{id}/delegation-clients': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds a Google Workspace domain-wide delegation client by hand to the
+		 *     tenant `id` (a `google_workspace` tenant node): one authorized before
+		 *     the admin audit log's six months, which the sync can't find. The sync
+		 *     keeps it until the log shows it removed (ADR-161, sc-415).
+		 */
+		post: operations['add_delegation_client'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/assessments/{id}': {
 		parameters: {
 			query?: never;
@@ -20625,6 +20647,20 @@ export interface components {
 		 * @enum {string}
 		 */
 		AccessDataClassification: 'none' | 'public' | 'internal' | 'confidential' | 'restricted';
+		/**
+		 * @description A domain-wide delegation client added by hand (sc-415): one authorized
+		 *     before the admin audit log's six months, so the sync can't find it.
+		 */
+		AccessDelegationClientInput: {
+			/**
+			 * @description The service account's OAuth client ID (Admin console → Security →
+			 *     API controls → Domain-wide delegation).
+			 */
+			clientId: string;
+			name?: string | null;
+			/** @description The OAuth scopes it was granted. */
+			scopes: string[];
+		};
 		AccessEdge: {
 			/** Format: uuid */
 			fromNode: string;
@@ -20894,7 +20930,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		AccessNodeKind:
-			'identity' | 'app' | 'connection' | 'agent' | 'tenant' | 'system' | 'data_store';
+			| 'identity'
+			| 'app'
+			| 'connection'
+			| 'agent'
+			| 'tenant'
+			| 'system'
+			| 'data_store'
+			| 'role'
+			| 'group';
 		AccessNodeName: {
 			/** Format: uuid */
 			id: string;
@@ -20946,6 +20990,8 @@ export interface components {
 			edgesAdded: number;
 			/** Format: int64 */
 			edgesRemoved: number;
+			/** @description Users, groups and admin roles reported. */
+			identities: number;
 			nodesAdded: number;
 			/**
 			 * Format: int64
@@ -59331,6 +59377,31 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	add_delegation_client: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessDelegationClientInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessNode'];
+				};
 			};
 		};
 	};

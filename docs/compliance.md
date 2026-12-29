@@ -234,9 +234,9 @@ Reading vendor risk needs `grc:read` and `vendor:read`; keeping it needs `risk:m
 ### Fill the map
 
 - Click **Import From Huxley** to add what Huxley already knows: Huxley itself (it holds every connection's credentials), each **connection** the organization uses (its own and ones shared from your MSP), the API each one reaches, each **Huxley Agent** device and the device it runs on, the vendors in its [vendor-risk register](#vendor-risk), and its **SaaS tenant** and **application** assets. The auth mechanism, OAuth scopes, credential storage, tenancy and last use come from the connection; an agent's privilege comes from its ceiling and whether its key is in a TPM. Run it again at any time: it refreshes what Huxley knows, keeps what you set (owner, MFA, classification, criticality, notes), and disables nodes whose record is gone. A node the import disabled is enabled again when its record comes back (its page says **Disabled: its record is gone**); a node you disabled stays disabled.
-- The same click also reads the organization's **identity providers**, through its own connections to them (see [Read identity providers](#access-map-identity-providers) below): Entra ID enterprise apps and Google Workspace OAuth apps, with what they've been granted.
+- The same click also reads the organization's **identity providers**, through its own connections to them (see [Read identity providers](#access-map-identity-providers) below): Entra ID enterprise apps and Google Workspace OAuth apps, with what they've been granted, and the privileged users, groups and admin roles.
 - To refresh maps every night, install the **Compliance reminders** pack: its **Refresh access maps from Huxley** workflow runs the import at 2:00 for every organization whose map has been started (has at least one node). The **Refresh access maps** workflow step (`core.grc.access_map_sync`) does the same in your own workflows, for one organization or all of them.
-- Click **Add a Node** for anything else: identities (admins, service accounts), enterprise apps and OAuth apps no identity provider connection reports, tenants, systems and data stores.
+- Click **Add a Node** for anything else: identities no identity provider reports (service accounts, local admins), enterprise apps and OAuth apps no identity provider connection reports, tenants, systems and data stores.
 - Click **Add an Edge** (or **Add an Edge** on a node) to say how one node reaches another. On a node's page, the pencil beside an edge changes its **Privilege**, **Scopes** and **Used scopes**. An edge an import made and you changed is left as you set it by later imports.
 
 | Edge | Means | A compromise of the first node… |
@@ -251,7 +251,18 @@ Reading vendor risk needs `grc:read` and `vendor:read`; keeping it needs `risk:m
 
 Import From Huxley (and the nightly **Refresh access maps from Huxley**) reads each connection the organization **owns** to the **Microsoft Graph** integration (`msgraph`, Entra ID) or the **Google Workspace** integration (`googleworkspace`). Each one adds a **tenant** node, a node per app, and an edge from each app to the tenant: **Has scope on**, with the app's granted scopes and a privilege worked out from them. Only GET calls are made.
 
-**Entra ID** (the `huxley/msgraph` pack, 1.7.0 or later): every enterprise app (service principal) except Microsoft's own first-party apps that hold no grants.
+The privilege follows what the scopes allow. Read-only ones (`Directory.Read.All`, `AuditLog.Read.All`, `drive.readonly`) give **Read**. Permissions that can change who holds what (`Directory.ReadWrite.All`, `Directory.AccessAsUser.All`, `RoleManagement.ReadWrite.Directory`, `AppRoleAssignment.ReadWrite.All`, `Application.ReadWrite.All`, `User.ReadWrite.All`, Google's role management, full access) give **Owner**. Other tenant-wide write permissions and admin scopes give **Admin**, and the rest give **Write**. A Google domain-wide delegation client reaches every user's data, so it is one level higher than a user's grant of the same scopes.
+
+It also adds the **privileged identities**, so escalation paths run through people, not only apps:
+
+- A **Role** node per admin role someone holds over the whole tenant, with an edge **Has scope on** the tenant at the role's privilege. Global Administrator, Privileged Role Administrator, Privileged Authentication Administrator and Google's super admin are **Owner**. Reader roles are **Read**, and other administrator roles are **Admin**.
+- An **Identity** node per user holding a role (**Can act as** the role), and a **Group** node per group holding one, with its members (**Can act as** the group). A user's privilege is the highest of their roles. A role held only over an administrative unit or organizational unit is listed on the user's page, without an edge.
+- An app's **owners** (Entra ID), as users that **Can act as** the app: an owner can add a credential to it and sign in as it. An owner holding no role has no privilege of their own, so an owner of a powerful app shows up as an escalation path.
+- MFA: Google's 2-step verification enrollment. In Entra ID, a user who hasn't registered for MFA is **Not enforced**; registration alone doesn't say it's enforced, so registered users keep what you set.
+- The 500 most privileged users and 50 groups are mapped, with a warning when there are more. Only active role assignments count, not PIM-eligible ones.
+- When the roles can't be read (missing permissions or scopes), users, groups and roles stay as they were, and the import's message says why.
+
+**Entra ID** (the `huxley/msgraph` pack, 1.8.0 or later; 1.7.0 for apps only): every enterprise app (service principal) except Microsoft's own first-party apps that hold no grants.
 
 - **Application permissions** (app-role assignments) and **delegated permissions** (OAuth 2.0 permission grants, admin- and user-consented). Microsoft Graph permissions are named as they are (`User.Read.All`); other APIs' have the API's name first (`Office 365 Exchange Online: full_access_as_app`).
 - **Auth**: app-only when it has application permissions, delegated when only delegated ones, else SAML or OIDC sign-in from its single sign-on mode. **Admin consent** when an admin consented for everyone, or it has application permissions. **Multi-tenant** (credential held by the vendor) when another tenant owns the app.
@@ -264,19 +275,23 @@ Give the app registration behind the connection these **application permissions*
 | Permission | For |
 |---|---|
 | `Application.Read.All` | Enterprise apps, app registrations, their app-role assignments, owners and credentials' dates |
-| `Directory.Read.All` | Delegated permission grants and the tenant |
-| `AuditLog.Read.All` | Last sign-ins (with Entra ID P1 or P2) |
+| `Directory.Read.All` | Delegated permission grants, the tenant, admin roles, who holds them and their groups' members |
+| `AuditLog.Read.All` | Last sign-ins and MFA registration (with Entra ID P1 or P2) |
 
-**Google Workspace** (the `huxley/googleworkspace` pack): an OAuth client in a Google Cloud project with the Admin SDK API on; sign the connection in as a super admin. It asks for these scopes:
+**Google Workspace** (the `huxley/googleworkspace` pack, 1.1.0 or later for identities): an OAuth client in a Google Cloud project with the Admin SDK API on; sign the connection in as a super admin. It asks for these scopes:
 
 | Scope | For |
 |---|---|
 | `https://www.googleapis.com/auth/admin.directory.user.readonly` | The users |
 | `https://www.googleapis.com/auth/admin.directory.user.security` | Each user's OAuth tokens (`tokens.list`). Google has no read-only scope for this; Huxley only lists tokens |
+| `https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly` | Admin roles and who holds them |
+| `https://www.googleapis.com/auth/admin.directory.group.readonly` | The groups holding a role, and their members |
 | `https://www.googleapis.com/auth/admin.reports.audit.readonly` | Domain-wide delegation and token use, from the audit log |
 
-- An app node per **OAuth client** users have granted tokens to (up to 1,000 users are read), with the scopes granted across them and how many users have one.
-- **Domain-wide delegation** clients, from the admin audit log (`AUTHORIZE_API_CLIENT_ACCESS`, `REMOVE_API_CLIENT_ACCESS`): Google has no API that lists them. The audit log keeps six months, so a client authorized earlier doesn't show up until it's changed; one already on the map stays until the log shows it removed. Add older ones by hand.
+A connection signed in before the pack's 1.1.0 lacks the role-management and group scopes: sign it in again to grant them. Until then only super admins are mapped.
+
+- An app node per **OAuth client** users have granted tokens to, with the scopes granted across them and how many users have one. Each run reads 1,000 users' tokens. In a bigger domain, the next run goes on from where the last one stopped, and the map shows every user's tokens as last read. A user gone from the domain drops out when a pass over every user ends.
+- **Domain-wide delegation** clients, from the admin audit log (`AUTHORIZE_API_CLIENT_ACCESS`, `REMOVE_API_CLIENT_ACCESS`): Google has no API that lists them. The audit log keeps six months, so a client authorized earlier doesn't show up until it's changed; one already on the map stays until the log shows it removed. To add an older one, open the Google Workspace tenant's node and click **Add a Delegation Client**. Enter its client ID and scopes from the Admin console (**Security → API controls → Domain-wide delegation**). The sync keeps it the same way.
 - **Last use** and the APIs called, from the token audit log's recent events. A client not seen there keeps its last use.
 
 Neither provider reports which granted scopes an app has used, so **used scopes** stay as you set them.
