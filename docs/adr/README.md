@@ -156,3 +156,4 @@ Decisions that shape Huxley. Add a new ADR by copying `0000-template.md` with th
 | [157](0157-marketing-bounce-matching-and-mailer.md) | Marketing email: bounce reports matched to sends by VERP and Message-ID, its own mailer, and a DNS check | Accepted |
 | [158](0158-network-discovery.md) | Network discovery through Huxley Agents: a separate scan process, signed scan jobs, classification and matching on the server, and a review queue | Accepted |
 | [159](0159-graphql-integrations.md) | GraphQL APIs are integrations; `graphql.request` names one, and the editor browses its schema | Accepted |
+| [160](0160-access-map-blast-radius.md) | The access map: SaaS connections and endpoint agents as a graph, scored, with hub analysis, compromise simulation and privilege-escalation paths | Accepted |

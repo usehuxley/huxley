@@ -22367,6 +22367,286 @@
 				}
 			}
 		},
+		"/api/v1/grc/access-edges": {
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_access_edge",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessEdgeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessEdge"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/access-edges/{id}": {
+			"put": {
+				"tags": ["compliance"],
+				"summary": "Changes an edge. An imported edge changed by hand is no longer\nrefreshed by imports.",
+				"operationId": "update_access_edge",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessEdgeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessEdge"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["compliance"],
+				"operationId": "delete_access_edge",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
+		"/api/v1/grc/access-map": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "The organization's access map: nodes (highest score first) and edges,\neach with its score and reasons, the biggest hubs, and\nprivilege-escalation paths.",
+				"operationId": "get_access_map",
+				"parameters": [
+					{
+						"name": "orgId",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessMap"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/access-map/import": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "Adds or refreshes nodes and edges from Huxley's own records: Huxley\nitself, the connections the organization uses, its agent devices, its\nvendor-risk register and its `SaaS` tenant and application assets.",
+				"operationId": "import_access_map",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessImportInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessImportSummary"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/access-map/simulate": {
+			"post": {
+				"tags": ["compliance"],
+				"summary": "What a compromise of the given nodes reaches, with the cheapest path\nto each. Changes nothing.",
+				"operationId": "simulate_access_map",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessSimulationInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessSimulationResult"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/access-nodes": {
+			"post": {
+				"tags": ["compliance"],
+				"operationId": "create_access_node",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessNodeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"201": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessNode"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/grc/access-nodes/{id}": {
+			"get": {
+				"tags": ["compliance"],
+				"summary": "A node with its edges, what its compromise reaches, and the escalation\npaths through it.",
+				"operationId": "get_access_node",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessNodeDetail"
+								}
+							}
+						}
+					}
+				}
+			},
+			"put": {
+				"tags": ["compliance"],
+				"operationId": "update_access_node",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/AccessNodeInput"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/AccessNode"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": ["compliance"],
+				"summary": "Removes a node and its edges. An imported node comes back on the next\nimport; disable it instead to keep it out of the analysis.",
+				"operationId": "delete_access_node",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {}
+				}
+			}
+		},
 		"/api/v1/grc/assessments/{id}": {
 			"get": {
 				"tags": ["compliance"],
@@ -54679,6 +54959,996 @@
 					}
 				},
 				"additionalProperties": false
+			},
+			"AccessAuthMechanism": {
+				"type": "string",
+				"description": "How it signs in.",
+				"enum": [
+					"oauth_delegated",
+					"oauth_app_only",
+					"api_key",
+					"basic",
+					"bearer_token",
+					"service_account",
+					"saml_app",
+					"oidc_app",
+					"agent_certificate",
+					"certificate",
+					"ssh_key",
+					"password",
+					"none",
+					"unknown"
+				]
+			},
+			"AccessCredentialStorage": {
+				"type": "string",
+				"description": "Where its credential is kept.",
+				"enum": [
+					"huxley_vault",
+					"huxley_connection",
+					"vendor",
+					"local_device",
+					"hardware_backed",
+					"none",
+					"unknown"
+				]
+			},
+			"AccessCriticality": {
+				"type": "string",
+				"enum": ["low", "medium", "high", "critical"]
+			},
+			"AccessDataClassification": {
+				"type": "string",
+				"description": "The most sensitive data it reaches.",
+				"enum": ["none", "public", "internal", "confidential", "restricted"]
+			},
+			"AccessEdge": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"fromNode",
+					"toNode",
+					"kind",
+					"scopes",
+					"usedScopes",
+					"imported",
+					"score"
+				],
+				"properties": {
+					"fromNode": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"imported": {
+						"type": "boolean",
+						"description": "Made by an import (refreshed by the next one)."
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AccessEdgeKind"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"privilege": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessPrivilege"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"scopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"score": {
+						"$ref": "#/components/schemas/AccessScore"
+					},
+					"toNode": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"usedScopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"AccessEdgeInput": {
+				"type": "object",
+				"description": "An edge as given.",
+				"required": ["orgId", "fromNode", "toNode", "kind"],
+				"properties": {
+					"fromNode": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AccessEdgeKind"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"privilege": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessPrivilege"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"scopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"toNode": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"usedScopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			"AccessEdgeKind": {
+				"type": "string",
+				"description": "How one node reaches another.",
+				"enum": ["can_act_as", "has_scope_on", "stores_credential_for", "runs_on", "federates"]
+			},
+			"AccessEscalation": {
+				"type": "object",
+				"description": "A path from a low-privilege node to control of a high-privilege one.",
+				"required": ["from", "to", "toPrivilege", "cost", "path"],
+				"properties": {
+					"cost": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					},
+					"from": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"fromPrivilege": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessPrivilege"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"path": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessPathStep"
+						}
+					},
+					"to": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"toPrivilege": {
+						"$ref": "#/components/schemas/AccessPrivilege"
+					}
+				}
+			},
+			"AccessGained": {
+				"type": "string",
+				"description": "What a compromise gets of a node.",
+				"enum": ["read", "write", "control"]
+			},
+			"AccessHub": {
+				"type": "object",
+				"description": "A node's place in the graph (ADR-160 § Hub analysis).",
+				"required": [
+					"nodeId",
+					"outDegree",
+					"weightedOutDegree",
+					"inDegree",
+					"reached",
+					"controlled",
+					"impact"
+				],
+				"properties": {
+					"controlled": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"impact": {
+						"type": "number",
+						"format": "double"
+					},
+					"inDegree": {
+						"type": "integer",
+						"description": "Compromise edges arriving at it.",
+						"minimum": 0
+					},
+					"nodeId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"outDegree": {
+						"type": "integer",
+						"description": "Compromise edges leaving it.",
+						"minimum": 0
+					},
+					"reached": {
+						"type": "integer",
+						"description": "Nodes a compromise of it alone reaches, and controls.",
+						"minimum": 0
+					},
+					"weightedOutDegree": {
+						"type": "number",
+						"format": "double",
+						"description": "The values of the nodes those edges reach, weighted by what they give."
+					}
+				}
+			},
+			"AccessImportInput": {
+				"type": "object",
+				"required": ["orgId"],
+				"properties": {
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"AccessImportSummary": {
+				"type": "object",
+				"description": "What an import did.",
+				"required": ["nodesAdded", "nodesUpdated", "nodesDisabled", "edgesAdded", "edgesRemoved"],
+				"properties": {
+					"edgesAdded": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"edgesRemoved": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Imported edges no longer found.",
+						"minimum": 0
+					},
+					"nodesAdded": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"nodesDisabled": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Imported nodes whose record is gone, now disabled.",
+						"minimum": 0
+					},
+					"nodesUpdated": {
+						"type": "integer",
+						"minimum": 0
+					}
+				}
+			},
+			"AccessMap": {
+				"type": "object",
+				"description": "An organization's access map, scored and analysed.",
+				"required": ["orgId", "nodes", "edges", "hubs", "escalations", "summary"],
+				"properties": {
+					"edges": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessEdge"
+						}
+					},
+					"escalations": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessEscalation"
+						},
+						"description": "Paths from low-privilege nodes to control of admin or owner ones."
+					},
+					"hubs": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessHub"
+						},
+						"description": "The biggest hubs: most impact if compromised first."
+					},
+					"nodes": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessNode"
+						},
+						"description": "Highest score first."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"summary": {
+						"$ref": "#/components/schemas/AccessMapSummary"
+					}
+				}
+			},
+			"AccessMapSummary": {
+				"type": "object",
+				"description": "Totals for the map's header.",
+				"required": ["nodes", "edges", "high", "critical", "imported", "escalations"],
+				"properties": {
+					"critical": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"edges": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"escalations": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"high": {
+						"type": "integer",
+						"description": "Nodes scoring high or critical.",
+						"minimum": 0
+					},
+					"imported": {
+						"type": "integer",
+						"description": "Nodes that came from an import.",
+						"minimum": 0
+					},
+					"nodes": {
+						"type": "integer",
+						"minimum": 0
+					}
+				}
+			},
+			"AccessMfa": {
+				"type": "string",
+				"enum": ["enforced", "conditional_access", "not_enforced", "not_applicable", "unknown"]
+			},
+			"AccessNode": {
+				"type": "object",
+				"required": [
+					"id",
+					"orgId",
+					"kind",
+					"name",
+					"grantedScopes",
+					"usedScopes",
+					"adminConsent",
+					"internetExposed",
+					"status",
+					"source",
+					"updatedAt",
+					"score",
+					"hub"
+				],
+				"properties": {
+					"adminConsent": {
+						"type": "boolean"
+					},
+					"assetId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"authMechanism": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessAuthMechanism"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"credentialExpiresOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"credentialLifetimeDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"credentialStorage": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessCredentialStorage"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"criticality": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessCriticality"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"dataClassification": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessDataClassification"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"grantedScopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"hub": {
+						"$ref": "#/components/schemas/AccessHub",
+						"description": "Its out-degree, in-degree and blast radius."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"internetExposed": {
+						"type": "boolean"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AccessNodeKind"
+					},
+					"lastRotatedOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"lastUsedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"mfa": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessMfa"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"name": {
+						"type": "string"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"ownerName": {
+						"type": ["string", "null"]
+					},
+					"privilege": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessPrivilege"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"rotationDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"score": {
+						"$ref": "#/components/schemas/AccessScore",
+						"description": "Its own risk score, and why."
+					},
+					"source": {
+						"$ref": "#/components/schemas/AccessNodeSource"
+					},
+					"sourceRef": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The imported record (connection, agent device, vendor assessment, asset, integration)."
+					},
+					"status": {
+						"$ref": "#/components/schemas/AccessNodeStatus"
+					},
+					"tenancy": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessTenancy"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"updatedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"usedScopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Empty when not known."
+					},
+					"vendorId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The vendor-risk assessment (`grc_vendors`) it belongs to."
+					}
+				}
+			},
+			"AccessNodeDetail": {
+				"type": "object",
+				"description": "One node with its edges, what its compromise reaches, and the\nescalation paths through it.",
+				"required": ["node", "outgoing", "incoming", "simulation", "escalations", "names"],
+				"properties": {
+					"escalations": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessEscalation"
+						},
+						"description": "Escalation paths starting, ending or passing through it."
+					},
+					"incoming": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessEdge"
+						}
+					},
+					"names": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessNodeName"
+						},
+						"description": "Every node of the map (without scores' factors), to name the paths."
+					},
+					"node": {
+						"$ref": "#/components/schemas/AccessNode"
+					},
+					"outgoing": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessEdge"
+						}
+					},
+					"simulation": {
+						"$ref": "#/components/schemas/AccessSimulation",
+						"description": "If it's compromised."
+					}
+				}
+			},
+			"AccessNodeInput": {
+				"type": "object",
+				"description": "A node as given.",
+				"required": ["orgId", "kind", "name"],
+				"properties": {
+					"adminConsent": {
+						"type": "boolean"
+					},
+					"assetId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"authMechanism": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessAuthMechanism"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"credentialExpiresOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"credentialLifetimeDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"credentialStorage": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessCredentialStorage"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"criticality": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessCriticality"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"dataClassification": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessDataClassification"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"grantedScopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"internetExposed": {
+						"type": "boolean"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AccessNodeKind"
+					},
+					"lastRotatedOn": {
+						"type": ["string", "null"],
+						"format": "date"
+					},
+					"mfa": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessMfa"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"name": {
+						"type": "string"
+					},
+					"notes": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"ownerId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					},
+					"privilege": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessPrivilege"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"rotationDays": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"status": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessNodeStatus"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"tenancy": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessTenancy"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"usedScopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"vendorId": {
+						"type": ["string", "null"],
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"AccessNodeKind": {
+				"type": "string",
+				"description": "What a node is.",
+				"enum": ["identity", "app", "connection", "agent", "tenant", "system", "data_store"]
+			},
+			"AccessNodeName": {
+				"type": "object",
+				"required": ["id", "name", "kind"],
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AccessNodeKind"
+					},
+					"name": {
+						"type": "string"
+					},
+					"privilege": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AccessPrivilege"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				}
+			},
+			"AccessNodeSource": {
+				"type": "string",
+				"description": "Where a node came from.",
+				"enum": [
+					"manual",
+					"huxley",
+					"connection",
+					"agent_device",
+					"vendor",
+					"asset",
+					"integration",
+					"device"
+				]
+			},
+			"AccessNodeStatus": {
+				"type": "string",
+				"enum": ["active", "disabled"]
+			},
+			"AccessPathStep": {
+				"type": "object",
+				"description": "One step of a compromise path.",
+				"required": ["edgeId", "kind", "from", "to", "reverse", "gained"],
+				"properties": {
+					"edgeId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"from": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"gained": {
+						"$ref": "#/components/schemas/AccessGained"
+					},
+					"kind": {
+						"$ref": "#/components/schemas/AccessEdgeKind"
+					},
+					"reverse": {
+						"type": "boolean",
+						"description": "The edge was followed backwards: the system controls what runs on it."
+					},
+					"to": {
+						"type": "string",
+						"format": "uuid"
+					}
+				}
+			},
+			"AccessPrivilege": {
+				"type": "string",
+				"description": "The highest privilege held: by a node, or given by an edge.",
+				"enum": ["none", "read", "write", "admin", "owner"]
+			},
+			"AccessReached": {
+				"type": "object",
+				"description": "A node a compromise reaches, and the cheapest way there.",
+				"required": ["nodeId", "gained", "depth", "cost", "path"],
+				"properties": {
+					"cost": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Effort (1 a step, more past sealed credentials and MFA).",
+						"minimum": 0
+					},
+					"depth": {
+						"type": "integer",
+						"description": "Steps from a compromised node.",
+						"minimum": 0
+					},
+					"gained": {
+						"$ref": "#/components/schemas/AccessGained"
+					},
+					"nodeId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"path": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessPathStep"
+						}
+					}
+				}
+			},
+			"AccessScore": {
+				"type": "object",
+				"description": "A risk score, 0 to 100, and why.",
+				"required": ["value", "band", "factors"],
+				"properties": {
+					"band": {
+						"$ref": "#/components/schemas/AccessScoreBand"
+					},
+					"factors": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessScoreFactor"
+						}
+					},
+					"value": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					}
+				}
+			},
+			"AccessScoreBand": {
+				"type": "string",
+				"description": "A score's band.",
+				"enum": ["low", "medium", "high", "critical"]
+			},
+			"AccessScoreFactor": {
+				"type": "object",
+				"description": "One reason a score is what it is.",
+				"required": ["key", "label", "points"],
+				"properties": {
+					"key": {
+						"type": "string",
+						"description": "Stable key (`auth_mechanism`, `privilege`, `tenancy`, …)."
+					},
+					"label": {
+						"type": "string"
+					},
+					"points": {
+						"type": "integer",
+						"format": "int32",
+						"minimum": 0
+					}
+				}
+			},
+			"AccessSimulation": {
+				"type": "object",
+				"description": "What a compromise of some nodes reaches.",
+				"required": ["compromised", "reached", "controlled", "exposed", "impact"],
+				"properties": {
+					"compromised": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					"controlled": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"exposed": {
+						"type": "integer",
+						"description": "Reached with read or write access only.",
+						"minimum": 0
+					},
+					"impact": {
+						"type": "number",
+						"format": "double",
+						"description": "The sum of reached nodes' values, weighted by what was gained."
+					},
+					"reached": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AccessReached"
+						},
+						"description": "Reached nodes (not the compromised ones), controlled first, cheapest first."
+					}
+				}
+			},
+			"AccessSimulationInput": {
+				"type": "object",
+				"description": "A compromise to simulate.",
+				"required": ["orgId", "compromised"],
+				"properties": {
+					"compromised": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "The nodes taken to be compromised (1 to 50)."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"additionalProperties": false
+			},
+			"AccessSimulationResult": {
+				"allOf": [
+					{
+						"$ref": "#/components/schemas/AccessSimulation"
+					},
+					{
+						"type": "object",
+						"required": ["names"],
+						"properties": {
+							"names": {
+								"type": "array",
+								"items": {
+									"$ref": "#/components/schemas/AccessNodeName"
+								}
+							}
+						}
+					}
+				],
+				"description": "A simulation, with the map's node names to show its paths."
+			},
+			"AccessTenancy": {
+				"type": "string",
+				"description": "How far a compromise of it can spread across clients.",
+				"enum": ["single_client", "multi_tenant", "msp_wide"]
 			},
 			"AccountTeamInput": {
 				"type": "object",
