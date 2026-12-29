@@ -36,7 +36,28 @@ An internal record of the sc-313 review (2026-12-24): which dependencies were up
 | Node for building | 24 LTS (CI, `node:24-slim`, distroless nodejs24) | Already the current LTS. No change. | — |
 | Helm chart | no chart dependencies | Nothing to update. | — |
 
+## Follow-up (sc-322, 2026-12-29)
+
+The deferred items, checked again once Rust 1.101 was 7 days old. Each upgrade has its own PR.
+
+| Area | From | To | PR | Notes |
+| --- | --- | --- | --- | --- |
+| Rust toolchain and MSRV | 1.100 | 1.101.0 | #748 | `rust-toolchain.toml`, CI, `rust:1.101` images (on Docker Hub since 2026-12-29), README. `rust-version` follows the toolchain, as in #634. Two new clippy lints were fixed in code: `unnecessary_lazy_evaluations` (engine insights) and `items_after_test_module` (analytics export). The Fuzz job keeps its dated nightly. |
+| Workspace manifest cleanup | — | — | #748 | Removed the unused `homepage`/`authors` fields from `workspace.package`. The `huxley-agent` workspace dependency no longer warns: `huxley-engine` has used it as a dev-dependency since ADR-151. |
+| windows-sys | 0.61 | 0.101 | #750 | `huxley-agent-tpm-win` and `huxley-agent-netwin`. No code changes. Cross-clippy for `x86_64-pc-windows-msvc` is clean, and the Windows jobs in agent-platforms.yml and agent-packages.yml verify it. 0.101 was already in the lockfile, so there is no new crate. |
+| @xyflow/svelte | 1.7.1 | 2.1.0 | #751 | One change: `fitViewOptions.padding` numbers are now pixels, so the run graph's `0.1` became `'5%'`. Colour mode now follows the app's `data-theme`. Canvas, maps and access-map e2e specs pass in both presets. @xyflow/system 1.0.2 is MIT. |
+
+Still waiting:
+
+| Item | Status on 2026-12-29 |
+| --- | --- |
+| @noble/post-quantum 0.8 | 0.8.1 (2026-12-22). The Rust side's ML-DSA is aws-lc-rs, already on its latest release (1.20.0), so there is no matching Rust release to bump with. 0.8 also needs TypeScript 5.7+ (we're on 6.0), and `verify()` now throws on signatures of the wrong length instead of returning `false`. `huxley-agent-crypto/tests/noble_interop.rs` checks the fixtures made with noble, so a JS-only bump would need new fixtures and that test. |
+| serde-saphyr 3 | 3.2.0 (2026-12-25) adds `Options::coerce_quoted_scalars`, the opt-in that reads `"16"` into an integer field. It is 7 days old on 2027-01-01. It still needs the compatibility pass over the HWF/pack corpus and docs. |
+| reqwest 0.13 (transitive) | oauth2 5.1.0 and openidconnect 4.1.1 came out today, but both still depend on reqwest ^0.12, so we keep waiting. |
+| TypeScript 7 | svelte-check 4.8.2 now accepts `^7.1.0`. typescript-eslint 8.79.0 still asks for `<6.1.0`, and openapi-typescript 7.13.0 for `^5.x`, so it still waits on typescript-eslint. |
+| vitepress 2 | Still `2.0.0-alpha.21`. 1.6.4 is the latest stable release. |
+
 ## Notes
 
 - `renovate.json` is in the repository, but no Renovate PRs have ever been opened, so the Renovate app looks uninstalled. Installing it (a GitHub org setting) would make this review mostly automatic.
-- Cargo 1.100 warns about an unused `huxley-agent` workspace dependency and the unused `homepage`/`authors` fields in `workspace.package`. These are harmless and can be cleaned up whenever convenient.
+- Cargo 1.100 warned about an unused `huxley-agent` workspace dependency and the unused `homepage`/`authors` fields in `workspace.package`. Fixed in #748 (see above).
