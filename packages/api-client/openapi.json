@@ -27069,7 +27069,7 @@
 		"/api/v1/integrations/graphql/apis": {
 			"get": {
 				"tags": ["integrations"],
-				"summary": "The GraphQL APIs workflows in an organization can call (the nearest\nintegration with each key, when it's a GraphQL API), with the\nconnections it can use. For the workflow editor.",
+				"summary": "The GraphQL APIs workflows in an organization can call (the nearest\nintegration with each key, when it's a GraphQL API), with the\nconnections it can use, and the organizations below it (that you can\nsee) with connections of their own, whose schema can differ. For the\nworkflow editor.",
 				"operationId": "list_available_graphql_apis",
 				"parameters": [
 					{
@@ -75222,8 +75222,15 @@
 			"GraphqlApiOption": {
 				"type": "object",
 				"description": "A GraphQL API a workflow in some organization can call: for pickers.",
-				"required": ["id", "orgId", "key", "name", "connections"],
+				"required": ["id", "orgId", "key", "name", "connections", "clients"],
 				"properties": {
+					"clients": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/GraphqlClientOption"
+						},
+						"description": "Organizations below this one with connections of their own (sc-392):\na run for one of them uses its own, so its schema can differ. The\neditor reads the schema as one of them on request."
+					},
 					"connections": {
 						"type": "array",
 						"items": {
@@ -75415,6 +75422,26 @@
 						"type": ["string", "null"]
 					},
 					"query": {
+						"type": "string"
+					}
+				}
+			},
+			"GraphqlClientOption": {
+				"type": "object",
+				"description": "An organization below a workflow's with its own connections to an API.",
+				"required": ["orgId", "orgName", "connections"],
+				"properties": {
+					"connections": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/McpConnectionOption"
+						}
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"orgName": {
 						"type": "string"
 					}
 				}

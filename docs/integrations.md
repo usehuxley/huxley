@@ -142,7 +142,7 @@ graphql:
 
 ### Test a GraphQL API's connection
 
-On the API's page, click **Test Connection** (pick the **Connection** first if there are several; the nearest one is used otherwise). It sends `{ __typename }`, which every GraphQL server answers, through the connection the way a GraphQL request step does: with its credentials, through the egress policy, and as a persisted query when those are on. You see how long it took and the API's query type, or why it failed: blocked by the egress policy, a connection that needs signing in, a refused token (`http`), or an answer that isn't GraphQL. Testing calls the API with the connection's credentials, so it needs **workflow:write** or **connection:manage** in the API's organization.
+On the API's page, click **Test Connection** (pick the **Connection** first if there are several; the nearest one is used otherwise). It sends `{ __typename }`, which every GraphQL server answers, through the connection the way a GraphQL request step does: with its credentials, through the egress policy, and as a persisted query when those are on. You see how long it took and the API's query type, or why it failed: blocked by the egress policy, a connection that needs signing in, a refused token (`http`), or an answer that isn't GraphQL. The list includes clients' own connections, shown with the client's name. A client's connection is tested from the client's organization, as that client's workflows would use it. Testing calls the API with the connection's credentials, so it needs **workflow:write** or **connection:manage** in the organization it's tested from.
 
 ### Persisted queries
 
@@ -170,6 +170,8 @@ Turn them on when adding the API, or later on its page with **Turn On Persisted 
 A response with `errors` fails the step (`kind: graphql`). Tick **Keep going when it returns errors** (`allow_errors: true`) to keep the partial `data` and the `errors` instead, and check `{{ steps.ticket.output.errors }}` yourself.
 
 Browse Operations calls the API each time you click it. If the API has introspection turned off, it says so, and you can still type the query.
+
+When a client below the workflow's organization has its **own connection** to the API, a run for that client goes through the client's connection, and the client's schema can differ (a role-based schema, or another plan). The step then shows **Read Schema As**: pick the client, then Browse Operations reads the schema as that client's runs would see it, through its connection (or the step's **Connection**, found from the client up). It needs **workflow:write** in the client's organization. Autocomplete in the editor uses what you read until you close it. Only clients you can see are listed.
 
 ### Autocomplete of a GraphQL step's output
 
@@ -781,7 +783,7 @@ Events are kept as long as runs are (**Settings → Data Retention**); large pay
 | `GET /api/v1/integrations/mcp/servers?orgId=` | The MCP servers an organization's workflows can call, with the connections they'd use |
 | `GET /api/v1/integrations/mcp/tools?orgId=&server=&connection=&refresh=` | A server's tools through that connection, as last listed; `refresh=true` lists them again (needs `workflow:write` there) |
 | `POST /api/v1/integrations/graphql` | Add a GraphQL API (`{ "orgId", "key"?, "name", "description"?, "url", "auth", "persistedQueries"? }`, `auth` being `{ "type": "none" }`, `bearer`, `basic`, `header` with `name`, `oauth2ClientCredentials` with `tokenUrl` and `scopes`, or `oauth2` with `authorizationUrl`, `tokenUrl` and `scopes`); needs `integration:manage` |
-| `GET /api/v1/integrations/graphql/apis?orgId=` | The GraphQL APIs an organization's workflows can call, with the connections they'd use (needs `workflow:read` there) |
+| `GET /api/v1/integrations/graphql/apis?orgId=` | The GraphQL APIs an organization's workflows can call, with the connections they'd use, and `clients`: the organizations below it (that you can see) with connections of their own (needs `workflow:read` there) |
 | `GET /api/v1/integrations/graphql/schema?orgId=&api=&connection=&cachedOnly=` | The API's queries and mutations, by introspection through that connection, with a query template, output schema and Relay paging for each, and its types' fields (needs `workflow:write` there; `422 graphql-schema-failed` when it can't be read). `cachedOnly=true` doesn't call the API: what was read for that organization and connection in the last hour, or `404 graphql-schema-not-read` |
 | `PUT /api/v1/integrations/{id}/graphql/operations` | Make the API's queries and mutations its actions (`{ "connection"?, "only"?, "remove"?, "baseVersion"? }`; `only` names queries, or `mutation.<name>`), reading the schema through a connection of the API's own organization, as a new version; `remove: true` takes them away. Needs `integration:manage` |
 | `POST /api/v1/integrations/graphql/test` | Send `{ __typename }` through a connection (`{ "orgId", "api", "connection"? }`): `{ ok, typename, millis, connectionId }`, or `{ ok: false, kind, message }`. Needs `workflow:write` or `connection:manage` there |

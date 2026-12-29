@@ -1962,6 +1962,7 @@ use crate::workforce_routes;
         huxley_integrations::graphql::Profile,
         huxley_integrations::graphql::GraphqlAuth,
         huxley_integrations::graphql::GraphqlApiOption,
+        huxley_integrations::graphql::GraphqlClientOption,
         huxley_engine::GraphqlSchema,
         huxley_engine::GraphqlOperation,
         huxley_engine::GraphqlArgument,

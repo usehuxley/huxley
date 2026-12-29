@@ -148,7 +148,9 @@ pub struct GraphqlApisQuery {
 
 /// The GraphQL APIs workflows in an organization can call (the nearest
 /// integration with each key, when it's a GraphQL API), with the
-/// connections it can use. For the workflow editor.
+/// connections it can use, and the organizations below it (that you can
+/// see) with connections of their own, whose schema can differ. For the
+/// workflow editor.
 #[utoipa::path(get, path = "/api/v1/integrations/graphql/apis", operation_id = "list_available_graphql_apis", tag = "integrations",
     params(GraphqlApisQuery),
     responses((status = 200, body = Vec<GraphqlApiOption>)))]
@@ -164,9 +166,19 @@ pub async fn graphql_apis(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let apis = graphql::available_apis(&mut tx, query.org_id)
+    let mut apis = graphql::available_apis(&mut tx, query.org_id)
         .await
         .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    // Clients' own connections (sc-392), only in organizations you can see.
+    let mut tx = begin_scoped(&state.db, &authed.scope(&state).await?)
+        .await
+        .map_err(db_err)?;
+    for api in &mut apis {
+        api.clients = graphql::client_connections(&mut tx, api.id, query.org_id)
+            .await
+            .map_err(db_err)?;
+    }
     tx.commit().await.map_err(db_err)?;
     Ok(Json(apis))
 }

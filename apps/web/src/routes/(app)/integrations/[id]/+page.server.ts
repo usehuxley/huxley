@@ -138,17 +138,27 @@ export const actions: Actions = {
 			params: { path: { id: event.params.id } }
 		});
 		if (!integration.data) return fail(404, { graphqlTest: null });
-		const connection = formString(form, 'connection').trim();
+		// A connection by id: a client's own is tested as that client's
+		// workflows would use it, from the client's organization (sc-392).
+		const connectionId = formString(form, 'connection').trim();
+		let orgId = integration.data.orgId;
+		let connection: string | null = null;
+		if (connectionId) {
+			const found = await client.GET('/api/v1/connections/{id}', {
+				params: { path: { id: connectionId } }
+			});
+			if (!found.data || found.data.integrationId !== integration.data.id) {
+				return fail(404, { graphqlTest: { ok: false, message: 'Connection not found.' } });
+			}
+			orgId = found.data.orgId;
+			connection = found.data.key;
+		}
 		const {
 			data,
 			error: problem,
 			response
 		} = await client.POST('/api/v1/integrations/graphql/test', {
-			body: {
-				orgId: integration.data.orgId,
-				api: integration.data.key,
-				connection: connection || null
-			}
+			body: { orgId, api: integration.data.key, connection }
 		});
 		if (!data) {
 			return fail(response.status, {

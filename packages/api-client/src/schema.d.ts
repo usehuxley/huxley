@@ -10392,7 +10392,9 @@ export interface paths {
 		/**
 		 * The GraphQL APIs workflows in an organization can call (the nearest
 		 *     integration with each key, when it's a GraphQL API), with the
-		 *     connections it can use. For the workflow editor.
+		 *     connections it can use, and the organizations below it (that you can
+		 *     see) with connections of their own, whose schema can differ. For the
+		 *     workflow editor.
 		 */
 		get: operations['list_available_graphql_apis'];
 		put?: never;
@@ -29123,6 +29125,12 @@ export interface components {
 		/** @description A GraphQL API a workflow in some organization can call: for pickers. */
 		GraphqlApiOption: {
 			/**
+			 * @description Organizations below this one with connections of their own (sc-392):
+			 *     a run for one of them uses its own, so its schema can differ. The
+			 *     editor reads the schema as one of them on request.
+			 */
+			clients: components['schemas']['GraphqlClientOption'][];
+			/**
 			 * @description The connections the organization can use: its own, then shared
 			 *     ones above it. The first is what a step without `connection` uses.
 			 */
@@ -29203,6 +29211,13 @@ export interface components {
 			kind: components['schemas']['GraphqlOperationKind'];
 			operationName?: string | null;
 			query: string;
+		};
+		/** @description An organization below a workflow's with its own connections to an API. */
+		GraphqlClientOption: {
+			connections: components['schemas']['McpConnectionOption'][];
+			/** Format: uuid */
+			orgId: string;
+			orgName: string;
 		};
 		/** @description One root field: a query or a mutation. */
 		GraphqlOperation: {

@@ -33,6 +33,7 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::connections::ConnectionStatus;
 use crate::mcp::McpConnectionOption;
 use crate::{Action, Definition, ImportError, Imported, Pagination};
 
@@ -518,7 +519,23 @@ pub struct GraphqlApiOption {
     /// The connections the organization can use: its own, then shared
     /// ones above it. The first is what a step without `connection` uses.
     pub connections: Vec<McpConnectionOption>,
+    /// Organizations below this one with connections of their own (sc-392):
+    /// a run for one of them uses its own, so its schema can differ. The
+    /// editor reads the schema as one of them on request.
+    pub clients: Vec<GraphqlClientOption>,
 }
+
+/// An organization below a workflow's with its own connections to an API.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphqlClientOption {
+    pub org_id: Uuid,
+    pub org_name: String,
+    pub connections: Vec<McpConnectionOption>,
+}
+
+/// The most organizations below listed per API.
+const MAX_CLIENTS: i64 = 200;
 
 /// The GraphQL APIs workflows in `org_id` can call: the nearest
 /// integration with each key, in this organization or above, when it's a
@@ -538,8 +555,57 @@ pub async fn available_apis(
             description: s.description,
             url: s.url,
             connections: s.connections,
+            clients: Vec::new(),
         })
         .collect())
+}
+
+/// The organizations below `org_id` with their own connections to the
+/// integration `integration_id`, nearest first, as far as `conn`'s scope
+/// lets it see (the caller's organizations).
+pub async fn client_connections(
+    conn: &mut PgConnection,
+    integration_id: Uuid,
+    org_id: Uuid,
+) -> sqlx::Result<Vec<GraphqlClientOption>> {
+    type Row = (Uuid, String, Uuid, String, String, bool, ConnectionStatus);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT o.id, o.name, c.id, c.key, c.name, c.shared, c.status \
+           FROM connections c JOIN organizations o ON o.id = c.org_id \
+          WHERE c.integration_id = $1 \
+            AND o.path <@ (SELECT path FROM organizations WHERE id = $2) AND o.id <> $2 \
+            AND o.id IN (SELECT o2.id FROM organizations o2 JOIN connections c2 ON c2.org_id = o2.id \
+                          WHERE c2.integration_id = $1 \
+                            AND o2.path <@ (SELECT path FROM organizations WHERE id = $2) AND o2.id <> $2 \
+                          GROUP BY o2.id, o2.path, o2.name \
+                          ORDER BY nlevel(o2.path), lower(o2.name) LIMIT $3) \
+          ORDER BY nlevel(o.path), lower(o.name), o.id, c.id",
+    )
+    .bind(integration_id)
+    .bind(org_id)
+    .bind(MAX_CLIENTS)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out: Vec<GraphqlClientOption> = Vec::new();
+    for (org, org_name, id, key, name, shared, status) in rows {
+        let connection = McpConnectionOption {
+            id,
+            key,
+            name,
+            org_id: org,
+            shared,
+            status,
+        };
+        match out.last_mut() {
+            Some(last) if last.org_id == org => last.connections.push(connection),
+            _ => out.push(GraphqlClientOption {
+                org_id: org,
+                org_name,
+                connections: vec![connection],
+            }),
+        }
+    }
+    Ok(out)
 }
 
 /// Every `graphql.request` step's path and API key, for those that name one.

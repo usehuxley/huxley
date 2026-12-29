@@ -176,7 +176,12 @@
 			url={definition.servers[0]?.url ?? null}
 			persistedQueries={definition.graphql?.persistedQueries ?? false}
 			version={integration.currentVersion}
-			connections={data.connections.map((c) => ({ key: c.key, name: c.name }))}
+			connections={data.connections.map((c) => ({
+				id: c.id,
+				key: c.key,
+				name: c.name,
+				org: c.orgId === integration.orgId ? null : (orgName.get(c.orgId) ?? 'another organization')
+			}))}
 			{canManage}
 			result={form && 'graphqlTest' in form ? form.graphqlTest : null}
 			settingsMessage={form && 'graphqlSettingsMessage' in form

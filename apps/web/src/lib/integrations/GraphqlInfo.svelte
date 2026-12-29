@@ -26,7 +26,9 @@
 		persistedQueries: boolean;
 		/** The current version, that a settings change is made against. */
 		version: number;
-		connections: { key: string; name: string }[];
+		/** Every connection to it: the API's organization's, and clients'
+		 * own (`org` names a client's). */
+		connections: { id: string; key: string; name: string; org?: string | null }[];
 		canManage: boolean;
 		/** The last test's outcome. */
 		result?: TestResult | null;
@@ -43,6 +45,9 @@
 	let saving = $state(false);
 	let generating = $state(false);
 	let operationsConnection = $state('');
+	// Operations are read through the API's own organization's connections
+	// only: they become part of an integration every client sees.
+	let own = $derived(connections.filter((c) => !c.org));
 </script>
 
 <Card
@@ -99,20 +104,20 @@
 			}}
 		>
 			<input type="hidden" name="baseVersion" value={version} />
-			{#if connections.length > 1}
+			{#if own.length > 1}
 				<Field label="Read through" for="graphql-operations-connection">
 					<Select
 						id="graphql-operations-connection"
 						name="connection"
 						options={[
 							{ value: '', label: 'The nearest' },
-							...connections.map((c) => ({ value: c.key, label: c.name }))
+							...own.map((c) => ({ value: c.key, label: c.name }))
 						]}
 						bind:value={operationsConnection}
 					/>
 				</Field>
 			{/if}
-			<Button type="submit" variant="secondary" disabled={generating || connections.length === 0}>
+			<Button type="submit" variant="secondary" disabled={generating || own.length === 0}>
 				{generating
 					? 'Reading the schema…'
 					: actions
@@ -154,7 +159,10 @@
 					name="connection"
 					options={[
 						{ value: '', label: 'The nearest' },
-						...connections.map((c) => ({ value: c.key, label: c.name }))
+						...connections.map((c) => ({
+							value: c.id,
+							label: c.org ? `${c.name} · ${c.org}` : c.name
+						}))
 					]}
 					bind:value={connection}
 				/>
@@ -167,7 +175,8 @@
 			<span class="text-xs text-fg-muted">Add a connection first.</span>
 		{:else}
 			<span class="text-xs text-fg-muted">
-				Sends <code>{'{ __typename }'}</code> as a step would.
+				Sends <code>{'{ __typename }'}</code> as a step would. A client’s connection is tested as that
+				client’s workflows use it.
 			</span>
 		{/if}
 	</form>

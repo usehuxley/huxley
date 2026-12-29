@@ -1437,3 +1437,114 @@ async fn try_it_calls_a_graphql_query_action_but_not_a_mutation() {
     assert_eq!(status, StatusCode::OK, "{guess}");
     assert_eq!(guess["source"], "spec");
 }
+
+#[tokio::test]
+async fn a_graphql_api_lists_clients_with_their_own_connections() {
+    let Some(pools) = pools().await else { return };
+    let app = app(&pools);
+    let msp = provider_org(&pools).await;
+    let client = child_org(&pools, msp, huxley_orgs::OrgKind::Client).await;
+    let other = child_org(&pools, msp, huxley_orgs::OrgKind::Client).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let nobody = login(&app, &user(&pools, false).await.1).await;
+    let key = format!("gqc-{}", &Uuid::now_v7().simple().to_string()[24..]);
+    let (status, api) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/graphql",
+        &owner,
+        Some(json!({ "orgId": msp, "key": key, "name": "Helpdesk",
+                     "url": "https://127.0.0.1/graphql", "auth": { "type": "bearer" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{api}");
+    for (org, name, key) in [(msp, "Main", "main"), (client, "Acme", "acme")] {
+        let (status, connection) = call(
+            &app,
+            "POST",
+            "/api/v1/connections",
+            &owner,
+            Some(json!({
+                "orgId": org,
+                "integrationId": api["id"],
+                "connection": { "name": name, "key": key, "authScheme": "token",
+                                "secrets": { "token": "t-1" }, "shared": org == msp }
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{connection}");
+    }
+
+    // From the MSP: its own connection, and the one client with its own.
+    let (status, apis) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/apis?orgId={msp}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{apis}");
+    let found = apis
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(found["connections"][0]["key"], "main");
+    let clients = found["clients"].as_array().unwrap();
+    assert_eq!(clients.len(), 1, "{found}");
+    assert_eq!(clients[0]["orgId"], client.to_string());
+    assert_eq!(clients[0]["connections"][0]["key"], "acme");
+    assert!(!found.to_string().contains(&other.to_string()));
+    // From the client itself: nothing below it.
+    let (_, apis) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/apis?orgId={client}"),
+        &owner,
+        None,
+    )
+    .await;
+    let found = apis
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key.as_str())
+        .unwrap();
+    assert_eq!(found["clients"], json!([]));
+    assert_eq!(found["connections"][0]["key"], "acme", "its own first");
+
+    // Reading the schema as the client goes through the client's own
+    // connection, under the egress policy (127.0.0.1 isn't public), and
+    // needs workflow:write there.
+    let path =
+        format!("/api/v1/integrations/graphql/schema?orgId={client}&api={key}&connection=acme");
+    let (status, problem) = call(&app, "GET", &path, &owner, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(
+        problem["type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("graphql-schema-failed")),
+        "{problem}"
+    );
+    let (status, _) = call(&app, "GET", &path, &nobody, None).await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status}"
+    );
+    // The client's connection isn't the MSP's to use.
+    let (status, problem) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/integrations/graphql/schema?orgId={msp}&api={key}&connection=acme"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(
+        !problem.to_string().contains("egress"),
+        "never sent: {problem}"
+    );
+}
