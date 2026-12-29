@@ -310,70 +310,6 @@ pub fn xlsx(tables: &[Table]) -> std::io::Result<Vec<u8>> {
     Ok(zip.finish().map_err(std::io::Error::other)?.into_inner())
 }
 
-#[cfg(test)]
-mod tests {
-    use std::io::Read as _;
-
-    use super::*;
-
-    fn tables() -> Vec<Table> {
-        vec![
-            Table {
-                title: "Open by queue".into(),
-                columns: vec!["Queue".into(), "Tickets".into()],
-                rows: vec![
-                    vec![
-                        Cell::Text("Network, \"core\"".into()),
-                        Cell::Number("12".into()),
-                    ],
-                    vec![
-                        Cell::Text("=HYPERLINK(1)".into()),
-                        Cell::Number("3.5".into()),
-                    ],
-                ],
-                note: None,
-            },
-            Table::unavailable("Revenue", "Not available to you."),
-        ]
-    }
-
-    #[test]
-    fn csv_quotes_and_defuses_formulas() {
-        let text = String::from_utf8(csv("Service desk", &tables())).unwrap();
-        assert_eq!(
-            text,
-            "Service desk\r\n\r\nOpen by queue\r\nQueue,Tickets\r\n\"Network, \"\"core\"\"\",12\r\n\"'=HYPERLINK(1)\",3.5\r\n\r\nRevenue\r\nNot available to you.\r\n"
-        );
-    }
-
-    #[test]
-    fn xlsx_has_a_sheet_per_table_with_numbers_as_numbers() {
-        let bytes = xlsx(&tables()).unwrap();
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let mut workbook = String::new();
-        zip.by_name("xl/workbook.xml")
-            .unwrap()
-            .read_to_string(&mut workbook)
-            .unwrap();
-        assert!(
-            workbook.contains("name=\"Open by queue\"") && workbook.contains("name=\"Revenue\"")
-        );
-        let mut sheet = String::new();
-        zip.by_name("xl/worksheets/sheet1.xml")
-            .unwrap()
-            .read_to_string(&mut sheet)
-            .unwrap();
-        assert!(sheet.contains("<c r=\"B3\"><v>12</v></c>"), "{sheet}");
-        assert!(sheet.contains("Network, &quot;core&quot;"), "{sheet}");
-    }
-
-    #[test]
-    fn sheet_names_and_columns() {
-        assert_eq!(sheet_name("Bad/Name:[x]", &mut vec![]), "BadNamex");
-        assert_eq!(column(27), "AB");
-    }
-}
-
 /// A file format to export to.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize, utoipa::ToSchema,
@@ -507,5 +443,69 @@ pub fn render(
         Format::Pdf => Err(std::io::Error::other(
             "dashboard PDFs are drawn by huxley_reports::dashboard",
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use super::*;
+
+    fn tables() -> Vec<Table> {
+        vec![
+            Table {
+                title: "Open by queue".into(),
+                columns: vec!["Queue".into(), "Tickets".into()],
+                rows: vec![
+                    vec![
+                        Cell::Text("Network, \"core\"".into()),
+                        Cell::Number("12".into()),
+                    ],
+                    vec![
+                        Cell::Text("=HYPERLINK(1)".into()),
+                        Cell::Number("3.5".into()),
+                    ],
+                ],
+                note: None,
+            },
+            Table::unavailable("Revenue", "Not available to you."),
+        ]
+    }
+
+    #[test]
+    fn csv_quotes_and_defuses_formulas() {
+        let text = String::from_utf8(csv("Service desk", &tables())).unwrap();
+        assert_eq!(
+            text,
+            "Service desk\r\n\r\nOpen by queue\r\nQueue,Tickets\r\n\"Network, \"\"core\"\"\",12\r\n\"'=HYPERLINK(1)\",3.5\r\n\r\nRevenue\r\nNot available to you.\r\n"
+        );
+    }
+
+    #[test]
+    fn xlsx_has_a_sheet_per_table_with_numbers_as_numbers() {
+        let bytes = xlsx(&tables()).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut workbook = String::new();
+        zip.by_name("xl/workbook.xml")
+            .unwrap()
+            .read_to_string(&mut workbook)
+            .unwrap();
+        assert!(
+            workbook.contains("name=\"Open by queue\"") && workbook.contains("name=\"Revenue\"")
+        );
+        let mut sheet = String::new();
+        zip.by_name("xl/worksheets/sheet1.xml")
+            .unwrap()
+            .read_to_string(&mut sheet)
+            .unwrap();
+        assert!(sheet.contains("<c r=\"B3\"><v>12</v></c>"), "{sheet}");
+        assert!(sheet.contains("Network, &quot;core&quot;"), "{sheet}");
+    }
+
+    #[test]
+    fn sheet_names_and_columns() {
+        assert_eq!(sheet_name("Bad/Name:[x]", &mut vec![]), "BadNamex");
+        assert_eq!(column(27), "AB");
     }
 }
