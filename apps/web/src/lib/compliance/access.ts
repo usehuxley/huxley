@@ -99,8 +99,95 @@ export const SOURCES: Record<string, string> = {
 	vendor: 'Vendor risk',
 	asset: 'Asset',
 	integration: 'Integration',
-	device: 'Agent device'
+	device: 'Agent device',
+	entra: 'Entra ID',
+	google_workspace: 'Google Workspace'
 };
+
+/** An identity provider's credential: names and dates only. */
+export type ProviderCredential = {
+	kind: string;
+	name: string | null;
+	on: string;
+	startsOn: string | null;
+	expiresOn: string | null;
+};
+
+/** What an identity provider said about a node (`providerDetails`), for its page. */
+export type ProviderFacts = {
+	provider: 'entra' | 'google_workspace';
+	/** An app (not the tenant itself). */
+	app: boolean;
+	facts: [string, string][];
+	permissions: { kind: 'application' | 'delegated'; name: string }[];
+	owners: { name: string | null; principal: string | null }[];
+	credentials: ProviderCredential[];
+	signIns: { last: string | null; delegated: string | null; appOnly: string | null } | null;
+};
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const strings = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === 'string');
+
+export function providerFacts(d: Record<string, unknown>): ProviderFacts {
+	const provider = d.provider === 'google_workspace' ? 'google_workspace' : 'entra';
+	const facts: [string, string][] = [];
+	const add = (label: string, v: unknown) => {
+		if (typeof v === 'string' && v !== '') facts.push([label, v]);
+		else if (typeof v === 'number') facts.push([label, String(v)]);
+		else if (typeof v === 'boolean') facts.push([label, v ? 'Yes' : 'No']);
+	};
+	if (provider === 'entra') {
+		add('Tenant ID', d.tenantId);
+		add('Domain', d.domain);
+		add('Application (client) ID', d.appId);
+		add('Object ID', d.objectId);
+		add('Publisher', d.publisher);
+		add('Microsoft first-party', d.firstParty);
+		add('Single sign-on', d.singleSignOn);
+		if (d.appId !== undefined) {
+			add('Admin consent', d.adminConsent);
+			add('Users who consented', d.consentedUsers);
+		}
+	} else {
+		add('Domain', d.domain);
+		add('OAuth client ID', d.clientId);
+		add('Users with a token', d.users);
+		if (d.domainWideDelegation === true) {
+			add('Domain-wide delegation', true);
+			add('Authorized', str(d.authorizedAt)?.slice(0, 10));
+		}
+		const some = strings(d.someUsers);
+		if (some.length > 0) add('Some of them', some.join(', '));
+		const apis = strings(d.usedApis);
+		if (apis.length > 0) add('APIs used recently', apis.join(', '));
+	}
+	const permissions = [
+		...strings(d.applicationPermissions).map((name) => ({ kind: 'application' as const, name })),
+		...strings(d.delegatedPermissions).map((name) => ({ kind: 'delegated' as const, name }))
+	];
+	const owners = list(d.owners).map((o) => {
+		const r = (o ?? {}) as Record<string, unknown>;
+		return { name: str(r.name), principal: str(r.principal) };
+	});
+	const credentials = list(d.credentials).map((c) => {
+		const r = (c ?? {}) as Record<string, unknown>;
+		return {
+			kind: str(r.kind) ?? 'secret',
+			name: str(r.name),
+			on: str(r.on) ?? 'enterprise_app',
+			startsOn: str(r.startsOn),
+			expiresOn: str(r.expiresOn)
+		};
+	});
+	const s = d.signIns as Record<string, unknown> | null | undefined;
+	const signIns =
+		s && typeof s === 'object'
+			? { last: str(s.last), delegated: str(s.delegated), appOnly: str(s.appOnly) }
+			: null;
+	const app = d.appId !== undefined || d.clientId !== undefined;
+	return { provider, app, facts, permissions, owners, credentials, signIns };
+}
 
 export const GAINED: Record<string, string> = {
 	control: 'Controlled',

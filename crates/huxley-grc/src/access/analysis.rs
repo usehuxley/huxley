@@ -1077,6 +1077,12 @@ pub fn privilege_from_scopes(scopes: &[String]) -> Option<Privilege> {
     }
     let mut best = Privilege::Read;
     for l in known {
+        if let Some(p) = google_privilege(&l) {
+            if rank(Some(p)) > rank(Some(best)) {
+                best = p;
+            }
+            continue;
+        }
         // Writing apps or users, or any directory or role scope, makes
         // admins: tenant-wide.
         let tenant_wide = l.ends_with("readwrite.all")
@@ -1105,6 +1111,31 @@ pub fn privilege_from_scopes(scopes: &[String]) -> Option<Privilege> {
         }
     }
     Some(best)
+}
+
+/// A Google OAuth scope's privilege (`https://www.googleapis.com/auth/…`,
+/// `https://mail.google.com/`): read-only ones read; Admin SDK ones
+/// administer; `cloud-platform` owns; the rest (Gmail, Drive, Calendar…)
+/// write. `None` for other scopes.
+fn google_privilege(l: &str) -> Option<Privilege> {
+    if l.trim_end_matches('/') == "https://mail.google.com" {
+        return Some(Privilege::Write);
+    }
+    let rest = l.strip_prefix("https://www.googleapis.com/auth/")?;
+    Some(
+        if rest.contains("readonly")
+            || rest.starts_with("userinfo.")
+            || matches!(rest, "email" | "profile" | "openid")
+        {
+            Privilege::Read
+        } else if rest == "cloud-platform" {
+            Privilege::Owner
+        } else if rest.starts_with("admin.") || rest.starts_with("apps.") {
+            Privilege::Admin
+        } else {
+            Privilege::Write
+        },
+    )
 }
 
 #[cfg(test)]
@@ -1146,6 +1177,8 @@ mod tests {
             notes: None,
             source: super::super::Source::Manual,
             source_ref: None,
+            external_id: None,
+            provider_details: None,
             updated_at: NOW,
             score: Score::default(),
             hub: Hub::default(),
@@ -1554,5 +1587,13 @@ mod tests {
             s(&["https://www.googleapis.com/auth/admin.directory.user"]),
             Some(Privilege::Admin)
         );
+        let g = |v: &str| s(&[&format!("https://www.googleapis.com/auth/{v}")]);
+        assert_eq!(g("admin.directory.user.readonly"), Some(Privilege::Read));
+        assert_eq!(g("calendar"), Some(Privilege::Write));
+        assert_eq!(g("drive.readonly"), Some(Privilege::Read));
+        assert_eq!(g("cloud-platform"), Some(Privilege::Owner));
+        assert_eq!(g("userinfo.email"), Some(Privilege::Read));
+        assert_eq!(s(&["https://mail.google.com/"]), Some(Privilege::Write));
+        assert_eq!(s(&["openid", "email"]), Some(Privilege::Read));
     }
 }

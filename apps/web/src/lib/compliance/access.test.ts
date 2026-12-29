@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutMap } from './access';
+import { layoutMap, providerFacts } from './access';
 
 const score = { value: 0, band: 'low' as const, factors: [] };
 const node = (id: string) => ({
@@ -46,5 +46,48 @@ describe('layoutMap', () => {
 		// The edge to the node left out isn't drawn.
 		expect(laid.edges.map((e) => e.id)).toEqual(['a-b', 'b-a']);
 		expect(laid.hidden).toBe(1);
+	});
+});
+
+describe('providerFacts', () => {
+	it("lists an Entra app's facts, permissions, owners and credentials", () => {
+		const f = providerFacts({
+			provider: 'entra',
+			appId: 'app-1',
+			publisher: 'Acme',
+			adminConsent: true,
+			consentedUsers: 0,
+			applicationPermissions: ['User.Read.All'],
+			delegatedPermissions: ['Mail.Read'],
+			owners: [{ name: 'Ada', principal: 'ada@contoso.example' }],
+			credentials: [
+				{ kind: 'secret', name: 'ci', on: 'app_registration', expiresOn: '2027-03-01' }
+			],
+			signIns: { last: '2026-12-20T08:00:00Z', delegated: null, appOnly: null }
+		});
+		expect(f.provider).toBe('entra');
+		expect(f.facts).toContainEqual(['Publisher', 'Acme']);
+		expect(f.facts).toContainEqual(['Admin consent', 'Yes']);
+		expect(f.permissions.map((p) => p.kind)).toEqual(['application', 'delegated']);
+		expect(f.owners[0].principal).toBe('ada@contoso.example');
+		expect(f.credentials[0]).toMatchObject({ name: 'ci', expiresOn: '2027-03-01', startsOn: null });
+		expect(f.signIns?.last).toBe('2026-12-20T08:00:00Z');
+	});
+
+	it('lists a Google client and its delegation', () => {
+		const f = providerFacts({
+			provider: 'google_workspace',
+			clientId: '1234',
+			domainWideDelegation: true,
+			authorizedAt: '2026-11-01T00:00:00Z',
+			usedApis: ['calendar']
+		});
+		expect(f.facts).toEqual([
+			['OAuth client ID', '1234'],
+			['Domain-wide delegation', 'Yes'],
+			['Authorized', '2026-11-01'],
+			['APIs used recently', 'calendar']
+		]);
+		expect(f.signIns).toBeNull();
 	});
 });

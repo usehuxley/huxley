@@ -9,7 +9,7 @@ use huxley_db::audit::{self, AuditRecord};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -34,38 +34,58 @@ pub struct ImportSummary {
     pub edges_added: usize,
     /// Imported edges no longer found.
     pub edges_removed: u64,
+    /// What each identity provider's connection gave (ADR-161).
+    pub providers: Vec<super::idp::ProviderSummary>,
 }
 
 /// What Huxley knows about a node: refreshed on every import.
-struct Facts<'a> {
-    source: Source,
-    source_ref: Option<Uuid>,
-    kind: NodeKind,
-    name: &'a str,
-    auth: Option<AuthMechanism>,
-    privilege: Option<Privilege>,
+pub(super) struct Facts<'a> {
+    pub source: Source,
+    pub source_ref: Option<Uuid>,
+    /// An identity provider's record (with `source_ref` its connection).
+    pub external_id: Option<&'a str>,
+    pub kind: NodeKind,
+    pub name: &'a str,
+    pub auth: Option<AuthMechanism>,
+    pub privilege: Option<Privilege>,
     /// Whether `privilege` is Huxley's to keep (agents' ceilings), or only
     /// the first guess (connections' scopes).
-    privilege_is_fact: bool,
-    scopes: &'a [String],
-    tenancy: Option<Tenancy>,
-    storage: Option<CredentialStorage>,
+    pub privilege_is_fact: bool,
+    pub scopes: &'a [String],
+    pub tenancy: Option<Tenancy>,
+    pub storage: Option<CredentialStorage>,
     /// Set when the record says (an agent device's status); otherwise a
     /// new node is active and an existing one keeps its status.
-    status: Option<NodeStatus>,
-    last_used_at: Option<OffsetDateTime>,
-    asset_id: Option<Uuid>,
-    vendor_id: Option<Uuid>,
+    pub status: Option<NodeStatus>,
+    pub last_used_at: Option<OffsetDateTime>,
+    /// Keep the node's last use when `last_used_at` is `None` (the source
+    /// only knows some uses).
+    pub last_used_partial: bool,
+    pub asset_id: Option<Uuid>,
+    pub vendor_id: Option<Uuid>,
     /// Set only when the node is added.
-    criticality: Option<Criticality>,
-    description: Option<&'a str>,
+    pub criticality: Option<Criticality>,
+    pub description: Option<&'a str>,
+    /// Set when the source says; otherwise kept.
+    pub admin_consent: Option<bool>,
+    /// The credential's expiry and lifetime, when the source knows its
+    /// credentials (then they're its facts, even when empty).
+    pub credential: Option<(Option<Date>, Option<i32>)>,
+    /// What an identity provider says about it.
+    pub details: Option<&'a Value>,
 }
 
 impl<'a> Facts<'a> {
-    fn new(source: Source, source_ref: Option<Uuid>, kind: NodeKind, name: &'a str) -> Self {
+    pub(super) fn new(
+        source: Source,
+        source_ref: Option<Uuid>,
+        kind: NodeKind,
+        name: &'a str,
+    ) -> Self {
         Self {
             source,
             source_ref,
+            external_id: None,
             kind,
             name,
             auth: None,
@@ -76,21 +96,27 @@ impl<'a> Facts<'a> {
             storage: None,
             status: None,
             last_used_at: None,
+            last_used_partial: false,
             asset_id: None,
             vendor_id: None,
             criticality: None,
             description: None,
+            admin_consent: None,
+            credential: None,
+            details: None,
         }
     }
 }
 
-struct Run<'c> {
-    conn: &'c mut PgConnection,
-    org: Uuid,
-    actor: Option<Uuid>,
-    nodes: Vec<Uuid>,
-    edges: Vec<Uuid>,
-    summary: ImportSummary,
+pub(super) struct Run<'c> {
+    pub conn: &'c mut PgConnection,
+    pub org: Uuid,
+    pub actor: Option<Uuid>,
+    /// The connection an identity-provider sync reads (its edges' source).
+    pub edge_ref: Option<Uuid>,
+    pub nodes: Vec<Uuid>,
+    pub edges: Vec<Uuid>,
+    pub summary: ImportSummary,
 }
 
 /// Names are 1 to 200 characters.
@@ -100,15 +126,29 @@ fn clip(name: &str) -> String {
     t.chars().take(200).collect()
 }
 
-impl Run<'_> {
-    async fn node(&mut self, f: Facts<'_>) -> GrcResult<Uuid> {
+impl<'c> Run<'c> {
+    pub(super) fn new(conn: &'c mut PgConnection, ctx: &RequestContext, org: Uuid) -> Self {
+        Self {
+            conn,
+            org,
+            actor: ctx.actor.id(),
+            edge_ref: None,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            summary: ImportSummary::default(),
+        }
+    }
+
+    pub(super) async fn node(&mut self, f: Facts<'_>) -> GrcResult<Uuid> {
         let (id, added): (Uuid, bool) = sqlx::query_as(
             "INSERT INTO grc_access_nodes (id, org_id, source, source_ref, kind, name, auth_mechanism, privilege, \
                 granted_scopes, tenancy, credential_storage, status, last_used_at, asset_id, vendor_id, criticality, \
-                description, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12, 'active'), $13, $14, $15, $16, $17, $18) \
-             ON CONFLICT (org_id, source, coalesce(source_ref, '00000000-0000-0000-0000-000000000000'::uuid)) \
-                WHERE source <> 'manual' \
+                description, created_by, external_id, admin_consent, credential_expires_on, credential_lifetime_days, \
+                provider_details) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12, 'active'), $13, $14, $15, $16, $17, $18, \
+                $20, coalesce($21, false), $23, $24, $25) \
+             ON CONFLICT (org_id, source, coalesce(source_ref, '00000000-0000-0000-0000-000000000000'::uuid), \
+                coalesce(external_id, '')) WHERE source <> 'manual' \
              DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, \
                 auth_mechanism = coalesce(EXCLUDED.auth_mechanism, grc_access_nodes.auth_mechanism), \
                 privilege = CASE WHEN $19 THEN EXCLUDED.privilege \
@@ -119,7 +159,15 @@ impl Run<'_> {
                 status = CASE WHEN $12 IS NOT NULL THEN $12 \
                               WHEN grc_access_nodes.disabled_by_import THEN 'active' \
                               ELSE grc_access_nodes.status END, \
-                disabled_by_import = false, last_used_at = EXCLUDED.last_used_at, \
+                disabled_by_import = false, \
+                last_used_at = CASE WHEN $26 THEN coalesce(EXCLUDED.last_used_at, grc_access_nodes.last_used_at) \
+                                    ELSE EXCLUDED.last_used_at END, \
+                admin_consent = coalesce($21, grc_access_nodes.admin_consent), \
+                credential_expires_on = CASE WHEN $22 THEN EXCLUDED.credential_expires_on \
+                                             ELSE grc_access_nodes.credential_expires_on END, \
+                credential_lifetime_days = CASE WHEN $22 THEN EXCLUDED.credential_lifetime_days \
+                                                ELSE grc_access_nodes.credential_lifetime_days END, \
+                provider_details = coalesce(EXCLUDED.provider_details, grc_access_nodes.provider_details), \
                 asset_id = coalesce(EXCLUDED.asset_id, grc_access_nodes.asset_id), \
                 vendor_id = coalesce(EXCLUDED.vendor_id, grc_access_nodes.vendor_id), updated_at = now() \
              RETURNING id, (xmax = 0)",
@@ -143,6 +191,13 @@ impl Run<'_> {
         .bind(f.description.map(|d| d.chars().take(2_000).collect::<String>()))
         .bind(self.actor)
         .bind(f.privilege_is_fact)
+        .bind(f.external_id)
+        .bind(f.admin_consent)
+        .bind(f.credential.is_some())
+        .bind(f.credential.and_then(|c| c.0))
+        .bind(f.credential.and_then(|c| c.1))
+        .bind(f.details)
+        .bind(f.last_used_partial)
         .fetch_one(&mut *self.conn)
         .await?;
         if added {
@@ -156,7 +211,7 @@ impl Run<'_> {
         Ok(id)
     }
 
-    async fn edge(
+    pub(super) async fn edge(
         &mut self,
         from: Uuid,
         to: Uuid,
@@ -169,8 +224,9 @@ impl Run<'_> {
         }
         // Edges changed by hand (no longer `imported`) are left as they are.
         let row: (Uuid, bool) = sqlx::query_as(
-            "INSERT INTO grc_access_edges (id, org_id, from_node, to_node, kind, privilege, scopes, imported, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8) \
+            "INSERT INTO grc_access_edges (id, org_id, from_node, to_node, kind, privilege, scopes, imported, created_by, \
+                source_ref) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9) \
              ON CONFLICT (from_node, to_node, kind) DO UPDATE SET \
                 privilege = CASE WHEN grc_access_edges.imported THEN EXCLUDED.privilege ELSE grc_access_edges.privilege END, \
                 scopes = CASE WHEN grc_access_edges.imported THEN EXCLUDED.scopes ELSE grc_access_edges.scopes END, \
@@ -185,6 +241,7 @@ impl Run<'_> {
         .bind(privilege)
         .bind(scopes)
         .bind(self.actor)
+        .bind(self.edge_ref)
         .fetch_one(&mut *self.conn)
         .await?;
         if row.1 {
@@ -276,17 +333,11 @@ pub async fn run(
     ctx: &RequestContext,
     org: Uuid,
 ) -> GrcResult<ImportSummary> {
-    let mut run = Run {
-        conn,
-        org,
-        actor: ctx.actor.id(),
-        nodes: Vec::new(),
-        edges: Vec::new(),
-        summary: ImportSummary::default(),
-    };
+    let mut run = Run::new(conn, ctx, org);
     // Nodes an earlier import disabled: those found again come back.
     let gone: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM grc_access_nodes WHERE org_id = $1 AND disabled_by_import",
+        "SELECT id FROM grc_access_nodes WHERE org_id = $1 AND disabled_by_import \
+            AND source NOT IN ('entra', 'google_workspace')",
     )
     .bind(org)
     .fetch_all(&mut *run.conn)
@@ -458,10 +509,12 @@ pub async fn run(
         ..
     } = run;
     summary.nodes_enabled = gone.iter().filter(|id| nodes.contains(id)).count();
-    // Disabled by the import, so a person's choice is told apart.
+    // Disabled by the import, so a person's choice is told apart. Identity
+    // providers' nodes are their syncs' to keep ([`super::idp`]).
     summary.nodes_disabled = sqlx::query(
         "UPDATE grc_access_nodes SET status = 'disabled', disabled_by_import = true, updated_at = now() \
-          WHERE org_id = $1 AND source <> 'manual' AND status = 'active' AND NOT (id = ANY ($2))",
+          WHERE org_id = $1 AND source NOT IN ('manual', 'entra', 'google_workspace') AND status = 'active' \
+            AND NOT (id = ANY ($2))",
     )
     .bind(org)
     .bind(&nodes)
@@ -469,7 +522,8 @@ pub async fn run(
     .await?
     .rows_affected();
     summary.edges_removed = sqlx::query(
-        "DELETE FROM grc_access_edges WHERE org_id = $1 AND imported AND NOT (id = ANY ($2))",
+        "DELETE FROM grc_access_edges WHERE org_id = $1 AND imported AND source_ref IS NULL \
+            AND NOT (id = ANY ($2))",
     )
     .bind(org)
     .bind(&edges)

@@ -8541,7 +8541,10 @@ export interface paths {
 		/**
 		 * Adds or refreshes nodes and edges from Huxley's own records: Huxley
 		 *     itself, the connections the organization uses, its agent devices, its
-		 *     vendor-risk register and its `SaaS` tenant and application assets.
+		 *     vendor-risk register and its `SaaS` tenant and application assets. Then
+		 *     reads the organization's Entra ID (`msgraph`) and Google Workspace
+		 *     (`googleworkspace`) connections: enterprise apps and OAuth clients,
+		 *     their grants, owners, credentials' expiry and last use (ADR-161).
 		 */
 		post: operations['import_access_map'];
 		delete?: never;
@@ -20715,6 +20718,8 @@ export interface components {
 			/** @description Nodes an earlier import disabled whose record is back, enabled again. */
 			nodesEnabled: number;
 			nodesUpdated: number;
+			/** @description What each identity provider's connection gave (ADR-161). */
+			providers: components['schemas']['AccessProviderSummary'][];
 		};
 		/** @description A risk raised from a node (`grc_risks.source = 'access_map'`). */
 		AccessLinkedRisk: {
@@ -20773,6 +20778,11 @@ export interface components {
 			 *     stays disabled.
 			 */
 			disabledByImport: boolean;
+			/**
+			 * @description For `entra` and `google_workspace`: the provider's record (`tenant`,
+			 *     `sp:<id>`, `client:<id>`, `dwd:<id>`).
+			 */
+			externalId?: string | null;
 			grantedScopes: string[];
 			/** @description Its out-degree, in-degree and blast radius. */
 			hub: components['schemas']['AccessHub'];
@@ -20793,6 +20803,12 @@ export interface components {
 			ownerId?: string | null;
 			ownerName?: string | null;
 			privilege?: components['schemas']['AccessPrivilege'] | null;
+			/**
+			 * @description What the identity provider says about it (app ID, publisher, owners,
+			 *     credentials' names and dates, consent, sign-ins): shown, not scored.
+			 *     Never holds a secret.
+			 */
+			providerDetails?: Record<string, never> | null;
 			/** Format: int32 */
 			rotationDays?: number | null;
 			/** @description Its own risk score, and why. */
@@ -20800,7 +20816,9 @@ export interface components {
 			source: components['schemas']['AccessNodeSource'];
 			/**
 			 * Format: uuid
-			 * @description The imported record (connection, agent device, vendor assessment, asset, integration).
+			 * @description The imported record (connection, agent device, vendor assessment,
+			 *     asset, integration); for `entra` and `google_workspace`, the
+			 *     connection it was read through.
 			 */
 			sourceRef?: string | null;
 			status: components['schemas']['AccessNodeStatus'];
@@ -20894,7 +20912,9 @@ export interface components {
 			| 'vendor'
 			| 'asset'
 			| 'integration'
-			| 'device';
+			| 'device'
+			| 'entra'
+			| 'google_workspace';
 		/** @enum {string} */
 		AccessNodeStatus: 'active' | 'disabled';
 		/** @description One step of a compromise path. */
@@ -20915,6 +20935,37 @@ export interface components {
 		 * @enum {string}
 		 */
 		AccessPrivilege: 'none' | 'read' | 'write' | 'admin' | 'owner';
+		/** @description What a provider sync did, for one connection. */
+		AccessProviderSummary: {
+			apps: number;
+			/** Format: uuid */
+			connectionId: string;
+			connectionName: string;
+			edgesAdded: number;
+			/** Format: int64 */
+			edgesRemoved: number;
+			nodesAdded: number;
+			/**
+			 * Format: int64
+			 * @description Nodes no longer reported but kept, disabled, because something
+			 *     added by hand points at them (an edge or a risk).
+			 */
+			nodesDisabled: number;
+			/**
+			 * Format: int64
+			 * @description Nodes no longer reported, deleted.
+			 */
+			nodesRemoved: number;
+			nodesUpdated: number;
+			/** @description `entra` or `google_workspace`. */
+			provider: string;
+			/**
+			 * @description Whether it was read; when not, its nodes and edges were left as
+			 *     they were.
+			 */
+			synced: boolean;
+			warnings: string[];
+		};
 		/** @description A node a compromise reaches, and the cheapest way there. */
 		AccessReached: {
 			/**

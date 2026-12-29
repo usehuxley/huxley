@@ -8,7 +8,8 @@ info:
     User.ReadWrite.All, Group.ReadWrite.All, Organization.Read.All,
     Mail.Send, Mail.ReadWrite to fetch a service desk mailbox, and for compliance checks
     UserAuthenticationMethod.Read.All, DeviceManagementManagedDevices.Read.All and
-    Policy.Read.All). Set the tenant to the directory (tenant) ID or a verified
+    Policy.Read.All; for the access map's enterprise apps Application.Read.All,
+    Directory.Read.All and AuditLog.Read.All). Set the tenant to the directory (tenant) ID or a verified
     domain.
 servers:
   - url: https://graph.microsoft.com/v1.0
@@ -596,6 +597,87 @@ paths:
                   id: { type: string }
                   displayName: { type: string }
                   isEnabled: { type: boolean }
+  /organization:
+    get:
+      operationId: getOrganization
+      summary: The tenant (its ID, name and verified domains)
+      description: Needs Organization.Read.All or Directory.Read.All.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/select" }]
+      responses:
+        "200":
+          description: The tenant, as a one-item list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  value:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                        verifiedDomains: { type: array, items: { type: object, properties: { name: { type: string }, isDefault: { type: boolean } } } }
+  /servicePrincipals:
+    get:
+      operationId: listServicePrincipals
+      summary: List service principals (enterprise apps)
+      description: Their app roles, publisher and credentials' names and dates. Needs Application.Read.All.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/top" }]
+      responses:
+        "200": { description: The service principals, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /servicePrincipals/{servicePrincipal}/appRoleAssignments:
+    get:
+      operationId: listServicePrincipalAppRoleAssignments
+      summary: List the application permissions (app roles) granted to a service principal
+      description: Needs Application.Read.All.
+      tags: [Enterprise Apps]
+      parameters:
+        - { name: servicePrincipal, in: path, required: true, description: The service principal's object ID, schema: { type: string } }
+        - { $ref: "#/components/parameters/top" }
+      responses:
+        "200": { description: The app role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /servicePrincipals/{servicePrincipal}/owners:
+    get:
+      operationId: listServicePrincipalOwners
+      summary: List a service principal's owners
+      description: Needs Application.Read.All.
+      tags: [Enterprise Apps]
+      parameters:
+        - { name: servicePrincipal, in: path, required: true, description: The service principal's object ID, schema: { type: string } }
+        - { $ref: "#/components/parameters/select" }
+      responses:
+        "200": { description: The owners, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /oauth2PermissionGrants:
+    get:
+      operationId: listOauth2PermissionGrants
+      summary: List delegated permission grants (admin and user consent)
+      description: Needs Directory.Read.All.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/top" }]
+      responses:
+        "200": { description: The grants, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /applications:
+    get:
+      operationId: listApplications
+      summary: List app registrations
+      description: With their secrets' and certificates' names and dates (Graph never returns a secret's value). Needs Application.Read.All.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/top" }]
+      responses:
+        "200": { description: The applications, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /../beta/reports/servicePrincipalSignInActivities:
+    get:
+      operationId: listServicePrincipalSignInActivities
+      summary: List service principals' last sign-ins (Graph beta)
+      description: The beta endpoint, as v1.0 doesn't have it yet. Needs AuditLog.Read.All, and Entra ID P1 or P2 in the tenant.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }]
+      responses:
+        "200": { description: Each app's last sign-ins, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
   /subscriptions:
     post:
       operationId: createSubscription

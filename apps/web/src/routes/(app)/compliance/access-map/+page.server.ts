@@ -36,12 +36,18 @@ export const actions: Actions = {
 		});
 		if (!data) return failed(response.status, problem, 'Could not import.');
 		const changed = data.nodesAdded + data.edgesAdded;
-		return {
-			message:
-				changed > 0
-					? `Imported ${data.nodesAdded} new nodes and ${data.edgesAdded} new edges.`
-					: `Up to date: ${data.nodesUpdated} nodes refreshed.`
-		};
+		const own =
+			changed > 0
+				? `Imported ${data.nodesAdded} new nodes and ${data.edgesAdded} new edges.`
+				: `Up to date: ${data.nodesUpdated} nodes refreshed.`;
+		// Identity providers read through the organization's connections (ADR-161).
+		const providers = data.providers.map((p) => {
+			const name = `${p.provider === 'entra' ? 'Entra ID' : 'Google Workspace'} (${p.connectionName})`;
+			if (!p.synced) return `${name} couldn't be read: ${p.warnings[0] ?? 'the call failed'}`;
+			const gone = p.nodesRemoved + p.nodesDisabled;
+			return `${name}: ${p.apps} apps, ${p.nodesAdded} new${gone > 0 ? `, ${gone} gone` : ''}.`;
+		});
+		return { message: [own, ...providers].join(' ') };
 	},
 	createNode: async (event) => {
 		const form = await event.request.formData();

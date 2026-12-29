@@ -184,7 +184,8 @@ impl Engine {
 
     /// `core.grc.access_map_sync`: the access map's Import From Huxley, for
     /// `org_id` (the run's organization or below), or for every
-    /// organization there whose map has been started.
+    /// organization there whose map has been started; with each one's
+    /// identity-provider connections read (ADR-161).
     pub(crate) async fn grc_access_map_sync(
         &self,
         org_id: Uuid,
@@ -234,10 +235,15 @@ impl Engine {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(internal)?;
-            let summary = huxley_grc::access::import::run(&mut tx, &ctx, org)
+            let mut summary = huxley_grc::access::import::run(&mut tx, &ctx, org)
                 .await
                 .map_err(map)?;
             tx.commit().await.map_err(internal)?;
+            // Then what its identity providers report (ADR-161).
+            summary.providers = self
+                .access_map_provider_sync(&ctx, org)
+                .await
+                .map_err(internal)?;
             let mut row = json!(summary);
             row["orgId"] = json!(org);
             row["orgName"] = json!(name);

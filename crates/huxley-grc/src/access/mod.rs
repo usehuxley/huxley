@@ -4,6 +4,7 @@
 //! ([`analysis`]). [`import`] seeds it from Huxley's own records.
 
 pub mod analysis;
+pub mod idp;
 pub mod import;
 
 use huxley_core::RequestContext;
@@ -163,6 +164,8 @@ text_enum! {
         Asset => "Asset",
         Integration => "Integration",
         Device => "Agent device",
+        Entra => "Entra ID",
+        GoogleWorkspace => "Google Workspace",
     }
 }
 
@@ -220,8 +223,18 @@ pub struct AccessNode {
     pub last_used_at: Option<OffsetDateTime>,
     pub notes: Option<String>,
     pub source: Source,
-    /// The imported record (connection, agent device, vendor assessment, asset, integration).
+    /// The imported record (connection, agent device, vendor assessment,
+    /// asset, integration); for `entra` and `google_workspace`, the
+    /// connection it was read through.
     pub source_ref: Option<Uuid>,
+    /// For `entra` and `google_workspace`: the provider's record (`tenant`,
+    /// `sp:<id>`, `client:<id>`, `dwd:<id>`).
+    pub external_id: Option<String>,
+    /// What the identity provider says about it (app ID, publisher, owners,
+    /// credentials' names and dates, consent, sign-ins): shown, not scored.
+    /// Never holds a secret.
+    #[schema(value_type = Option<Object>)]
+    pub provider_details: Option<serde_json::Value>,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// Its own risk score, and why.
@@ -236,7 +249,8 @@ const NODE: &str = "SELECT n.id, n.org_id, n.kind, n.name, n.description, n.auth
         n.granted_scopes, n.used_scopes, n.tenancy, n.credential_storage, n.credential_lifetime_days, \
         n.rotation_days, n.last_rotated_on, n.credential_expires_on, n.mfa, n.admin_consent, \
         n.data_classification, n.criticality, n.internet_exposed, n.owner_id, u.display_name AS owner_name, \
-        n.vendor_id, n.asset_id, n.status, n.disabled_by_import, n.last_used_at, n.notes, n.source, n.source_ref, n.updated_at \
+        n.vendor_id, n.asset_id, n.status, n.disabled_by_import, n.last_used_at, n.notes, n.source, n.source_ref, \
+        n.external_id, n.provider_details, n.updated_at \
      FROM grc_access_nodes n LEFT JOIN users u ON u.id = n.owner_id";
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]

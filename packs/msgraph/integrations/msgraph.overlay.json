@@ -7,7 +7,13 @@
     "listMailMessages": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
     "listUserRegistrationDetails": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
     "listManagedDevices": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
-    "listConditionalAccessPolicies": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } }
+    "listConditionalAccessPolicies": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listServicePrincipals": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listServicePrincipalAppRoleAssignments": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listServicePrincipalOwners": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listOauth2PermissionGrants": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listApplications": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listServicePrincipalSignInActivities": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } }
   },
   "events": {
     "verify": { "type": "client_state", "path": "item.clientState", "secret": "generated" },
