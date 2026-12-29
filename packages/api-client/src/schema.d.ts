@@ -10430,6 +10430,31 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/integrations/graphql/subscription-try': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Runs a subscription as a GraphQL request step would, to try it from
+		 *     the editor: through the connection a workflow in the organization
+		 *     would use (or to `url`), under the egress policy, but for at most 10
+		 *     events and 15 seconds. The query must hold only subscriptions, so a
+		 *     try never runs a query or a mutation. It calls the API with the
+		 *     connection's credentials, as a test run could, so it needs
+		 *     `workflow:write` there.
+		 */
+		post: operations['try_graphql_subscription'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/integrations/graphql/test': {
 		parameters: {
 			query?: never;
@@ -40323,6 +40348,69 @@ export interface components {
 			/** Format: uuid */
 			submissionId: string;
 		};
+		/**
+		 * @description A subscription to try from the editor (sc-392): a GraphQL request
+		 *     step's fields, with literal values (the editor can't evaluate
+		 *     expressions or secrets).
+		 */
+		SubscriptionTryRequest: {
+			allowErrors?: boolean;
+			/**
+			 * @description A GraphQL API's integration key: its connection's URL and
+			 *     credentials. Give this or `url`.
+			 */
+			api?: string | null;
+			/** @description A connection key; default the nearest the organization can use. */
+			connection?: string | null;
+			/**
+			 * Format: int32
+			 * @description Stop after this many events (default 1, at most 10 here).
+			 */
+			events?: number | null;
+			headers?: {
+				[key: string]: string;
+			};
+			/** @description The `connection_init` payload. */
+			init?: {
+				[key: string]: unknown;
+			} | null;
+			operationName?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The organization whose workflows would run it.
+			 */
+			orgId: string;
+			/** @description Only subscription operations. */
+			query: string;
+			/**
+			 * Format: int32
+			 * @description Stop after this many seconds (default and at most 15 here).
+			 */
+			seconds?: number | null;
+			/** @description The endpoint, for a step without `api`. */
+			url?: string | null;
+			variables?: {
+				[key: string]: unknown;
+			} | null;
+		};
+		/** @description What a tried subscription collected, or why it failed. */
+		SubscriptionTryResult: {
+			/** @description Why it stopped: `events`, `time` or `complete`. */
+			ended?: string | null;
+			/** @description Errors in events, when `allowErrors`; the server's, when it failed. */
+			errors: Record<string, never>[];
+			/** @description Each event's `data`. */
+			events: Record<string, never>[];
+			/**
+			 * @description Why not: the error's kind (`egress`, `graphql`, `timeout`, …) and
+			 *     message.
+			 */
+			kind?: string | null;
+			message?: string | null;
+			/** Format: int64 */
+			millis?: number | null;
+			ok: boolean;
+		};
 		SuggestResult: {
 			/** Format: int64 */
 			suggested: number;
@@ -62258,6 +62346,37 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	try_graphql_subscription: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SubscriptionTryRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SubscriptionTryResult'];
 				};
 			};
 			422: {

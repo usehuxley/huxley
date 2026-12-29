@@ -27174,6 +27174,43 @@
 				}
 			}
 		},
+		"/api/v1/integrations/graphql/subscription-try": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Runs a subscription as a GraphQL request step would, to try it from\nthe editor: through the connection a workflow in the organization\nwould use (or to `url`), under the egress policy, but for at most 10\nevents and 15 seconds. The query must hold only subscriptions, so a\ntry never runs a query or a mutation. It calls the API with the\nconnection's credentials, as a test run could, so it needs\n`workflow:write` there.",
+				"operationId": "try_graphql_subscription",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/SubscriptionTryRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SubscriptionTryResult"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/integrations/graphql/test": {
 			"post": {
 				"tags": ["integrations"],
@@ -101107,6 +101144,117 @@
 					"submissionId": {
 						"type": "string",
 						"format": "uuid"
+					}
+				}
+			},
+			"SubscriptionTryRequest": {
+				"type": "object",
+				"description": "A subscription to try from the editor (sc-392): a GraphQL request\nstep's fields, with literal values (the editor can't evaluate\nexpressions or secrets).",
+				"required": ["orgId", "query"],
+				"properties": {
+					"allowErrors": {
+						"type": "boolean"
+					},
+					"api": {
+						"type": ["string", "null"],
+						"description": "A GraphQL API's integration key: its connection's URL and\ncredentials. Give this or `url`."
+					},
+					"connection": {
+						"type": ["string", "null"],
+						"description": "A connection key; default the nearest the organization can use."
+					},
+					"events": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Stop after this many events (default 1, at most 10 here).",
+						"minimum": 0
+					},
+					"headers": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string"
+						},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"init": {
+						"type": ["object", "null"],
+						"description": "The `connection_init` payload.",
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					},
+					"operationName": {
+						"type": ["string", "null"]
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization whose workflows would run it."
+					},
+					"query": {
+						"type": "string",
+						"description": "Only subscription operations."
+					},
+					"seconds": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Stop after this many seconds (default and at most 15 here).",
+						"minimum": 0
+					},
+					"url": {
+						"type": ["string", "null"],
+						"description": "The endpoint, for a step without `api`."
+					},
+					"variables": {
+						"type": ["object", "null"],
+						"additionalProperties": {},
+						"propertyNames": {
+							"type": "string"
+						}
+					}
+				},
+				"additionalProperties": false
+			},
+			"SubscriptionTryResult": {
+				"type": "object",
+				"description": "What a tried subscription collected, or why it failed.",
+				"required": ["ok", "events", "errors"],
+				"properties": {
+					"ended": {
+						"type": ["string", "null"],
+						"description": "Why it stopped: `events`, `time` or `complete`."
+					},
+					"errors": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Errors in events, when `allowErrors`; the server's, when it failed."
+					},
+					"events": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Each event's `data`."
+					},
+					"kind": {
+						"type": ["string", "null"],
+						"description": "Why not: the error's kind (`egress`, `graphql`, `timeout`, …) and\nmessage."
+					},
+					"message": {
+						"type": ["string", "null"]
+					},
+					"millis": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"minimum": 0
+					},
+					"ok": {
+						"type": "boolean"
 					}
 				}
 			},

@@ -1020,3 +1020,89 @@ async fn subscription_errors_and_the_egress_policy_fail_the_step() {
     assert_eq!(h.step_error(id, "watch").await["kind"], "egress");
     assert!(seen.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_subscription_is_tried_from_the_editor_within_tighter_bounds() {
+    let Some(h) = harness().await else { return };
+    let (port, seen) = ws_server().await;
+    let url = format!("http://localhost:{port}/graphql");
+    h.add_api_url("live", &url, "gql-123", false).await;
+    // Through the API's connection, as the step would run (sc-392).
+    let tried = h
+        .engine
+        .try_graphql_subscription(
+            h.client,
+            &json!({ "api": "live",
+                     "query": "subscription($org: ID!) { ticketCreated(org: $org) { id } }",
+                     "variables": { "org": "acme" },
+                     "subscription": { "events": 2, "seconds": 60 } }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(tried["count"], 2, "{tried}");
+    assert_eq!(tried["ended"], "events");
+    assert_eq!(tried["events"][0]["ticketCreated"]["org"], "acme");
+    assert!(tried["millis"].is_u64());
+    let log = std::mem::take(&mut *seen.lock().unwrap());
+    assert!(log.iter().all(|m| m["auth"] == TOKEN), "{log:?}");
+
+    // Bounds past a try's are cut down, not refused.
+    let tried = h
+        .engine
+        .try_graphql_subscription(
+            h.client,
+            &json!({ "api": "live", "query": "subscription { once { id } }",
+                     "subscription": { "events": 5000 } }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(tried["ended"], "complete", "{tried}");
+
+    // Only subscriptions: a query or a mutation is never sent.
+    seen.lock().unwrap().clear();
+    for query in [
+        "{ ticket(id: 1) { id } }",
+        "mutation { close(id: 1) { id } }",
+        "subscription { a } query { b }",
+    ] {
+        let refused = h
+            .engine
+            .try_graphql_subscription(
+                h.client,
+                &json!({ "api": "live", "query": query, "subscription": {} }),
+            )
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(refused["kind"], "definition", "{refused}");
+    }
+    assert!(seen.lock().unwrap().is_empty());
+
+    // Not a subscription step at all.
+    let refused = h
+        .engine
+        .try_graphql_subscription(
+            h.client,
+            &json!({ "api": "live", "query": "subscription { a }" }),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(refused["kind"], "definition");
+
+    // A URL of its own, under the egress policy: 127.0.0.1 isn't allowed.
+    let blocked = h
+        .engine
+        .try_graphql_subscription(
+            h.client,
+            &json!({ "url": format!("ws://127.0.0.1:{port}/"), "query": "subscription { once }",
+                     "subscription": {} }),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(blocked["kind"], "egress", "{blocked}");
+    assert!(seen.lock().unwrap().is_empty());
+}

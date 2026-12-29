@@ -95,3 +95,11 @@ A step can now run a subscription with `subscription: { events, seconds, init }`
 A workflow in an MSP's organization runs for its clients, and a client with its own connection to the API is served through it, so its schema can differ from the one read through the MSP's connection. The editor now lists the organizations below the workflow's with their own connections (`clients` on `GET …/graphql/apis`, only those the person can see) and offers **Read Schema As** one of them. The schema is then read with `orgId` set to the client: the same `workflow:write` check, now in the client's organization, the connection found from the client up as a run would, and the server's cache kept under the client and that connection. Nothing about the cache's keys changes. The editor shows what was read for this session's autocomplete.
 
 The API's page tests a client's connection from the client's organization, as the client's workflows use it. **Make Actions from Operations** still reads only through the API's own organization's connections, for the reason above.
+
+### Trying a subscription from the editor (sc-392)
+
+A subscription step only ran inside a workflow, so checking one meant a test run of up to 120 seconds. The editor now has **Try Subscription** (`POST /api/v1/integrations/graphql/subscription-try`). It takes the step's fields as literal values and runs them through the same path as the step: the connection a workflow in the organization would use (or the step's URL), the egress policy, graphql-transport-ws. It's bounded more tightly than a step, at 10 events and 15 seconds, so a person waits at most that long. The bounds are cut down to fit rather than refused.
+
+- **Only subscriptions.** Before anything is sent, the document must contain only `subscription` operations: no bare `{ … }`, no query, no mutation. A try could otherwise run a mutation behind a button meant for listening. The check reads the top level of the document, the same way the operations importer does.
+- **Permission.** It needs `workflow:write` in the organization, the same as reading a schema, because it calls the API with the connection's credentials, as a test run could.
+- **No expressions.** The editor can't evaluate expressions or secrets, so a step whose query, headers, URL or `init` use them can't be tried. The variables can be given as plain values for the try.

@@ -94,7 +94,10 @@ use uuid::Uuid;
 pub use callback::CallbackRequest;
 pub use database::identity::DatabaseIdentityConfig;
 pub use egress::{Blocked, EgressConfig, allowed_addrs};
-pub use graphql::{GraphqlArgument, GraphqlOperation, GraphqlSchema};
+pub use graphql::{
+    GraphqlArgument, GraphqlOperation, GraphqlSchema, TRY_SUBSCRIPTION_EVENTS,
+    TRY_SUBSCRIPTION_SECONDS,
+};
 pub use journal::{StepStatus, step_key};
 pub use mcp::{McpTools, ToolsFetch};
 pub use mcp_auth::McpAuthDiscovery;

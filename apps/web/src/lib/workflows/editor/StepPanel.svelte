@@ -17,6 +17,7 @@
 	import DatabaseFields from './DatabaseFields.svelte';
 	import StorageFields from './StorageFields.svelte';
 	import GraphqlFields from './GraphqlFields.svelte';
+	import GraphqlSubscriptionTry from './GraphqlSubscriptionTry.svelte';
 	import ExpressionInput from './ExpressionInput.svelte';
 	import McpCallFields from './McpCallFields.svelte';
 	import { stepIcon } from './icons.ts';
@@ -237,7 +238,12 @@
 			</p>
 		</div>
 
-		{#each own as field (field.path)}{@render fieldRow(field)}{/each}
+		{#each own as field (field.path)}
+			{@render fieldRow(field)}
+			{#if isStep(step) && step.type === 'graphql.request' && field.path === 'with.subscription'}
+				<GraphqlSubscriptionTry {editor} {step} />
+			{/if}
+		{/each}
 
 		{#if spec?.lanes}
 			{@const lanes = Array.isArray(step[spec.lanes]) ? (step[spec.lanes] as Step[]) : []}
