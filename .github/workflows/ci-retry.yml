@@ -1,0 +1,33 @@
+# Re-runs a job that no hosted runner picked up (sc-396). GitHub cancels
+# such a job after a while with no steps run ("The job was not acquired by
+# Runner of type hosted even after multiple attempts"), which mostly hits
+# macOS. Only those jobs are re-run: real failures, and runs cancelled
+# because a newer push superseded them, are left alone. At most a few
+# attempts per run. (workflow_run only fires for this file as it is on the
+# default branch.)
+name: Retry unstarted jobs
+
+on:
+  workflow_run:
+    workflows: [CI, Agent platforms, Agent packages]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - run: .github/scripts/retry-unstarted.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
