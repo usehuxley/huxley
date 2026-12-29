@@ -46,7 +46,7 @@ The SDK has its own [semantic version](https://semver.org), starting at 0.1.0. I
 - **From 1.0,** the usual rules: major for breaking changes, minor for additions, patch for fixes.
 - **Match your server.** An SDK newer than your Huxley server can offer step types or fields the server doesn't have yet, so use one released no later than your server.
 
-Releases are published by the repository's **Publish SDK** workflow (`.github/workflows/sdk-publish.yml`), with npm provenance, after a maintainer approves.
+Releases are published by the repository's **Publish SDK** workflow (`.github/workflows/sdk-publish.yml`), with npm provenance, after a maintainer approves. Prereleases (`0.2.0-rc.1`) use the `next` dist-tag: `npm install @usehuxley/sdk@next`.
 
 ## Write a workflow
 

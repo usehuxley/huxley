@@ -1,0 +1,74 @@
+# @usehuxley/sdk as npm would serve it, on pull requests that touch the SDK,
+# its type generator (packages/sdk/scripts, from schemas/hwf) or its example:
+# pack the tarball, lint it (publint, arethetypeswrong, contents), install it
+# into a project outside the workspace and use it, then `publish --dry-run`.
+# Nothing is published; publishing is sdk-publish.yml.
+name: SDK package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/sdk/**"
+      - "schemas/hwf/**"
+      - "examples/sdk/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/sdk-package.yml"
+      - ".github/workflows/sdk-publish.yml"
+  pull_request:
+    paths:
+      - "packages/sdk/**"
+      - "schemas/hwf/**"
+      - "examples/sdk/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/sdk-package.yml"
+      - ".github/workflows/sdk-publish.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sdk-package:
+    name: Pack, lint and dry-run publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @usehuxley/sdk
+      - name: Pack
+        run: |
+          pnpm --filter @usehuxley/sdk pack --pack-destination "$RUNNER_TEMP/sdk"
+          tar -tzvf "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
+      - name: No workspace dependencies in the packed package.json
+        run: |
+          tar -xzOf "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz package/package.json > "$RUNNER_TEMP/sdk-package.json"
+          if grep -q '"workspace:' "$RUNNER_TEMP/sdk-package.json"; then
+            echo "::error::The packed package.json still has workspace: dependencies."
+            exit 1
+          fi
+          if node -e "process.exit(require(process.argv[1]).private ? 0 : 1)" "$RUNNER_TEMP/sdk-package.json"; then
+            echo "::error::The packed package.json is private."
+            exit 1
+          fi
+      - name: Lint the package (publint, arethetypeswrong, contents)
+        working-directory: packages/sdk
+        run: sh scripts/lint-package.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
+      - name: Install and use it outside the repo
+        run: sh packages/sdk/scripts/smoke-test.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
+      - name: npm publish --dry-run (the tarball)
+        working-directory: ${{ runner.temp }}/sdk
+        run: npm publish ./usehuxley-sdk-*.tgz --dry-run --access public
+      # Scripts off: prepublishOnly refuses any publish outside sdk-publish.yml,
+      # and dist/ is already built by the pack above.
+      - name: pnpm publish --dry-run
+        run: pnpm --filter @usehuxley/sdk publish --dry-run --ignore-scripts --no-git-checks
