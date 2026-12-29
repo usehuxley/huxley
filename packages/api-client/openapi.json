@@ -29257,6 +29257,24 @@
 				}
 			}
 		},
+		"/api/v1/jobs/queue": {
+			"get": {
+				"tags": ["workflows"],
+				"summary": "How long due workflow jobs have waited for a worker. Anyone who can\nread workflows somewhere sees the wait; the counts need the Workflow\nJobs permission.",
+				"operationId": "get_job_queue",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/JobQueueStatus"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/jobs/{id}/retry": {
 			"post": {
 				"tags": ["workflows"],
@@ -78301,6 +78319,33 @@
 					}
 				}
 			},
+			"JobQueueStatus": {
+				"type": "object",
+				"description": "Whether workers keep up with the job queue (sc-394).",
+				"required": ["oldestDueSecs", "delayed"],
+				"properties": {
+					"delayed": {
+						"type": "boolean",
+						"description": "It has waited more than a minute: workers are down, stuck or too\nfew, and runs, timers and schedules wait with it."
+					},
+					"detail": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/QueueHealth",
+								"description": "The counts by kind, for those who manage workflow jobs."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"oldestDueSecs": {
+						"type": "number",
+						"format": "double",
+						"description": "How long the oldest job due has waited for a worker (0: none)."
+					}
+				}
+			},
 			"KbActivity": {
 				"type": "object",
 				"description": "Something that happened to an article.",
@@ -78878,6 +78923,31 @@
 				"type": "string",
 				"description": "What a field holds, which decides the operators, measures and time\nbuckets it allows.",
 				"enum": ["text", "number", "bool", "date", "time"]
+			},
+			"KindHealth": {
+				"type": "object",
+				"description": "The queue for one kind of job (worker pools may take only some kinds,\nADR-089).",
+				"required": ["kind", "due", "running", "oldestDueSecs"],
+				"properties": {
+					"due": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Due and not claimed: waiting for a worker."
+					},
+					"kind": {
+						"type": "string"
+					},
+					"oldestDueSecs": {
+						"type": "number",
+						"format": "double",
+						"description": "How long the oldest due job of this kind has waited (0: none)."
+					},
+					"running": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Claimed by a worker now."
+					}
+				}
 			},
 			"Language": {
 				"type": "string",
@@ -89518,6 +89588,42 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				}
+			},
+			"QueueHealth": {
+				"type": "object",
+				"description": "Whether workers are keeping up: what's waiting for one, by kind, and\nthe jobs set aside (sc-394).",
+				"required": ["due", "running", "dead", "oldestDueSecs", "delayed", "kinds"],
+				"properties": {
+					"dead": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Dead-lettered jobs."
+					},
+					"delayed": {
+						"type": "boolean",
+						"description": "The oldest due job has waited longer than [`DELAYED_AFTER_SECS`]:\nworkers are down, stuck or too few."
+					},
+					"due": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"kinds": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/KindHealth"
+						},
+						"description": "Every kind, zero when there are none."
+					},
+					"oldestDueSecs": {
+						"type": "number",
+						"format": "double",
+						"description": "How long the oldest due job has waited (0: none)."
+					},
+					"running": {
+						"type": "integer",
+						"format": "int64"
 					}
 				}
 			},
