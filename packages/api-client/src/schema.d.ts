@@ -8426,6 +8426,144 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/access-edges': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['create_access_edge'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/access-edges/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Changes an edge. An imported edge changed by hand is no longer
+		 *     refreshed by imports.
+		 */
+		put: operations['update_access_edge'];
+		post?: never;
+		delete: operations['delete_access_edge'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/access-map': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * The organization's access map: nodes (highest score first) and edges,
+		 *     each with its score and reasons, the biggest hubs, and
+		 *     privilege-escalation paths.
+		 */
+		get: operations['get_access_map'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/access-map/import': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds or refreshes nodes and edges from Huxley's own records: Huxley
+		 *     itself, the connections the organization uses, its agent devices, its
+		 *     vendor-risk register and its `SaaS` tenant and application assets.
+		 */
+		post: operations['import_access_map'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/access-map/simulate': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * What a compromise of the given nodes reaches, with the cheapest path
+		 *     to each. Changes nothing.
+		 */
+		post: operations['simulate_access_map'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/access-nodes': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations['create_access_node'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/access-nodes/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * A node with its edges, what its compromise reaches, and the escalation
+		 *     paths through it.
+		 */
+		get: operations['get_access_node'];
+		put: operations['update_access_node'];
+		post?: never;
+		/**
+		 * Removes a node and its edges. An imported node comes back on the next
+		 *     import; disable it instead to keep it out of the analysis.
+		 */
+		delete: operations['delete_access_node'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/assessments/{id}': {
 		parameters: {
 			query?: never;
@@ -20329,6 +20467,379 @@ export interface components {
 			 */
 			statement: string;
 		};
+		/**
+		 * @description How it signs in.
+		 * @enum {string}
+		 */
+		AccessAuthMechanism:
+			| 'oauth_delegated'
+			| 'oauth_app_only'
+			| 'api_key'
+			| 'basic'
+			| 'bearer_token'
+			| 'service_account'
+			| 'saml_app'
+			| 'oidc_app'
+			| 'agent_certificate'
+			| 'certificate'
+			| 'ssh_key'
+			| 'password'
+			| 'none'
+			| 'unknown';
+		/**
+		 * @description Where its credential is kept.
+		 * @enum {string}
+		 */
+		AccessCredentialStorage:
+			| 'huxley_vault'
+			| 'huxley_connection'
+			| 'vendor'
+			| 'local_device'
+			| 'hardware_backed'
+			| 'none'
+			| 'unknown';
+		/** @enum {string} */
+		AccessCriticality: 'low' | 'medium' | 'high' | 'critical';
+		/**
+		 * @description The most sensitive data it reaches.
+		 * @enum {string}
+		 */
+		AccessDataClassification: 'none' | 'public' | 'internal' | 'confidential' | 'restricted';
+		AccessEdge: {
+			/** Format: uuid */
+			fromNode: string;
+			/** Format: uuid */
+			id: string;
+			/** @description Made by an import (refreshed by the next one). */
+			imported: boolean;
+			kind: components['schemas']['AccessEdgeKind'];
+			notes?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			privilege?: components['schemas']['AccessPrivilege'] | null;
+			scopes: string[];
+			score: components['schemas']['AccessScore'];
+			/** Format: uuid */
+			toNode: string;
+			usedScopes: string[];
+		};
+		/** @description An edge as given. */
+		AccessEdgeInput: {
+			/** Format: uuid */
+			fromNode: string;
+			kind: components['schemas']['AccessEdgeKind'];
+			notes?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			privilege?: components['schemas']['AccessPrivilege'] | null;
+			scopes?: string[];
+			/** Format: uuid */
+			toNode: string;
+			usedScopes?: string[];
+		};
+		/**
+		 * @description How one node reaches another.
+		 * @enum {string}
+		 */
+		AccessEdgeKind:
+			'can_act_as' | 'has_scope_on' | 'stores_credential_for' | 'runs_on' | 'federates';
+		/** @description A path from a low-privilege node to control of a high-privilege one. */
+		AccessEscalation: {
+			/** Format: int32 */
+			cost: number;
+			/** Format: uuid */
+			from: string;
+			fromPrivilege?: components['schemas']['AccessPrivilege'] | null;
+			path: components['schemas']['AccessPathStep'][];
+			/** Format: uuid */
+			to: string;
+			toPrivilege: components['schemas']['AccessPrivilege'];
+		};
+		/**
+		 * @description What a compromise gets of a node.
+		 * @enum {string}
+		 */
+		AccessGained: 'read' | 'write' | 'control';
+		/** @description A node's place in the graph (ADR-160 § Hub analysis). */
+		AccessHub: {
+			controlled: number;
+			/** Format: double */
+			impact: number;
+			/** @description Compromise edges arriving at it. */
+			inDegree: number;
+			/** Format: uuid */
+			nodeId: string;
+			/** @description Compromise edges leaving it. */
+			outDegree: number;
+			/** @description Nodes a compromise of it alone reaches, and controls. */
+			reached: number;
+			/**
+			 * Format: double
+			 * @description The values of the nodes those edges reach, weighted by what they give.
+			 */
+			weightedOutDegree: number;
+		};
+		AccessImportInput: {
+			/** Format: uuid */
+			orgId: string;
+		};
+		/** @description What an import did. */
+		AccessImportSummary: {
+			edgesAdded: number;
+			/**
+			 * Format: int64
+			 * @description Imported edges no longer found.
+			 */
+			edgesRemoved: number;
+			nodesAdded: number;
+			/**
+			 * Format: int64
+			 * @description Imported nodes whose record is gone, now disabled.
+			 */
+			nodesDisabled: number;
+			nodesUpdated: number;
+		};
+		/** @description An organization's access map, scored and analysed. */
+		AccessMap: {
+			edges: components['schemas']['AccessEdge'][];
+			/** @description Paths from low-privilege nodes to control of admin or owner ones. */
+			escalations: components['schemas']['AccessEscalation'][];
+			/** @description The biggest hubs: most impact if compromised first. */
+			hubs: components['schemas']['AccessHub'][];
+			/** @description Highest score first. */
+			nodes: components['schemas']['AccessNode'][];
+			/** Format: uuid */
+			orgId: string;
+			summary: components['schemas']['AccessMapSummary'];
+		};
+		/** @description Totals for the map's header. */
+		AccessMapSummary: {
+			critical: number;
+			edges: number;
+			escalations: number;
+			/** @description Nodes scoring high or critical. */
+			high: number;
+			/** @description Nodes that came from an import. */
+			imported: number;
+			nodes: number;
+		};
+		/** @enum {string} */
+		AccessMfa: 'enforced' | 'conditional_access' | 'not_enforced' | 'not_applicable' | 'unknown';
+		AccessNode: {
+			adminConsent: boolean;
+			/** Format: uuid */
+			assetId?: string | null;
+			authMechanism?: components['schemas']['AccessAuthMechanism'] | null;
+			/** Format: date */
+			credentialExpiresOn?: string | null;
+			/** Format: int32 */
+			credentialLifetimeDays?: number | null;
+			credentialStorage?: components['schemas']['AccessCredentialStorage'] | null;
+			criticality?: components['schemas']['AccessCriticality'] | null;
+			dataClassification?: components['schemas']['AccessDataClassification'] | null;
+			description?: string | null;
+			grantedScopes: string[];
+			/** @description Its out-degree, in-degree and blast radius. */
+			hub: components['schemas']['AccessHub'];
+			/** Format: uuid */
+			id: string;
+			internetExposed: boolean;
+			kind: components['schemas']['AccessNodeKind'];
+			/** Format: date */
+			lastRotatedOn?: string | null;
+			/** Format: date-time */
+			lastUsedAt?: string | null;
+			mfa?: components['schemas']['AccessMfa'] | null;
+			name: string;
+			notes?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			ownerName?: string | null;
+			privilege?: components['schemas']['AccessPrivilege'] | null;
+			/** Format: int32 */
+			rotationDays?: number | null;
+			/** @description Its own risk score, and why. */
+			score: components['schemas']['AccessScore'];
+			source: components['schemas']['AccessNodeSource'];
+			/**
+			 * Format: uuid
+			 * @description The imported record (connection, agent device, vendor assessment, asset, integration).
+			 */
+			sourceRef?: string | null;
+			status: components['schemas']['AccessNodeStatus'];
+			tenancy?: components['schemas']['AccessTenancy'] | null;
+			/** Format: date-time */
+			updatedAt: string;
+			/** @description Empty when not known. */
+			usedScopes: string[];
+			/**
+			 * Format: uuid
+			 * @description The vendor-risk assessment (`grc_vendors`) it belongs to.
+			 */
+			vendorId?: string | null;
+		};
+		/**
+		 * @description One node with its edges, what its compromise reaches, and the
+		 *     escalation paths through it.
+		 */
+		AccessNodeDetail: {
+			/** @description Escalation paths starting, ending or passing through it. */
+			escalations: components['schemas']['AccessEscalation'][];
+			incoming: components['schemas']['AccessEdge'][];
+			/** @description Every node of the map (without scores' factors), to name the paths. */
+			names: components['schemas']['AccessNodeName'][];
+			node: components['schemas']['AccessNode'];
+			outgoing: components['schemas']['AccessEdge'][];
+			/** @description If it's compromised. */
+			simulation: components['schemas']['AccessSimulation'];
+		};
+		/** @description A node as given. */
+		AccessNodeInput: {
+			adminConsent?: boolean;
+			/** Format: uuid */
+			assetId?: string | null;
+			authMechanism?: components['schemas']['AccessAuthMechanism'] | null;
+			/** Format: date */
+			credentialExpiresOn?: string | null;
+			/** Format: int32 */
+			credentialLifetimeDays?: number | null;
+			credentialStorage?: components['schemas']['AccessCredentialStorage'] | null;
+			criticality?: components['schemas']['AccessCriticality'] | null;
+			dataClassification?: components['schemas']['AccessDataClassification'] | null;
+			description?: string | null;
+			grantedScopes?: string[];
+			internetExposed?: boolean;
+			kind: components['schemas']['AccessNodeKind'];
+			/** Format: date */
+			lastRotatedOn?: string | null;
+			mfa?: components['schemas']['AccessMfa'] | null;
+			name: string;
+			notes?: string | null;
+			/** Format: uuid */
+			orgId: string;
+			/** Format: uuid */
+			ownerId?: string | null;
+			privilege?: components['schemas']['AccessPrivilege'] | null;
+			/** Format: int32 */
+			rotationDays?: number | null;
+			status?: components['schemas']['AccessNodeStatus'] | null;
+			tenancy?: components['schemas']['AccessTenancy'] | null;
+			usedScopes?: string[];
+			/** Format: uuid */
+			vendorId?: string | null;
+		};
+		/**
+		 * @description What a node is.
+		 * @enum {string}
+		 */
+		AccessNodeKind:
+			'identity' | 'app' | 'connection' | 'agent' | 'tenant' | 'system' | 'data_store';
+		AccessNodeName: {
+			/** Format: uuid */
+			id: string;
+			kind: components['schemas']['AccessNodeKind'];
+			name: string;
+			privilege?: components['schemas']['AccessPrivilege'] | null;
+		};
+		/**
+		 * @description Where a node came from.
+		 * @enum {string}
+		 */
+		AccessNodeSource:
+			| 'manual'
+			| 'huxley'
+			| 'connection'
+			| 'agent_device'
+			| 'vendor'
+			| 'asset'
+			| 'integration'
+			| 'device';
+		/** @enum {string} */
+		AccessNodeStatus: 'active' | 'disabled';
+		/** @description One step of a compromise path. */
+		AccessPathStep: {
+			/** Format: uuid */
+			edgeId: string;
+			/** Format: uuid */
+			from: string;
+			gained: components['schemas']['AccessGained'];
+			kind: components['schemas']['AccessEdgeKind'];
+			/** @description The edge was followed backwards: the system controls what runs on it. */
+			reverse: boolean;
+			/** Format: uuid */
+			to: string;
+		};
+		/**
+		 * @description The highest privilege held: by a node, or given by an edge.
+		 * @enum {string}
+		 */
+		AccessPrivilege: 'none' | 'read' | 'write' | 'admin' | 'owner';
+		/** @description A node a compromise reaches, and the cheapest way there. */
+		AccessReached: {
+			/**
+			 * Format: int32
+			 * @description Effort (1 a step, more past sealed credentials and MFA).
+			 */
+			cost: number;
+			/** @description Steps from a compromised node. */
+			depth: number;
+			gained: components['schemas']['AccessGained'];
+			/** Format: uuid */
+			nodeId: string;
+			path: components['schemas']['AccessPathStep'][];
+		};
+		/** @description A risk score, 0 to 100, and why. */
+		AccessScore: {
+			band: components['schemas']['AccessScoreBand'];
+			factors: components['schemas']['AccessScoreFactor'][];
+			/** Format: int32 */
+			value: number;
+		};
+		/**
+		 * @description A score's band.
+		 * @enum {string}
+		 */
+		AccessScoreBand: 'low' | 'medium' | 'high' | 'critical';
+		/** @description One reason a score is what it is. */
+		AccessScoreFactor: {
+			/** @description Stable key (`auth_mechanism`, `privilege`, `tenancy`, …). */
+			key: string;
+			label: string;
+			/** Format: int32 */
+			points: number;
+		};
+		/** @description What a compromise of some nodes reaches. */
+		AccessSimulation: {
+			compromised: string[];
+			controlled: number;
+			/** @description Reached with read or write access only. */
+			exposed: number;
+			/**
+			 * Format: double
+			 * @description The sum of reached nodes' values, weighted by what was gained.
+			 */
+			impact: number;
+			/** @description Reached nodes (not the compromised ones), controlled first, cheapest first. */
+			reached: components['schemas']['AccessReached'][];
+		};
+		/** @description A compromise to simulate. */
+		AccessSimulationInput: {
+			/** @description The nodes taken to be compromised (1 to 50). */
+			compromised: string[];
+			/** Format: uuid */
+			orgId: string;
+		};
+		/** @description A simulation, with the map's node names to show its paths. */
+		AccessSimulationResult: components['schemas']['AccessSimulation'] & {
+			names: components['schemas']['AccessNodeName'][];
+		};
+		/**
+		 * @description How far a compromise of it can spread across clients.
+		 * @enum {string}
+		 */
+		AccessTenancy: 'single_client' | 'multi_tenant' | 'msp_wide';
 		AccountTeamInput: {
 			/**
 			 * Format: uuid
@@ -58031,6 +58542,228 @@ export interface operations {
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
+			};
+		};
+	};
+	create_access_edge: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessEdgeInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessEdge'];
+				};
+			};
+		};
+	};
+	update_access_edge: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessEdgeInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessEdge'];
+				};
+			};
+		};
+	};
+	delete_access_edge: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+		};
+	};
+	get_access_map: {
+		parameters: {
+			query: {
+				orgId: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessMap'];
+				};
+			};
+		};
+	};
+	import_access_map: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessImportInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessImportSummary'];
+				};
+			};
+		};
+	};
+	simulate_access_map: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessSimulationInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessSimulationResult'];
+				};
+			};
+		};
+	};
+	create_access_node: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessNodeInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessNode'];
+				};
+			};
+		};
+	};
+	get_access_node: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessNodeDetail'];
+				};
+			};
+		};
+	};
+	update_access_node: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessNodeInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessNode'];
+				};
+			};
+		};
+	};
+	delete_access_node: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

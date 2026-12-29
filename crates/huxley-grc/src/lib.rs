@@ -11,6 +11,7 @@
 //!   requirements in any number of frameworks, so doing it once counts
 //!   everywhere it maps.
 
+pub mod access;
 pub mod assessments;
 pub mod audit_links;
 pub mod builtin;
