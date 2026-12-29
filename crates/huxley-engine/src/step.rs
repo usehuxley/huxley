@@ -260,6 +260,9 @@ impl Engine {
             Step::DiscoveryListProfiles(_) => {
                 self.discovery_list_profiles(org_id, input).await.into()
             }
+            Step::DiscoveryConnectedClients(_) => {
+                self.discovery_connected_clients(org_id, input).await.into()
+            }
             Step::DiscoveryMissingDevices(_) => {
                 self.discovery_missing_devices(org_id, input).await.into()
             }

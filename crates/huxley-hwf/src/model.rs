@@ -870,6 +870,10 @@ pub enum Step {
     /// Discovery profiles.
     #[serde(rename = "core.discovery.list_profiles")]
     DiscoveryListProfiles(DiscoveryListProfilesStep),
+    /// The clients below with their own connection to an integration,
+    /// for importing each one's devices in its own organization.
+    #[serde(rename = "core.discovery.connected_clients")]
+    DiscoveryConnectedClients(DiscoveryConnectedClientsStep),
     /// Mark discovered devices not seen lately as missing.
     #[serde(rename = "core.discovery.missing_devices")]
     DiscoveryMissingDevices(DiscoveryMissingDevicesStep),
@@ -1467,6 +1471,11 @@ step!(ApprovalStep {
 step!(SubworkflowStep {
     /// The other workflow's key.
     pub workflow: String,
+    /// Run it in this organization (its id): the run's or one below it,
+    /// e.g. to run an import with a client's own connections. Default: the
+    /// run's. The workflow is still found from the run's organization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
     /// Its inputs.
     #[serde(default, rename = "with", skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Value>,
@@ -1951,6 +1960,11 @@ step!(DiscoveryScanStep {
 step!(DiscoveryListProfilesStep {
     #[serde(default, rename = "with")]
     pub profiles: DiscoveryListProfiles,
+});
+
+step!(DiscoveryConnectedClientsStep {
+    #[serde(rename = "with")]
+    pub clients: DiscoveryConnectedClients,
 });
 
 step!(DiscoveryMissingDevicesStep {
@@ -2460,6 +2474,7 @@ impl Step {
             DiscoveryIgnore,
             DiscoveryScan,
             DiscoveryListProfiles,
+            DiscoveryConnectedClients,
             DiscoveryMissingDevices,
             StoryMove,
             StoryUpdate,
@@ -2652,6 +2667,7 @@ impl Step {
             Self::DiscoveryIgnore(_) => "core.discovery.ignore",
             Self::DiscoveryScan(_) => "core.discovery.scan",
             Self::DiscoveryListProfiles(_) => "core.discovery.list_profiles",
+            Self::DiscoveryConnectedClients(_) => "core.discovery.connected_clients",
             Self::DiscoveryMissingDevices(_) => "core.discovery.missing_devices",
             Self::StoryMove(_) => "core.story.move",
             Self::StoryUpdate(_) => "core.story.update",
@@ -4600,6 +4616,23 @@ pub struct DiscoveryListProfiles {
     pub org_id: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_id: Option<Value>,
+}
+
+/// The organizations below the run's (or below `org_id`, which is the
+/// run's or one below it) that have their own connection to the
+/// `integration` (its key, e.g. `unifi`), for importing each client's
+/// devices with its own connection (`core.discovery.connected_clients`):
+/// run the import as a `subworkflow` with `org_id` set to each one. Only
+/// organizations with Assets and CMDB on are listed, and clients that
+/// have switched network discovery off in the portal are left out.
+/// Output: `{ clients: [{ orgId, name, connections: [key] }], skipped: [{
+/// orgId, name, reason }] }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiscoveryConnectedClients {
+    pub integration: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
 }
 
 /// Discovered devices no scan has seen for `days` (1 to 365, default 14)

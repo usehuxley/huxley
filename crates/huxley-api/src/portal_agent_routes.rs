@@ -1244,8 +1244,9 @@ pub struct PortalDiscoveredDevice {
 pub struct PortalDiscovery {
     /// Your provider has turned network discovery on for you.
     pub provider_enabled: bool,
-    /// You allow it. Off: no scans run on your networks, whatever your
-    /// provider has set up.
+    /// You allow it. Off: no network discovery for you, whatever your
+    /// provider has set up: no scans run on your networks, and nothing is
+    /// imported (from DHCP servers, network controllers or anything else).
     pub allowed: bool,
     /// Whether you may switch it off or on.
     pub can_manage: bool,
@@ -1353,9 +1354,11 @@ pub struct SetPortalDiscovery {
 }
 
 /// Switches network discovery off for your company, or back on
-/// (`portal.agent:manage`). Off wins over your provider's setup: scans not
-/// yet started are cancelled at once, no new ones run, and your devices
-/// refuse them themselves once your provider signs its next policy.
+/// (`portal.agent:manage`). Off means no network discovery for you,
+/// whatever the source, and wins over your provider's setup: scans not
+/// yet started are cancelled at once, no new ones run, imports into your
+/// organization are refused, and your devices refuse scans themselves once
+/// your provider signs its next policy.
 #[utoipa::path(put, path = "/api/portal/v1/agents/discovery", operation_id = "portal_set_agent_discovery", tag = "portal",
     request_body = SetPortalDiscovery,
     responses((status = 200, body = huxley_agent_gateway::scans::Settings),

@@ -46,7 +46,7 @@ async fn scan(pools: &TestPools, org: Uuid, hosts: &[Host], mode: CreateMissing)
     let id = Uuid::now_v7();
     exec(
         pools,
-        "INSERT INTO discovery_scans (id, org_id, source, status) VALUES ($1, $2, 'test', 'succeeded')",
+        "INSERT INTO discovery_scans (id, org_id, source, status) VALUES ($1, $2, 'agent', 'succeeded')",
         &[id, org],
     )
     .await;
@@ -338,7 +338,7 @@ async fn snmp_answers_are_remembered_and_not_downgraded() {
     exec(
         &pools,
         "INSERT INTO discovery_scans (id, org_id, source, status, snmp_slots) \
-         VALUES ($1, $2, 'test', 'succeeded', jsonb_build_object('snmp-1', $3::uuid, 'snmp-2', $4::uuid))",
+         VALUES ($1, $2, 'agent', 'succeeded', jsonb_build_object('snmp-1', $3::uuid, 'snmp-2', $4::uuid))",
         &[id, org, Uuid::now_v7(), item],
     )
     .await;

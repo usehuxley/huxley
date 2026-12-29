@@ -1268,6 +1268,12 @@ export type Step =
 			 */
 			if?: string | null;
 			name?: string | null;
+			/**
+			 * Run it in this organization (its id): the run's or one below it,
+			 * e.g. to run an import with a client's own connections. Default: the
+			 * run's. The workflow is still found from the run's organization.
+			 */
+			org_id?: unknown;
 			retry?: RetryPolicy | null;
 			/**
 			 * Fail the attempt after this long, e.g. `30s`.
@@ -4362,6 +4368,37 @@ export type Step =
 			trust_ai?: boolean;
 			type: 'core.discovery.list_profiles';
 			with?: DiscoveryListProfiles;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.discovery.connected_clients';
+			with: DiscoveryConnectedClients;
 	  }
 	| {
 			/**
@@ -8526,6 +8563,24 @@ export interface DiscoveryListProfiles {
 	enabled?: unknown;
 	org_id?: unknown;
 	site_id?: unknown;
+}
+/**
+ * The organizations below the run's (or below `org_id`, which is the
+ * run's or one below it) that have their own connection to the
+ * `integration` (its key, e.g. `unifi`), for importing each client's
+ * devices with its own connection (`core.discovery.connected_clients`):
+ * run the import as a `subworkflow` with `org_id` set to each one. Only
+ * organizations with Assets and CMDB on are listed, and clients that
+ * have switched network discovery off in the portal are left out.
+ * Output: `{ clients: [{ orgId, name, connections: [key] }], skipped: [{
+ * orgId, name, reason }] }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "DiscoveryConnectedClients".
+ */
+export interface DiscoveryConnectedClients {
+	integration: unknown;
+	org_id?: unknown;
 }
 /**
  * Discovered devices no scan has seen for `days` (1 to 365, default 14)

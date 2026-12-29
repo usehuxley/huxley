@@ -2,9 +2,9 @@ apiVersion: usehuxley.io/v1
 kind: Pack
 key: huxley/meraki
 name: Cisco Meraki
-version: 1.0.0
+version: 1.1.0
 publisher: Huxley
-description: "Cisco Meraki: import a network's devices (security appliances, switches, access points, cameras) and recent clients into network discovery, with the switch port each wired client is on."
+description: "Cisco Meraki: import a network's devices (security appliances, switches, access points, cameras) and recent clients into network discovery, with how its devices connect to each other and the switch port each wired client is on."
 contents:
   integrations: [meraki]
   workflows: [meraki-import-devices]

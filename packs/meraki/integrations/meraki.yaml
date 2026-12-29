@@ -24,6 +24,7 @@ components:
       description: A Meraki Dashboard API key.
   parameters:
     organizationId: { name: organizationId, in: path, required: true, description: The organization's ID, schema: { type: string } }
+    serial: { name: serial, in: path, required: true, description: "The device's serial number, e.g. Q2XX-XXXX-XXXX", schema: { type: string } }
     networkId: { name: networkId, in: path, required: true, description: "The network's ID, e.g. L_123456789012345678 or N_123456789012345678", schema: { type: string } }
     perPage: { name: perPage, in: query, description: How many a page, schema: { type: integer, minimum: 3 } }
     startingAfter: { name: startingAfter, in: query, description: The page after this token (from the Link header), schema: { type: string } }
@@ -58,6 +59,33 @@ components:
         address: { type: string }
         notes: { type: string }
         tags: { type: array, items: { type: string } }
+    LldpCdpNeighbour:
+      type: object
+      properties:
+        sourcePort: { type: string, description: The device's own port }
+        systemName: { type: string }
+        systemDescription: { type: string }
+        chassisId: { type: string, description: "The neighbour's chassis ID, usually its MAC address" }
+        portId: { type: string, description: "The neighbour's port" }
+        portDescription: { type: string }
+        managementAddress: { type: string }
+        systemCapabilities: { type: string, description: "e.g. Bridge, Router, WLAN access point" }
+        deviceId: { type: string, description: "CDP: the neighbour's device ID" }
+        address: { type: string, description: "CDP: the neighbour's address" }
+        platform: { type: string, description: "CDP: the neighbour's platform" }
+        capabilities: { type: string, description: "CDP: e.g. Switch, Router" }
+    LldpCdp:
+      type: object
+      properties:
+        sourceMac: { type: string }
+        ports:
+          type: object
+          description: The neighbours seen on each of the device's ports, by port.
+          additionalProperties:
+            type: object
+            properties:
+              lldp: { $ref: "#/components/schemas/LldpCdpNeighbour" }
+              cdp: { $ref: "#/components/schemas/LldpCdpNeighbour" }
     Client:
       type: object
       properties:
@@ -120,6 +148,18 @@ paths:
         "200":
           description: The devices
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Device" } } } }
+  /devices/{serial}/lldpCdp:
+    get:
+      operationId: getDeviceLldpCdp
+      summary: Get a device's LLDP and CDP neighbours
+      description: What the device sees on each of its ports over LLDP and CDP (switches, security appliances and access points).
+      tags: [Devices]
+      parameters:
+        - { $ref: "#/components/parameters/serial" }
+      responses:
+        "200":
+          description: The neighbours
+          content: { application/json: { schema: { $ref: "#/components/schemas/LldpCdp" } } }
   /networks/{networkId}/clients:
     get:
       operationId: listNetworkClients

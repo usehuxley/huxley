@@ -60,7 +60,7 @@ export const actions: Actions = {
 		return {
 			discovery: data.clientAllowed
 				? 'Network discovery is allowed again. Your provider decides whether it runs.'
-				: 'Network discovery is off. Scans waiting to start were cancelled, and no new ones run.'
+				: 'Network discovery is off. Scans waiting to start were cancelled, and no new scans or imports run.'
 		};
 	}
 };

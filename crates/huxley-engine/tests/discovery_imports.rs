@@ -151,6 +151,42 @@ async fn unifi_clients(
     axum::Json(page(&all, &q))
 }
 
+async fn unifi_classic(
+    State(c): State<Calls>,
+    Path((site, what)): Path<(String, String)>,
+    h: HeaderMap,
+) -> axum::Json<Json> {
+    c.lock().unwrap().push((
+        format!("unifi classic {site} {what}"),
+        header_of(&h, "x-api-key"),
+    ));
+    axum::Json(match what.as_str() {
+        "device" => fixture("unifi-classic-devices.json"),
+        _ => fixture("unifi-classic-clients.json"),
+    })
+}
+
+/// Meraki's neighbours for the switch and the access point; 404 for the
+/// rest, as for a device that can't say.
+async fn meraki_lldp(
+    State(c): State<Calls>,
+    Path(serial): Path<String>,
+    h: HeaderMap,
+) -> axum::response::Response {
+    c.lock().unwrap().push((
+        format!("meraki lldp {serial}"),
+        header_of(&h, "authorization"),
+    ));
+    match fixture("meraki-lldp-cdp.json").get(&serial) {
+        Some(found) => axum::Json(found.clone()).into_response(),
+        None => (
+            axum::http::StatusCode::NOT_FOUND,
+            axum::Json(json!({ "errors": ["Not found"] })),
+        )
+            .into_response(),
+    }
+}
+
 async fn meraki_devices(
     State(c): State<Calls>,
     Path(network): Path<String>,
@@ -219,6 +255,11 @@ async fn harness(name: &str) -> Option<(huxley_db::testing::IsolatedDb, H)> {
             "/proxy/network/integration/v1/sites/{site}/clients",
             get(unifi_clients),
         )
+        .route(
+            "/proxy/network/api/s/{site}/stat/{what}",
+            get(unifi_classic),
+        )
+        .route("/api/v1/devices/{serial}/lldpCdp", get(meraki_lldp))
         .route("/api/v1/networks/{network}/devices", get(meraki_devices))
         .route("/api/v1/networks/{network}/clients", get(meraki_clients))
         .with_state(calls.clone());
@@ -271,7 +312,14 @@ impl H {
         server: &str,
         overlay: Json,
         secret: (&str, &str),
-    ) {
+    ) -> Uuid {
+        let integration = self.define(key, spec, server, overlay).await;
+        self.connection(org, integration, key, secret).await;
+        integration
+    }
+
+    /// An integration at the root from a pack's spec and overlay.
+    async fn define(&self, key: &str, spec: &str, server: &str, overlay: Json) -> Uuid {
         let ctx = RequestContext::system(Via::System);
         let spec = spec.replace(server, &self.base);
         let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
@@ -288,8 +336,13 @@ impl H {
         )
         .await
         .unwrap();
-        // Committed first: sealing the secret audits on its own connection.
         tx.commit().await.unwrap();
+        integration.summary.id
+    }
+
+    /// A connection to `integration` at `org`.
+    async fn connection(&self, org: Uuid, integration: Uuid, key: &str, secret: (&str, &str)) {
+        let ctx = RequestContext::system(Via::System);
         let crypto =
             huxley_crypto::Crypto::new(self.pools.app.clone(), huxley_crypto::testing::key_ring());
         let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
@@ -300,7 +353,7 @@ impl H {
             &crypto,
             &ctx,
             org,
-            integration.summary.id,
+            integration,
             &ConnectionInput {
                 name: key.into(),
                 key: Some(key.into()),
@@ -535,9 +588,17 @@ async fn unifi_devices_and_clients_are_imported_with_their_uplinks() {
     assert_eq!(status, RunStatus::Succeeded, "{error:?}");
     let site = &out["sites"][0];
     assert_eq!(site["site"], "Head Office", "{out}");
-    // Three devices and three clients (the VPN client has no MAC).
+    // Three devices and three clients (the VPN client has no MAC, and
+    // the one with a bad address is left out with a warning).
     assert_eq!(site["found"], 6, "{out}");
-    assert_eq!(site["links"], 2, "{out}");
+    assert_eq!(site["skipped"], 1, "{out}");
+    let warning = site["warnings"][0].as_str().unwrap();
+    assert!(
+        warning.contains("192.168.1.300") && warning.contains("isn't an IP address"),
+        "{warning}"
+    );
+    // Two uplinks and two wired clients' switch ports.
+    assert_eq!(site["links"], 4, "{out}");
     assert_eq!(h.scan_source(&site["scan"]).await, "unifi");
 
     let calls = h.calls.lock().unwrap().clone();
@@ -554,9 +615,16 @@ async fn unifi_devices_and_clients_are_imported_with_their_uplinks() {
             .count(),
         3
     );
+    assert!(
+        what.contains(&"unifi classic default device")
+            && what.contains(&"unifi classic default sta"),
+        "{what:?}"
+    );
 
     let found = h.devices(client).await;
     assert_eq!(found.len(), 6, "{found:?}");
+    // The serial number from the classic API.
+    assert_eq!(found["Core Switch"]["serial"], "70A741100002");
     assert_eq!(found["Gateway"]["type"], "router", "{found:?}");
     assert_eq!(found["Core Switch"]["type"], "switch", "{found:?}");
     assert_eq!(found["Core Switch"]["model"], "USW-24-PoE");
@@ -566,21 +634,15 @@ async fn unifi_devices_and_clients_are_imported_with_their_uplinks() {
     assert_eq!(found["ACME-PC7"]["via"], json!(["api"]));
     // Control characters are taken out of names.
     assert!(found.contains_key("Printer Room"), "{found:?}");
+    // Each device's own port to the one it connects up to, and the switch
+    // port each wired client is on, as UniFi's API said.
     assert_eq!(
         h.links(client).await,
         [
-            (
-                "Core Switch".to_owned(),
-                None,
-                Some("Gateway".to_owned()),
-                "lldp".to_owned()
-            ),
-            (
-                "Lobby AP".to_owned(),
-                None,
-                Some("Core Switch".to_owned()),
-                "lldp".to_owned()
-            ),
+            link("Core Switch", Some("12"), "Printer Room"),
+            link("Core Switch", Some("24"), "Gateway"),
+            link("Core Switch", Some("7"), "ACME-PC7"),
+            link("Lobby AP", Some("1"), "Core Switch"),
         ]
     );
 }
@@ -626,7 +688,9 @@ async fn meraki_devices_and_clients_are_imported_with_their_switch_ports() {
     let network = &out["networks"][0];
     // Four devices with an address, three clients with one.
     assert_eq!(network["found"], 7, "{out}");
-    assert_eq!(network["links"], 2, "{out}");
+    // Three between devices (LLDP and CDP on the same port are one), and
+    // two wired clients' switch ports.
+    assert_eq!(network["links"], 5, "{out}");
     assert_eq!(h.scan_source(&network["scan"]).await, "meraki");
 
     let calls = h.calls.lock().unwrap().clone();
@@ -635,8 +699,29 @@ async fn meraki_devices_and_clients_are_imported_with_their_switch_ports() {
         "{calls:?}"
     );
     let what: Vec<&str> = calls.iter().map(|(w, _)| w.as_str()).collect();
+    let mut lldp: Vec<&str> = what
+        .iter()
+        .copied()
+        .filter(|w| w.starts_with("meraki lldp"))
+        .collect();
+    lldp.sort_unstable();
+    // Not the camera.
     assert_eq!(
-        what,
+        lldp,
+        [
+            "meraki lldp Q2XX-AAAA-0001",
+            "meraki lldp Q2XX-AAAA-0002",
+            "meraki lldp Q2XX-AAAA-0003",
+            "meraki lldp Q2XX-AAAA-0005",
+        ]
+    );
+    let rest: Vec<&str> = what
+        .iter()
+        .copied()
+        .filter(|w| !w.starts_with("meraki lldp"))
+        .collect();
+    assert_eq!(
+        rest,
         [
             "meraki devices L_100",
             "meraki clients L_100 timespan=604800 after=",
@@ -659,18 +744,169 @@ async fn meraki_devices_and_clients_are_imported_with_their_switch_ports() {
     assert_eq!(
         h.links(client).await,
         [
-            (
-                "Acme Core MS".to_owned(),
-                Some("7".to_owned()),
-                Some("ACME-PC1".to_owned()),
-                "fdb".to_owned()
-            ),
-            (
-                "Acme Core MS".to_owned(),
-                Some("9".to_owned()),
-                Some("HP LaserJet M404".to_owned()),
-                "fdb".to_owned()
-            ),
+            link("Acme Core MS", Some("1"), "Acme MX"),
+            link("Acme Core MS", Some("24"), "Acme MR Lobby"),
+            link("Acme Core MS", Some("7"), "ACME-PC1"),
+            link("Acme Core MS", Some("9"), "HP LaserJet M404"),
+            link("Acme MR Lobby", Some("wired0"), "Acme Core MS"),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_client_that_switched_discovery_off_gets_no_imports() {
+    let Some((_db, h)) = harness("discovery_off").await else {
+        return;
+    };
+    let client = h.client().await;
+    h.integration(
+        client,
+        "meraki",
+        MERAKI_SPEC,
+        "https://{host}",
+        serde_json::from_str(MERAKI_OVERLAY).unwrap(),
+        ("token", "meraki-key"),
+    )
+    .await;
+    // The client switches network discovery off in its portal: imports
+    // stop too (sc-406).
+    sqlx::query("INSERT INTO agent_client_controls (org_id, discovery_allowed) VALUES ($1, false)")
+        .bind(client)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    let (status, _, error) = h
+        .run(
+            client,
+            document(MERAKI_IMPORT),
+            json!({ "network_id": "L_100", "days": 7 }),
+            BTreeMap::new(),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Failed);
+    let error = error.unwrap();
+    assert_eq!(error["kind"], "discovery_off", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("switched network discovery off"),
+        "{error}"
+    );
+    let scans: i64 = sqlx::query_scalar("SELECT count(*) FROM discovery_scans WHERE org_id = $1")
+        .bind(client)
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(scans, 0, "nothing was imported");
+}
+
+/// A link as `H::links` gives it, seen through a vendor's API.
+fn link(
+    from: &str,
+    port: Option<&str>,
+    to: &str,
+) -> (String, Option<String>, Option<String>, String) {
+    (
+        from.to_owned(),
+        port.map(str::to_owned),
+        Some(to.to_owned()),
+        "api".to_owned(),
+    )
+}
+
+/// Publishes a pack's workflow at the root, as installing the pack does.
+async fn publish(h: &H, yaml: &str) {
+    let ctx = RequestContext::system(Via::System);
+    let expr = huxley_expr::Engine::new();
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let created = huxley_workflows::create(&mut tx, &ctx, &expr, h.root, document(yaml))
+        .await
+        .unwrap();
+    huxley_workflows::publish(&mut tx, &ctx, &expr, created.summary.id, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn every_client_with_its_own_unifi_connection_is_imported_in_its_own_organization() {
+    let Some((_db, h)) = harness("discovery_fan_out").await else {
+        return;
+    };
+    let (acme, globex, initech, plain) = (
+        h.client().await,
+        h.client().await,
+        h.client().await,
+        h.client().await,
+    );
+    let integration = h
+        .define(
+            "unifi",
+            UNIFI_SPEC,
+            "https://{console}",
+            serde_json::from_str(UNIFI_OVERLAY).unwrap(),
+        )
+        .await;
+    // Three clients with their own consoles; one with none.
+    h.connection(acme, integration, "unifi", ("key", "acme-key"))
+        .await;
+    h.connection(globex, integration, "unifi", ("key", "globex-key"))
+        .await;
+    h.connection(initech, integration, "unifi", ("key", "initech-key"))
+        .await;
+    // Initech has switched discovery off in its portal.
+    sqlx::query("INSERT INTO agent_client_controls (org_id, discovery_allowed) VALUES ($1, false)")
+        .bind(initech)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    publish(&h, UNIFI_IMPORT).await;
+
+    let (status, out, error) = h
+        .run(
+            h.root,
+            document(UNIFI_IMPORT),
+            json!({ "every_client": true, "classic": false }),
+            BTreeMap::new(),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    let clients = out["clients"].as_array().unwrap();
+    assert_eq!(clients.len(), 2, "{out}");
+    for c in clients {
+        assert_eq!(c["error"], Json::Null, "{out}");
+        assert_eq!(c["sites"][0]["found"], 6, "{out}");
+    }
+    assert_eq!(out["skipped"].as_array().unwrap().len(), 1, "{out}");
+    assert_eq!(out["skipped"][0]["orgId"], json!(initech), "{out}");
+
+    // Each client's devices came in with its own key, into its own
+    // organization; none at the MSP, the client that's off or the one
+    // with no connection.
+    let keys: std::collections::BTreeSet<String> = h
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, k)| k.clone())
+        .collect();
+    assert_eq!(
+        keys,
+        ["acme-key".to_owned(), "globex-key".to_owned()].into()
+    );
+    assert_eq!(h.devices(acme).await.len(), 6);
+    assert_eq!(h.devices(globex).await.len(), 6);
+    for org in [h.root, initech, plain] {
+        assert!(h.devices(org).await.is_empty());
+    }
+    let children: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT org_id FROM runs WHERE parent_run_id IS NOT NULL ORDER BY org_id",
+    )
+    .fetch_all(&h.pools.owner)
+    .await
+    .unwrap();
+    let mut both = vec![acme, globex];
+    both.sort();
+    assert_eq!(children, both);
 }

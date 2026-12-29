@@ -229,6 +229,7 @@ const ICONS: Record<string, typeof Globe> = {
 	'core.discovery.ignore': EyeOff,
 	'core.discovery.scan': Radar,
 	'core.discovery.list_profiles': Network,
+	'core.discovery.connected_clients': Network,
 	'core.discovery.missing_devices': CalendarClock,
 	'core.story.move': GitBranch,
 	'core.story.update': FilePenLine,

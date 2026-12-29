@@ -583,6 +583,61 @@ async fn subworkflows_are_found_on_the_nearest_ancestor() {
 }
 
 #[tokio::test]
+async fn subworkflows_run_in_an_organization_below_with_the_callers_workflow() {
+    let Some(h) = harness().await else { return };
+    // provider (h.org) → client, and a client of another provider.
+    let client = client_org(&h, h.org).await;
+    let elsewhere = client_org(&h, client_org(&h, h.org).await).await;
+    publish(
+        &h,
+        "where",
+        "  steps:\n    - { id: x, type: transform, output: 1 }\n  outputs: { from: provider }\n",
+    )
+    .await;
+    // The client's own workflow of the same key doesn't stand in for the
+    // caller's.
+    publish_in(
+        &h,
+        client,
+        "where",
+        "  steps:\n    - { id: x, type: transform, output: 1 }\n  outputs: { from: client }\n",
+    )
+    .await;
+    let spec = format!(
+        r#"  steps:
+    - {{ id: there, type: subworkflow, workflow: where, org_id: "{client}" }}
+  outputs:
+    from: "{{{{ steps.there.output.from }}}}"
+"#
+    );
+    let id = h.start(&spec, json!({})).await;
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(run.outputs.unwrap(), json!({ "from": "provider" }));
+    let orgs: Vec<Uuid> = sqlx::query_scalar("SELECT org_id FROM runs WHERE parent_run_id = $1")
+        .bind(id)
+        .fetch_all(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(orgs, vec![client]);
+
+    // Only the caller's organization or one below it.
+    let spec = format!(
+        "  steps:\n    - {{ id: up, type: subworkflow, workflow: where, org_id: \"{}\" }}\n",
+        h.org
+    );
+    let id = h.start_in(client, &spec, json!({})).await;
+    let run = h.finish(id).await;
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    assert_eq!(run.error.unwrap()["kind"], "not_found");
+    let spec = format!(
+        "  steps:\n    - {{ id: across, type: subworkflow, workflow: where, org_id: \"{elsewhere}\" }}\n"
+    );
+    let id = h.start_in(client, &spec, json!({})).await;
+    assert_eq!(h.finish(id).await.status, RunStatus::Failed);
+}
+
+#[tokio::test]
 async fn subworkflows_stop_at_the_nesting_limit() {
     let Some(h) = harness().await else { return };
     // A workflow that calls itself forever.

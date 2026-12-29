@@ -370,7 +370,7 @@
 		{@const d = data.discovery}
 		<Card
 			title="Network Discovery"
-			description="Your provider can have your agent devices scan your networks for printers, switches, cameras and other devices that can't run the agent. A device scans only the networks its own config allows. Switch it off and no scans run here, whatever your provider has set up."
+			description="Your provider can find the printers, switches, cameras and other devices on your networks that can't run the agent: by having your agent devices scan your networks, or by importing them from your DHCP servers and network controllers (such as UniFi or Meraki). A device scans only the networks its own config allows. Switch it off and nothing is scanned or imported here, whatever your provider has set up."
 		>
 			<div class="flex flex-col gap-3 text-sm">
 				<p class="flex flex-wrap items-center gap-2 text-fg">

@@ -8,11 +8,13 @@ metadata:
     points, cameras) and the clients seen on it lately, and feeds them into
     network discovery, where they're matched to devices found before and to
     assets. New ones wait for review. A device's model, serial number,
-    firmware and role come from Meraki, and the switch port each wired
-    client is on becomes a link in the topology. Give one network, or an
-    organization for all of its networks (each kept as its own import).
-    Uses the Meraki connection nearest the run: a client's own when it runs
-    in the client's organization.
+    firmware and role come from Meraki; the LLDP and CDP neighbours on each
+    device's ports, and the switch port each wired client is on, become
+    links in the topology. Give one network, or an organization for all of
+    its networks (each kept as its own import). Uses the Meraki connection
+    nearest the run: a client's own when it runs in the client's
+    organization. With Every Client, it imports each client below that has
+    its own Meraki connection, in the client's organization.
 spec:
   triggers:
     - type: manual
@@ -30,6 +32,23 @@ spec:
         type: string
         title: Meraki organization
         description: Instead of a network, the organization's ID, for all of its networks.
+      all_organizations:
+        type: boolean
+        title: Every Meraki organization
+        description: >-
+          Instead of a network or an organization, every network of every
+          Meraki organization the API key can reach. Only with a client's
+          own key: an MSP's key would import every client's networks here.
+        default: false
+      every_client:
+        type: boolean
+        title: Every client
+        description: >-
+          Import each client below this organization that has its own Meraki
+          connection, in the client's organization and with its own
+          connection (every Meraki organization its key reaches). Clients
+          that have switched network discovery off are skipped.
+        default: false
       org_id:
         type: string
         title: Client
@@ -45,6 +64,11 @@ spec:
         minimum: 0
         maximum: 31
         default: 1
+      neighbours:
+        type: boolean
+        title: Links between devices
+        description: Read each switch's, security appliance's and access point's LLDP and CDP neighbours (one call a device).
+        default: true
       create_missing:
         type: string
         title: New devices
@@ -52,6 +76,43 @@ spec:
         enum: [review, auto, never]
         default: review
   steps:
+    # Every client with its own connection: the import runs again in each
+    # client's organization, where its own connection is the nearest.
+    - id: fan_out
+      type: if
+      condition: "{{ inputs.every_client | default(false) }}"
+      then:
+        - id: targets
+          type: core.discovery.connected_clients
+          with:
+            integration: meraki
+        - id: each
+          type: foreach
+          items: "{{ steps.targets.output.clients }}"
+          as: client
+          steps:
+            - id: import
+              type: subworkflow
+              workflow: meraki-import-devices
+              org_id: "{{ client.orgId }}"
+              continue_on_error: true
+              with:
+                all_organizations: true
+                days: "{{ inputs.days | default(1) }}"
+                neighbours: "{{ inputs.neighbours | default(true) }}"
+                create_missing: "{{ inputs.create_missing | default('review') }}"
+            - id: result
+              type: transform
+              output:
+                client: "{{ client.name }}"
+                org_id: "{{ client.orgId }}"
+                networks: "{{ steps.import.output.networks or [] }}"
+                error: "{{ steps.import.output.message or none }}"
+        - id: summary
+          type: return
+          outputs:
+            clients: "{{ steps.each.output }}"
+            skipped: "{{ steps.targets.output.skipped }}"
     - id: pick
       type: if
       condition: "{{ inputs.network_id }}"
@@ -61,24 +122,55 @@ spec:
           vars:
             networks: "{{ [{'id': inputs.network_id, 'name': inputs.network_id}] }}"
       else:
-        - id: org_given
+        - id: which
           type: if
-          condition: "{{ not inputs.organization_id }}"
+          condition: "{{ inputs.organization_id }}"
           then:
-            - id: neither
-              type: fail
-              message: Give a Meraki network ID, or an organization ID for all of its networks.
-        - id: list
-          type: integration.action
-          action: meraki/listNetworks
-          all_pages: true
-          with:
-            organizationId: "{{ inputs.organization_id }}"
-            perPage: 1000
-        - id: all
-          type: set_var
-          vars:
-            networks: "{{ steps.list.output.items }}"
+            - id: list
+              type: integration.action
+              action: meraki/listNetworks
+              all_pages: true
+              with:
+                organizationId: "{{ inputs.organization_id }}"
+                perPage: 1000
+            - id: all
+              type: set_var
+              vars:
+                networks: "{{ steps.list.output.items }}"
+          else:
+            - id: everything
+              type: if
+              condition: "{{ not (inputs.all_organizations | default(false)) }}"
+              then:
+                - id: neither
+                  type: fail
+                  message: Give a Meraki network ID, or an organization ID for all of its networks.
+            - id: orgs
+              type: integration.action
+              action: meraki/listOrganizations
+              all_pages: true
+            - id: org_networks
+              type: foreach
+              items: "{{ steps.orgs.output.items }}"
+              as: morg
+              steps:
+                - id: nets
+                  type: integration.action
+                  action: meraki/listNetworks
+                  all_pages: true
+                  with:
+                    organizationId: "{{ morg.id }}"
+                    perPage: 1000
+            - id: joined
+              type: transform
+              output: >-
+                {%- set ns = namespace(all=[]) -%}
+                {%- for o in steps.org_networks.output -%}{%- set ns.all = ns.all + (o.items or []) -%}{%- endfor -%}
+                {{ ns.all | tojson }}
+            - id: every
+              type: set_var
+              vars:
+                networks: "{{ steps.joined.output | from_json }}"
     - id: networks
       type: foreach
       items: "{{ run.vars.networks }}"
@@ -89,6 +181,27 @@ spec:
           action: meraki/listNetworkDevices
           with:
             networkId: "{{ network.id }}"
+        # Each switch's, security appliance's and access point's
+        # neighbours: the links between Meraki devices (and to others that
+        # speak LLDP or CDP). A device that can't say is left without.
+        - id: neighbours
+          type: foreach
+          items: "{{ steps.devices.output | selectattr('serial') | list if (inputs.neighbours | default(true)) else [] }}"
+          as: device
+          concurrency: 3
+          steps:
+            - id: lldp
+              type: integration.action
+              action: meraki/getDeviceLldpCdp
+              if: "{{ ((device.model or '')[:2] | upper) in ['MS', 'C9', 'MR', 'CW', 'MX', 'Z1', 'Z3', 'Z4', 'MG'] }}"
+              continue_on_error: true
+              with:
+                serial: "{{ device.serial }}"
+            - id: entry
+              type: transform
+              output:
+                serial: "{{ device.serial }}"
+                ports: "{{ (steps.lldp.output.ports if steps.lldp and steps.lldp.output and steps.lldp.output.ports is mapping else {}) }}"
         - id: clients
           type: if
           condition: "{{ (inputs.days | default(1)) > 0 }}"
@@ -103,18 +216,22 @@ spec:
                 timespan: "{{ (inputs.days | default(1)) * 86400 }}"
                 perPage: 1000
         # The discovery results format: each Meraki device's own view
-        # (model, serial, firmware, role as LLDP capabilities, and the
-        # wired clients it saw on each port as its forwarding table) in its
-        # snmp block, and each client's address, MAC and name.
+        # (model, serial, firmware, role as LLDP capabilities, its LLDP and
+        # CDP neighbours, and the wired clients it saw on each port as its
+        # forwarding table) in its snmp block, and each client's address,
+        # MAC and name. A record ingest can't take (a bad address, say) is
+        # left out with a warning.
         - id: hosts
           type: transform
           output: >-
             {%- set clients = steps.seen.output.items if steps.seen else [] -%}
+            {%- set nbs = steps.neighbours.output or [] -%}
             {"devices": [
             {%- for d in steps.devices.output if (d.lanIp or d.wan1Ip) and d.mac -%}
             {%- set kind = (d.model or '')[:2] | upper -%}
             {%- set caps = ['bridge'] if kind in ['MS', 'C9'] else (['wlan_ap'] if kind in ['MR', 'CW'] else (['router'] if kind in ['MX', 'Z1', 'Z3', 'Z4', 'MG'] else [])) -%}
             {%- set wired = clients | selectattr('recentDeviceSerial', 'equalto', d.serial) | selectattr('switchport') | list if d.serial else [] -%}
+            {%- set ports = (nbs | selectattr('serial', 'equalto', d.serial) | map(attribute='ports') | first | default({})) if d.serial else {} -%}
             {%- set n = ((d.name or '') | regex_replace('\\p{C}', ''))[:255] | trim or none -%}
             {%- if not loop.first %},{% endif -%}
             {"ip": {{ (d.lanIp or d.wan1Ip) | tojson }}, "macs": [{"mac": {{ d.mac | tojson }}, "via": "api"}],
@@ -123,6 +240,32 @@ spec:
             "sys_descr": {{ ('Cisco Meraki ' ~ (d.model or 'device') ~ (' network camera' if kind == 'MV' else '')) | tojson }},
             "local_caps": {{ caps | tojson }},
             "entity": [{"class": "chassis", "manufacturer": "Cisco Meraki", "model": {{ (d.model or none) | tojson }}, "serial": {{ (d.serial or none) | tojson }}, "firmware": {{ (d.firmware or none) | tojson }}, "name": {{ n | tojson }}}],
+            "lldp": [
+            {%- for key, p in (ports | items) if p.lldp and (p.lldp.chassisId or p.lldp.systemName) -%}
+            {%- set l = p.lldp -%}
+            {%- set sc = (l.systemCapabilities or '') | string | lower -%}
+            {%- set ncaps = (['bridge'] if ('bridge' in sc or 'switch' in sc) else []) + (['router'] if 'router' in sc else []) + (['wlan_ap'] if ('wlan' in sc or 'access point' in sc) else []) + (['telephone'] if 'phone' in sc else []) -%}
+            {%- set ip = (l.managementAddress or '') | string -%}
+            {%- if not loop.first %},{% endif -%}
+            {"local_port": {{ (((l.sourcePort or key) | string | regex_replace('\\p{C}', ''))[:200] or none) | tojson }},
+            "chassis_id": {{ ((((l.chassisId or '') | string) | regex_replace('\\p{C}', ''))[:200] or none) | tojson }},
+            "port_id": {{ ((((l.portId or '') | string) | regex_replace('\\p{C}', ''))[:200] or none) | tojson }},
+            "sys_name": {{ ((((l.systemName or '') | string) | regex_replace('\\p{C}', ''))[:255] | trim or none) | tojson }},
+            "mgmt_ip": {{ (ip if (ip | regex_match('[0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9a-fA-F:]*::[0-9a-fA-F:.]*')) else none) | tojson }},
+            "caps": {{ ncaps | tojson }}}
+            {%- endfor -%}
+            ],
+            "cdp": [
+            {%- for key, p in (ports | items) if p.cdp and p.cdp.deviceId -%}
+            {%- set c = p.cdp -%}
+            {%- set ip = (c.address or '') | string -%}
+            {%- if not loop.first %},{% endif -%}
+            {"local_port": {{ (((c.sourcePort or key) | string | regex_replace('\\p{C}', ''))[:200] or none) | tojson }},
+            "chassis_id": {{ (((c.deviceId | string) | regex_replace('\\p{C}', ''))[:200] or none) | tojson }},
+            "port_id": {{ ((((c.portId or '') | string) | regex_replace('\\p{C}', ''))[:200] or none) | tojson }},
+            "mgmt_ip": {{ (ip if (ip | regex_match('[0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9a-fA-F:]*::[0-9a-fA-F:.]*')) else none) | tojson }}}
+            {%- endfor -%}
+            ],
             "fdb": [
             {%- for c in wired if c.mac -%}
             {%- if not loop.first %},{% endif -%}
@@ -151,6 +294,8 @@ spec:
             found: "{{ steps.ingest.output.found }}"
             new: "{{ steps.ingest.output.new }}"
             links: "{{ steps.ingest.output.links }}"
+            skipped: "{{ steps.ingest.output.skipped }}"
+            warnings: "{{ steps.ingest.output.warnings }}"
             scan: "{{ steps.ingest.output.scanId }}"
   outputs:
     networks: "{{ steps.networks.output }}"

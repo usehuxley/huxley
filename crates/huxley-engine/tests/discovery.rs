@@ -243,12 +243,42 @@ async fn ingested_devices_are_found_listed_and_kept_to_their_organization() {
     assert_eq!(status, RunStatus::Failed);
     assert_eq!(error.unwrap()["kind"], "not_found");
 
-    // Hostile input is refused before anything is kept.
+    // A host that isn't in the format is left out with a warning, and the
+    // rest come in (sc-408); a list that isn't one is refused.
+    let (status, out, error) = h
+        .step(
+            acme,
+            "core.discovery.ingest",
+            &json!({ "hosts": [
+                { "ip": "999.1.1.1" },
+                5,
+                { "ip": "10.9.9.9", "macs": [{ "mac": "00:1b:2c:9e:9e:9e", "via": "api" }] },
+            ] }),
+        )
+        .await;
+    assert_eq!(status, RunStatus::Succeeded, "{error:?}");
+    assert_eq!(out["found"], 1, "{out}");
+    assert_eq!(out["skipped"], 2, "{out}");
+    let warnings = out["warnings"].as_array().unwrap();
+    assert!(
+        warnings[0]
+            .as_str()
+            .unwrap()
+            .starts_with("hosts/0 (999.1.1.1) left out: ip isn't an IP address"),
+        "{out}"
+    );
+    assert!(
+        warnings[1]
+            .as_str()
+            .unwrap()
+            .starts_with("hosts/1 left out"),
+        "{out}"
+    );
     let (status, _, error) = h
         .step(
             acme,
             "core.discovery.ingest",
-            &json!({ "hosts": [{ "ip": "999.1.1.1" }] }),
+            &json!({ "hosts": "all of them" }),
         )
         .await;
     assert_eq!(status, RunStatus::Failed);
