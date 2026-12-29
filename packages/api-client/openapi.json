@@ -19092,7 +19092,7 @@
 			},
 			"post": {
 				"tags": ["discovery"],
-				"summary": "Asks a collector to scan now (`discovery:manage` at the device's\norganization). The device scans only the parts of `ranges` its own\nconfig allows, and reports the rest as refused. Once it has finished,\n`discovery.scan_finished` is raised and the results are reconciled.",
+				"summary": "Asks a collector to scan now (`discovery:manage` at the device's\norganization). The device scans only the parts of `ranges` its own\nconfig allows, and reports the rest as refused. Once it has finished,\n`discovery.scan_finished` is raised and the results are reconciled.\nThe `snmp` method needs `snmpItems`, with the same checks as a\nprofile's: SNMP vault items of the device's organization or its\nprovider, each needing `vault:reveal` where it is.",
 				"operationId": "create_discovery_scan",
 				"requestBody": {
 					"content": {
@@ -82457,6 +82457,14 @@
 						"format": "int32",
 						"description": "Default 25.",
 						"minimum": 0
+					},
+					"snmpItems": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"description": "For the `snmp` method without a profile: up to 4 SNMP vault items\n(kind `snmp`) of the device's organization or its provider, tried\nin order. A profile's scan uses the profile's instead."
 					},
 					"tcpPorts": {
 						"type": "array",

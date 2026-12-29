@@ -938,8 +938,10 @@ mod tests {
     /// answer), `ip:port` (that port open), `ip/mac` (seen with a MAC) or
     /// `ip=Server` (that HTTP Server header), `ip^Title` (that page
     /// title), `ip+mdns=_type._tcp`,
-    /// `ip+ssdp=Friendly` or `ip+netbios=NAME` (that service record); `!ip`
-    /// must not be found.
+    /// `ip+ssdp=Friendly` or `ip+netbios=NAME` (that service record),
+    /// `ip~name` (that SNMP sysName) or `ip@slot` (the SNMP credential that
+    /// answered); `!ip` must not be found. IPv6 addresses go in brackets:
+    /// `[fd57::13]~name`.
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "needs the lab's network namespaces: scripts/discovery-lab.sh"]
@@ -1037,57 +1039,76 @@ mod tests {
         let find = |ip: &str| hosts.iter().find(|h| h.ip == ip);
         for want in expect.split(',').map(str::trim).filter(|w| !w.is_empty()) {
             if let Some(ip) = want.strip_prefix('!') {
+                let (ip, _) = lab_address(ip);
                 assert!(find(ip).is_none(), "{ip} was found but must not be");
-            } else if let Some((ip, title)) = want.split_once('^') {
-                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
-                let seen = host.http.as_ref().and_then(|x| x.title.as_deref());
-                assert_eq!(seen, Some(title), "{want}: {host:?}");
-            } else if let Some((ip, record)) = want.split_once('+') {
-                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
-                let (kind, value) = record.split_once('=').unwrap();
-                let ok = match kind {
-                    "mdns" => host.mdns.iter().any(|m| m.service == value),
-                    "ssdp" => host
-                        .ssdp
-                        .iter()
-                        .any(|s| s.friendly_name.as_deref() == Some(value)),
-                    "netbios" => host
-                        .netbios
-                        .as_ref()
-                        .is_some_and(|n| n.name.as_deref() == Some(value)),
-                    other => panic!("unknown record kind {other}"),
-                };
-                assert!(ok, "{want}: {host:?}");
-            } else if let Some((ip, port)) = want.split_once(':') {
-                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
-                assert!(
-                    host.open_tcp.contains(&port.parse().unwrap()),
+                continue;
+            }
+            let (ip, rest) = lab_address(want);
+            let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+            let snmp = || {
+                host.snmp
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("{want}: no SNMP: {host:?}"))
+            };
+            let (kind, value) = rest.split_at(rest.chars().next().map_or(0, char::len_utf8));
+            match kind {
+                "" => {}
+                "^" => {
+                    let seen = host.http.as_ref().and_then(|x| x.title.as_deref());
+                    assert_eq!(seen, Some(value), "{want}: {host:?}");
+                }
+                "+" => {
+                    let (kind, value) = value.split_once('=').unwrap();
+                    let ok = match kind {
+                        "mdns" => host.mdns.iter().any(|m| m.service == value),
+                        "ssdp" => host
+                            .ssdp
+                            .iter()
+                            .any(|s| s.friendly_name.as_deref() == Some(value)),
+                        "netbios" => host
+                            .netbios
+                            .as_ref()
+                            .is_some_and(|n| n.name.as_deref() == Some(value)),
+                        other => panic!("unknown record kind {other}"),
+                    };
+                    assert!(ok, "{want}: {host:?}");
+                }
+                ":" => assert!(
+                    host.open_tcp.contains(&value.parse().unwrap()),
                     "{want}: {host:?}"
-                );
-            } else if let Some((ip, _)) = want.split_once('/') {
-                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
-                assert!(!host.macs.is_empty(), "{want}: {host:?}");
-            } else if let Some((ip, name)) = want.split_once('~') {
-                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
-                let snmp = host
-                    .snmp
-                    .as_ref()
-                    .unwrap_or_else(|| panic!("{want}: no SNMP: {host:?}"));
-                assert_eq!(snmp.sys_name.as_deref(), Some(name), "{want}: {snmp:?}");
-            } else if let Some((ip, slot)) = want.split_once('@') {
-                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
-                let snmp = host
-                    .snmp
-                    .as_ref()
-                    .unwrap_or_else(|| panic!("{want}: no SNMP: {host:?}"));
-                assert_eq!(snmp.credential.as_deref(), Some(slot), "{want}: {snmp:?}");
-            } else if let Some((ip, server)) = want.split_once('=') {
-                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
-                let seen = host.http.as_ref().and_then(|x| x.server.as_deref());
-                assert!(seen.is_some_and(|s| s.contains(server)), "{want}: {host:?}");
-            } else {
-                assert!(find(want).is_some(), "{want} not found");
+                ),
+                "/" => assert!(!host.macs.is_empty(), "{want}: {host:?}"),
+                "~" => assert_eq!(
+                    snmp().sys_name.as_deref(),
+                    Some(value),
+                    "{want}: {:?}",
+                    snmp()
+                ),
+                "@" => assert_eq!(
+                    snmp().credential.as_deref(),
+                    Some(value),
+                    "{want}: {:?}",
+                    snmp()
+                ),
+                "=" => {
+                    let seen = host.http.as_ref().and_then(|x| x.server.as_deref());
+                    assert!(seen.is_some_and(|s| s.contains(value)), "{want}: {host:?}");
+                }
+                other => panic!("unknown expectation {other:?} in {want}"),
             }
         }
+    }
+
+    /// A lab expectation's address, and what follows it: an IPv6 address
+    /// is in brackets (`[fd57::13]~name`).
+    #[cfg(target_os = "linux")]
+    fn lab_address(want: &str) -> (&str, &str) {
+        if let Some(v6) = want.strip_prefix('[') {
+            return v6.split_once(']').expect("a closing bracket");
+        }
+        let end = want
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(want.len());
+        want.split_at(end)
     }
 }

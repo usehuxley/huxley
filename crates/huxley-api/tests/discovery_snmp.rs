@@ -455,7 +455,7 @@ async fn snmp_credentials_go_sealed_to_the_collector_only() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    // A direct scan can't use SNMP (no credentials).
+    // A direct scan can't use SNMP without credentials of its own.
     let (status, body) = call(
         &app,
         "POST",
@@ -614,4 +614,80 @@ async fn snmp_credentials_go_sealed_to_the_collector_only() {
     );
     let (_, kept, _) = stored(&pools, &json!(next.to_string())).await;
     assert!(kept.is_none(), "forgotten once delivered");
+
+    // A direct scan (no profile) names its own credentials, with the
+    // same checks as a profile's.
+    let direct = |items: Vec<&str>, methods: Vec<&str>| {
+        json!({ "deviceId": first, "ranges": ["192.168.10.0/24"],
+                "methods": methods, "snmpItems": items })
+    };
+    for (bad, methods) in [
+        (vec![others.as_str()], vec!["snmp"]),
+        (vec![login.as_str()], vec!["snmp"]),
+        (vec![v2.as_str(), v2.as_str()], vec!["snmp"]),
+        (vec![v2.as_str()], vec!["tcp"]),
+    ] {
+        let (status, body) = call(
+            &app,
+            "POST",
+            "/api/v1/discovery/scans",
+            &owner,
+            Some(direct(bad.clone(), methods)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad:?}: {body}");
+    }
+    // Naming one needs vault:reveal where it is.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/discovery/scans",
+        &setter,
+        Some(direct(vec![&v3], vec!["snmp"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A profile's scan uses the profile's credentials only.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/discovery/scans",
+        &owner,
+        Some(
+            json!({ "deviceId": first, "ranges": ["192.168.10.0/24"], "methods": ["snmp"],
+                     "profileId": id, "snmpItems": [v2] }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, scan_view) = call(
+        &app,
+        "POST",
+        "/api/v1/discovery/scans",
+        &owner,
+        Some(direct(vec![&v2, &v3], vec!["tcp", "snmp"])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{scan_view}");
+    let (job, sealed, slots) = stored(&pools, &scan_view["id"]).await;
+    assert_eq!(job.profile_id, None);
+    assert_eq!(slots, json!({ "snmp-1": v2, "snmp-2": v3 }));
+    let opened = scan::open_secrets(&job, sealed.as_ref(), |s| {
+        first_key
+            .open(s, job.scan_id.as_bytes())
+            .map_err(|e| e.to_string())
+    })
+    .unwrap();
+    assert_eq!(
+        opened.snmp["snmp-1"].community.as_deref(),
+        Some("c0mmunity-x")
+    );
+    let text: String = sqlx::query_scalar(
+        "SELECT job::text || coalesce(request::text, '') FROM discovery_scans WHERE id = $1",
+    )
+    .bind(scan_view["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert!(!text.contains("c0mmunity-x") && !text.contains("auth-secret-1"));
 }
