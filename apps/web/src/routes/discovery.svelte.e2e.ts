@@ -20,8 +20,13 @@ const octets = (stamp: string) =>
 		((stamp.charCodeAt(stamp.length - 1 - i) * 7 + i) % 256).toString(16).padStart(2, '0')
 	).join(':');
 
-/** A client whose network has a UPS, a switch and a phone, fed in by a workflow: its id. */
-async function setUp(stamp: string) {
+type Hosts = Record<string, unknown>[];
+
+/**
+ * A client whose network has a UPS, a switch and a phone (or `network`'s
+ * hosts), fed in by a workflow: its id.
+ */
+async function setUp(stamp: string, network?: (tail: string) => Hosts) {
 	const api = await request.newContext({
 		baseURL: apiUrl,
 		extraHTTPHeaders: { 'x-requested-with': 'huxley' }
@@ -48,7 +53,7 @@ async function setUp(stamp: string) {
 	});
 	expect(core.status(), await core.text()).toBe(201);
 	const tail = octets(stamp);
-	const hosts = [
+	const hosts: Hosts = network?.(tail) ?? [
 		{
 			ip: '10.42.0.20',
 			macs: [{ mac: `00:c0:b7:00:${tail}`, via: 'neighbour' }],
@@ -276,5 +281,79 @@ test.describe('network discovery', () => {
 			.click();
 		await expect(page.getByText('Profile deleted. Its scans are kept.')).toBeVisible();
 		await expect(page.getByText('No profiles yet')).toBeVisible();
+	});
+});
+
+test.describe('network topology', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'the cmdb module is off in this run');
+
+	test('switches are mapped from their neighbours and forwarding tables', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const client = await setUp(stamp, (tail) => [
+			{
+				ip: '10.43.0.2',
+				macs: [{ mac: `70:10:6f:01:${tail}`, via: 'neighbour' }],
+				l2_adjacent: true,
+				snmp: {
+					sys_descr: 'Aruba JL675A 6100 48G Switch',
+					sys_object_id: '1.3.6.1.4.1.47196.4.1.1.1.200',
+					sys_name: `sw-${stamp}`,
+					sys_services: 6,
+					lldp: [
+						{
+							local_port: '1/1/12',
+							chassis_id: `78:45:58:01:${tail}`,
+							port_id: 'eth0',
+							caps: ['wlan_ap']
+						}
+					],
+					fdb: [
+						{ mac: `00:50:56:01:${tail}`, port: '1/1/5', vlan: 20 },
+						{ mac: `00:80:77:01:${tail}`, port: '1/1/9', vlan: 20 }
+					]
+				}
+			},
+			{
+				ip: '10.43.0.3',
+				hostname: `ap-${stamp}`,
+				macs: [{ mac: `78:45:58:01:${tail}`, via: 'neighbour' }],
+				l2_adjacent: true
+			},
+			{
+				ip: '10.43.0.10',
+				hostname: `pc-${stamp}`,
+				macs: [{ mac: `00:50:56:01:${tail}`, via: 'neighbour' }],
+				l2_adjacent: true
+			}
+		]);
+		await signIn(page);
+		await gotoHydrated(page, `/assets/discovery?org=${client}&tab=topology`);
+		const map = page.getByTestId('topology-map');
+		await expect(map).toBeVisible();
+		await expect(map.getByText(`sw-${stamp}`)).toBeVisible();
+		await expect(map.getByText(`ap-${stamp}`)).toBeVisible();
+		await expect(map.getByText(`pc-${stamp}`)).toBeVisible();
+		// The PC's port and VLAN on its link; the printer no scan found, dashed.
+		await expect(map.getByText('1/1/5 · VLAN 20')).toBeVisible();
+		await expect(map.locator('.topo-ghost')).toHaveCount(1);
+
+		// Approved, the access point's Network card says where it's plugged in.
+		await gotoHydrated(page, `/assets/discovery?org=${client}`);
+		const queue = page.getByRole('list', { name: 'Devices waiting for review' });
+		await queue
+			.getByRole('listitem', { name: `ap-${stamp}` })
+			.getByRole('button', { name: 'Approve' })
+			.click();
+		await expect(page.getByText(`ap-${stamp} approved as an asset.`)).toBeVisible();
+		await gotoHydrated(page, `/assets/discovery?org=${client}&tab=topology`);
+		await page.getByTestId('topology-map').getByText(`ap-${stamp}`).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`ap-${stamp}`);
+		const connected = page.getByRole('list', { name: 'Connected To' });
+		await expect(connected).toContainText(`sw-${stamp}`);
+		await expect(connected).toContainText('1/1/12');
 	});
 });
