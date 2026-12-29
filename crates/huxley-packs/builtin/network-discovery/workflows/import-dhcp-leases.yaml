@@ -1,0 +1,101 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: import-dhcp-leases
+  name: Import DHCP leases
+  description: >-
+    Reads the leases of a Windows DHCP server through its Huxley Agent (the
+    Read DHCP leases for network discovery script, which needs approving
+    first) and feeds them into network discovery for the server's client,
+    where they're matched to devices found before and to assets. New ones
+    wait for review. Run it by hand, or turn on its daily schedule and set
+    the server's device ID in the schedule's inputs (add a schedule for each
+    DHCP server).
+  tags: [Network Discovery]
+spec:
+  triggers:
+    - type: manual
+    - type: schedule
+      cron: "30 3 * * *"
+      disabled: true
+      inputs:
+        device_id: ""
+  inputs:
+    type: object
+    required: [device_id]
+    properties:
+      device_id:
+        type: string
+        title: DHCP server
+        description: The Huxley Agent device ID of the Windows DHCP server (Settings → Huxley Agent → Devices).
+      site_id:
+        type: string
+        title: Site
+        description: The client's site the leases are from (optional).
+      scopes:
+        type: array
+        title: IPv4 scopes
+        description: The scope IDs to read, e.g. 10.0.0.0. Leave empty for every scope.
+        items: { type: string }
+      include_v6:
+        type: boolean
+        title: Include IPv6 leases
+        default: true
+      create_missing:
+        type: string
+        title: New devices
+        description: "review: wait for review; auto: sure ones become assets; never: only match."
+        enum: [review, auto, never]
+        default: review
+  steps:
+    - id: devices
+      type: core.agent.list_devices
+      with:
+        os: windows
+    - id: server
+      type: transform
+      output: "{{ steps.devices.output.devices | selectattr('id', 'equalto', inputs.device_id) | first | default(none) }}"
+    - id: known
+      type: if
+      condition: "{{ not steps.server.output }}"
+      then:
+        - id: unknown
+          type: fail
+          message: "There's no Windows Huxley Agent device {{ inputs.device_id }} here."
+    - id: read
+      type: core.agent.run_script
+      with:
+        script: huxley-dhcp-leases
+        devices: ["{{ inputs.device_id }}"]
+        parameters:
+          scopes: "{{ inputs.scopes | default([]) }}"
+          include_v6: "{{ inputs.include_v6 | default(true) }}"
+          max_hosts: 4096
+        timeout_secs: 300
+    - id: ran
+      type: if
+      condition: "{{ not steps.read.output.allSucceeded }}"
+      then:
+        - id: failed
+          type: fail
+          message: >-
+            Reading the leases on {{ steps.server.output.hostname }} didn't work
+            ({{ steps.read.output.tasks[0].status }}): {{ steps.read.output.tasks[0].reason
+            or (steps.read.output.tasks[0].stderr or '')[-400:] }}
+    - id: results
+      type: transform
+      output: "{{ steps.read.output.tasks[0].stdout | from_json }}"
+    - id: ingest
+      type: core.discovery.ingest
+      with:
+        hosts: "{{ steps.results.output.hosts }}"
+        org_id: "{{ steps.server.output.orgId }}"
+        site_id: "{{ inputs.site_id or none }}"
+        source: dhcp
+        create_missing: "{{ inputs.create_missing | default('review') }}"
+  outputs:
+    leases: "{{ steps.results.output.hosts | length }}"
+    notes: "{{ steps.results.output.notes | default([]) }}"
+    found: "{{ steps.ingest.output.found }}"
+    new: "{{ steps.ingest.output.new }}"
+    scan: "{{ steps.ingest.output.scanId }}"
