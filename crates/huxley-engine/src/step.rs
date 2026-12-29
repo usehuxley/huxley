@@ -447,6 +447,16 @@ impl Engine {
                 .finance_step(step.type_name(), org_id, input)
                 .await
                 .into(),
+            Step::MarketingAddToList(_)
+            | Step::MarketingRemoveFromList(_)
+            | Step::CampaignCreate(_)
+            | Step::CampaignUpdateStatus(_)
+            | Step::MarketingScheduleEmail(_)
+            | Step::MarketingEmailRecipients(_)
+            | Step::MarketingOptOut(_) => self
+                .marketing_action(step.type_name(), org_id, input)
+                .await
+                .into(),
             Step::GrcVendorReviews(_) => self.grc_vendor_reviews(org_id, input).await.into(),
             Step::GrcRequestEvidence(_) => self.grc_request_evidence(org_id, input).await.into(),
             Step::GrcRequestSignoff(_) => self.grc_request_signoff(org_id, input).await.into(),

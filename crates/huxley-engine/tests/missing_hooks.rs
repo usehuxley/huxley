@@ -657,3 +657,171 @@ async fn finance_steps_work_from_a_client_run() {
         .unwrap_err();
     assert_eq!(err["kind"], "module_disabled", "{err}");
 }
+
+// ---- 6d: marketing ----
+
+#[tokio::test]
+async fn marketing_steps_only_ever_opt_out() {
+    let Some(h) = harness("hooks_marketing", &["crm", "marketing"]).await else {
+        return;
+    };
+    let ada = h.contact(h.client, "Ada", None).await;
+    sqlx::query("UPDATE crm_contacts SET email = $2 WHERE id = $1")
+        .bind(ada)
+        .bind(format!("{}@example.com", ada.simple()))
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+
+    // A campaign at the MSP; a client run can't add one there.
+    let campaign = h
+        .step(
+            h.root,
+            "core.campaign.create",
+            json!({ "name": "Spring webinar", "kind": "webinar" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(campaign["status"], "planned", "{campaign}");
+    let campaign_id: Uuid = campaign["id"].as_str().unwrap().parse().unwrap();
+    let err = h
+        .step(h.client, "core.campaign.create", json!({ "name": "Nope" }))
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "input", "{err}");
+    let active = h
+        .step(
+            h.root,
+            "core.campaign.update_status",
+            json!({ "campaign_id": campaign_id, "status": "active" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(active["status"], "active", "{active}");
+    let err = h
+        .step(
+            h.client,
+            "core.campaign.update_status",
+            json!({ "campaign_id": campaign_id, "status": "completed" }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    // A static list at the MSP: Ada on and off it.
+    let list = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO marketing_lists (id, org_id, name, kind) VALUES ($1, $2, $3, 'static')",
+    )
+    .bind(list)
+    .bind(h.root)
+    .bind(unique("Newsletter"))
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let added = h
+        .step(
+            h.root,
+            "core.marketing.add_to_list",
+            json!({ "list_id": list, "contact_ids": [ada] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(added["added"], 1, "{added}");
+    let removed = h
+        .step(
+            h.root,
+            "core.marketing.remove_from_list",
+            json!({ "list_id": list, "contact_ids": ada }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(removed["removed"], 1, "{removed}");
+
+    // An email scheduled for later, and who it went to (no one yet).
+    h.step(
+        h.root,
+        "core.marketing.add_to_campaign",
+        json!({ "campaign_id": campaign_id, "contact_ids": ada }),
+    )
+    .await
+    .unwrap();
+    let email = h
+        .step(
+            h.root,
+            "core.marketing.schedule_email",
+            json!({ "campaign_id": campaign_id, "subject": "Joining link", "body": "Hi there",
+                    "at": (time::OffsetDateTime::now_utc() + time::Duration::days(30))
+                        .format(&time::format_description::well_known::Rfc3339).unwrap() }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(email["status"], "scheduled", "{email}");
+    let recipients = h
+        .step(
+            h.root,
+            "core.marketing.email_recipients",
+            json!({ "email_id": email["id"], "opened": false }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(recipients["total"], 0, "{recipients}");
+
+    // Opting out, from a client run: recorded as the workflow's, and
+    // announced. There's no way to opt back in from a workflow.
+    let out = h
+        .step(
+            h.client,
+            "core.marketing.opt_out",
+            json!({ "contact_ids": [ada], "note": "Asked on a ticket" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(out["opted_out"], 1, "{out}");
+    let (_, _, payload) = h.event("marketing.consent.changed", ada).await;
+    assert_eq!(payload["status"], "opted_out");
+    assert_eq!(payload["source"], "workflow");
+    let again = h
+        .step(
+            h.client,
+            "core.marketing.opt_out",
+            json!({ "contact_ids": ada }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again["already"], 1, "{again}");
+    let err = h
+        .step(
+            h.other,
+            "core.marketing.opt_out",
+            json!({ "contact_ids": ada }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+    // The step has no status to give: a document that tries is invalid.
+    assert!(
+        serde_json::from_value::<huxley_hwf::Step>(json!({
+            "id": "in", "type": "core.marketing.opt_out",
+            "with": { "contact_ids": ada, "status": "opted_in" },
+        }))
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<huxley_hwf::Step>(json!({
+            "id": "out", "type": "core.marketing.opt_out", "with": { "contact_ids": ada },
+        }))
+        .is_ok()
+    );
+
+    h.module("marketing", false).await;
+    let err = h
+        .step(
+            h.client,
+            "core.marketing.opt_out",
+            json!({ "contact_ids": ada }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "module_disabled", "{err}");
+}

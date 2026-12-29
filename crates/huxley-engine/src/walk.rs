@@ -573,6 +573,13 @@ impl<'a> Walker<'a> {
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
             | Step::MarketingProcessBounce(_)
+            | Step::MarketingOptOut(_)
+            | Step::MarketingEmailRecipients(_)
+            | Step::MarketingScheduleEmail(_)
+            | Step::CampaignUpdateStatus(_)
+            | Step::CampaignCreate(_)
+            | Step::MarketingRemoveFromList(_)
+            | Step::MarketingAddToList(_)
             | Step::ContractUsage(_)
             | Step::ContractGet(_)
             | Step::TeamLeads(_)
@@ -1273,6 +1280,13 @@ fn with_block(step: &Step) -> Json {
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
         Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
+        Step::MarketingOptOut(s) => serde_json::to_value(&s.contacts),
+        Step::MarketingEmailRecipients(s) => serde_json::to_value(&s.email),
+        Step::MarketingScheduleEmail(s) => serde_json::to_value(&s.email),
+        Step::CampaignUpdateStatus(s) => serde_json::to_value(&s.campaign),
+        Step::CampaignCreate(s) => serde_json::to_value(&s.campaign),
+        Step::MarketingRemoveFromList(s) => serde_json::to_value(&s.list),
+        Step::MarketingAddToList(s) => serde_json::to_value(&s.list),
         Step::ContractUsage(s) => serde_json::to_value(&s.usage),
         Step::ContractGet(s) => serde_json::to_value(&s.agreement),
         Step::TeamLeads(s) => serde_json::to_value(&s.user),

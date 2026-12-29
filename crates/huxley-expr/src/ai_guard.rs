@@ -49,6 +49,7 @@ const SAFE: &[&str] = &[
     "core.team.leads",
     "core.contract.get",
     "core.contract.usage",
+    "core.marketing.email_recipients",
     "core.company.get",
     "core.ticket.get",
     "core.ticket.find",

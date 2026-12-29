@@ -5259,6 +5259,223 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.marketing.add_to_list';
+			with: MarketingListMembers;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.marketing.remove_from_list';
+			with: MarketingListMembers;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.campaign.create';
+			with: CampaignCreate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.campaign.update_status';
+			with: CampaignUpdateStatus;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.marketing.schedule_email';
+			with?: MarketingScheduleEmail;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.marketing.email_recipients';
+			with: MarketingEmailRecipients;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.marketing.opt_out';
+			with: MarketingOptOut;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'ai.prompt';
 			with: AiPrompt;
 	  }
@@ -8239,6 +8456,107 @@ export interface ContractUsage {
 	to?: unknown;
 }
 /**
+ * Contacts to put on, or take off, a static marketing list
+ * (`core.marketing.add_to_list`, `core.marketing.remove_from_list`):
+ * `list_id`, at the run's organization or below, and `contact_ids` (one id
+ * or a list), in the list's organizations. A dynamic list's contacts come
+ * from its filter, so it's refused. Output: `{ added }` or `{ removed }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "MarketingListMembers".
+ */
+export interface MarketingListMembers {
+	contact_ids: unknown;
+	list_id: unknown;
+}
+/**
+ * A campaign to add (`core.campaign.create`) at the provider `org_id`
+ * (the run's organization or below; default the run's, which must then
+ * be a provider): `name`, and optionally `kind` (`email`, `event`,
+ * `webinar`, `advertising`, `content`, `other`), `status` (`planned`,
+ * `active`, `completed`, `cancelled`), `starts_on`, `ends_on`
+ * (`YYYY-MM-DD`), `owner_id`, `description`, `budget`,
+ * `expected_revenue` and `currency`. Output: the campaign.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "CampaignCreate".
+ */
+export interface CampaignCreate {
+	budget?: unknown;
+	currency?: unknown;
+	description?: unknown;
+	ends_on?: unknown;
+	expected_revenue?: unknown;
+	kind?: unknown;
+	name: unknown;
+	org_id?: unknown;
+	owner_id?: unknown;
+	starts_on?: unknown;
+	status?: unknown;
+}
+/**
+ * A campaign's new status (`core.campaign.update_status`): `campaign_id`,
+ * at the run's organization or below, and `status` (`planned`, `active`,
+ * `completed`, `cancelled`). Raises `marketing.campaign.status_changed`
+ * when it changes. Output: the campaign.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "CampaignUpdateStatus".
+ */
+export interface CampaignUpdateStatus {
+	campaign_id: unknown;
+	status: unknown;
+}
+/**
+ * A campaign email to schedule (`core.marketing.schedule_email`): a
+ * draft's `email_id`, or a new one for `campaign_id` with `subject`,
+ * `body` (Markdown; `{{ }}` is a workflow expression here, so for merge
+ * fields write a draft in Marketing and give its `email_id`) and
+ * optionally `statuses` (the member statuses that get it; default every
+ * member still reachable).
+ * Sent at `at` (RFC 3339; default now, at most a year ahead). Consent,
+ * unsubscribes and suppressions apply as for any campaign email. Raises
+ * `marketing.email.sent` when it's been sent. Output: the email.
+ */
+export interface MarketingScheduleEmail {
+	at?: unknown;
+	body?: unknown;
+	campaign_id?: unknown;
+	email_id?: unknown;
+	statuses?: unknown;
+	subject?: unknown;
+}
+/**
+ * A campaign email's recipients (`core.marketing.email_recipients`):
+ * `email_id`, at the run's organization or below; only those it was sent
+ * to unless `sent_only` is false; with `opened` or `clicked` (true or
+ * false), only those who did or didn't. Output: `{ total, contact_ids }`,
+ * e.g. to follow up people who didn't open it.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "MarketingEmailRecipients".
+ */
+export interface MarketingEmailRecipients {
+	clicked?: unknown;
+	email_id: unknown;
+	opened?: unknown;
+	sent_only?: unknown;
+}
+/**
+ * Contacts to opt out of marketing (`core.marketing.opt_out`):
+ * `contact_ids` (one id or a list, at most 1,000), at the run's
+ * organization or below, with an optional `note`. Recorded with the
+ * source `workflow`. There's no opt-in step: consent comes from the
+ * person or from staff. Output: `{ opted_out, already }`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "MarketingOptOut".
+ */
+export interface MarketingOptOut {
+	contact_ids: unknown;
+	note?: unknown;
+}
+/**
  * A prompt (`ai.prompt`). Output: `{ text, model }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -8592,6 +8910,28 @@ export interface KbEmbed1 {
 export interface MailFetch1 {
 	limit?: unknown;
 	mailbox_id?: unknown;
+}
+/**
+ * A campaign email to schedule (`core.marketing.schedule_email`): a
+ * draft's `email_id`, or a new one for `campaign_id` with `subject`,
+ * `body` (Markdown; `{{ }}` is a workflow expression here, so for merge
+ * fields write a draft in Marketing and give its `email_id`) and
+ * optionally `statuses` (the member statuses that get it; default every
+ * member still reachable).
+ * Sent at `at` (RFC 3339; default now, at most a year ahead). Consent,
+ * unsubscribes and suppressions apply as for any campaign email. Raises
+ * `marketing.email.sent` when it's been sent. Output: the email.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "MarketingScheduleEmail".
+ */
+export interface MarketingScheduleEmail1 {
+	at?: unknown;
+	body?: unknown;
+	campaign_id?: unknown;
+	email_id?: unknown;
+	statuses?: unknown;
+	subject?: unknown;
 }
 /**
  * A net promoter round (`core.nps.send`): contacts in the run's

@@ -2218,6 +2218,167 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.marketing.add_to_list',
+		label: 'Add to list',
+		description: 'Put contacts on a static marketing list.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { list_id: '', contact_ids: '{{ trigger.contact_id }}' } },
+		fields: [
+			{ path: 'with.list_id', label: 'List', kind: 'expression', hint: 'A static list’s ID' },
+			{
+				path: 'with.contact_ids',
+				label: 'Contacts',
+				kind: 'expression',
+				hint: 'One contact ID or a list'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.remove_from_list',
+		label: 'Remove from list',
+		description: 'Take contacts off a static marketing list.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { list_id: '', contact_ids: '{{ trigger.contact_id }}' } },
+		fields: [
+			{ path: 'with.list_id', label: 'List', kind: 'expression', hint: 'A static list’s ID' },
+			{
+				path: 'with.contact_ids',
+				label: 'Contacts',
+				kind: 'expression',
+				hint: 'One contact ID or a list'
+			}
+		]
+	},
+	{
+		type: 'core.campaign.create',
+		label: 'Add a campaign',
+		description: 'Add a marketing campaign.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{
+				path: 'with.kind',
+				label: 'Kind',
+				kind: 'expression',
+				hint: 'email, event, webinar, advertising, content or other'
+			},
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'expression',
+				hint: 'planned, active, completed or cancelled'
+			},
+			{ path: 'with.starts_on', label: 'Starts', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.ends_on', label: 'Ends', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.budget', label: 'Budget', kind: 'expression' },
+			{ path: 'with.expected_revenue', label: 'Expected revenue', kind: 'expression' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{
+				path: 'with.org_id',
+				label: 'Provider',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
+		type: 'core.campaign.update_status',
+		label: 'Set campaign status',
+		description: 'Change a marketing campaign’s status.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { campaign_id: '', status: 'active' } },
+		fields: [
+			{ path: 'with.campaign_id', label: 'Campaign', kind: 'expression', hint: 'A campaign’s ID' },
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'expression',
+				hint: 'planned, active, completed or cancelled'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.schedule_email',
+		label: 'Schedule a campaign email',
+		description:
+			'Schedule a campaign email: a draft, or a new one. Consent and unsubscribes apply as usual.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { campaign_id: '', subject: '', body: '' } },
+		fields: [
+			{ path: 'with.campaign_id', label: 'Campaign', kind: 'expression', hint: 'For a new email' },
+			{ path: 'with.subject', label: 'Subject', kind: 'expression' },
+			{
+				path: 'with.body',
+				label: 'Body',
+				kind: 'expression',
+				lines: 6,
+				hint: 'Markdown. For merge fields, write a draft in Marketing and give its ID instead'
+			},
+			{
+				path: 'with.statuses',
+				label: 'Member statuses',
+				kind: 'expression',
+				hint: "Who gets it, e.g. ['sent'] (default: everyone reachable)"
+			},
+			{
+				path: 'with.email_id',
+				label: 'Draft',
+				kind: 'expression',
+				hint: 'A draft email’s ID, instead of a new one'
+			},
+			{
+				path: 'with.at',
+				label: 'Send at',
+				kind: 'expression',
+				hint: 'RFC 3339, e.g. 2027-01-04T09:00:00Z (default: now)'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.email_recipients',
+		label: 'Campaign email recipients',
+		description: 'Who a campaign email went to, such as who didn’t open it.',
+		group: 'Data',
+		module: 'marketing',
+		template: { with: { email_id: '{{ trigger.emailId }}', opened: false } },
+		fields: [
+			{ path: 'with.email_id', label: 'Email', kind: 'expression', hint: 'A campaign email’s ID' },
+			{ path: 'with.opened', label: 'Opened', kind: 'expression', hint: 'true or false' },
+			{ path: 'with.clicked', label: 'Clicked', kind: 'expression', hint: 'true or false' },
+			{
+				path: 'with.sent_only',
+				label: 'Only those sent to',
+				kind: 'expression',
+				hint: 'true or false (default true)'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.opt_out',
+		label: 'Opt out of marketing',
+		description: 'Opt contacts out of marketing email. Workflows can’t opt anyone in.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { contact_ids: '{{ trigger.contact_id }}' } },
+		fields: [
+			{
+				path: 'with.contact_ids',
+				label: 'Contacts',
+				kind: 'expression',
+				hint: 'One contact ID or a list'
+			},
+			{ path: 'with.note', label: 'Note', kind: 'expression', lines: 2 }
+		]
+	},
+	{
 		type: 'core.sign.send',
 		label: 'Send for signature',
 		description:

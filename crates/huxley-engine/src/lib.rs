@@ -50,6 +50,7 @@ mod journal;
 mod kb;
 mod lookup;
 mod marketing;
+mod marketing_actions;
 mod marketing_bounces;
 mod mcp;
 mod mcp_auth;
