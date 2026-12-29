@@ -130,6 +130,54 @@ export const actions: Actions = {
 		}
 		return { databaseTest: data };
 	},
+	/** Sends `{ __typename }` through a connection to a GraphQL API (sc-375). */
+	testGraphql: async (event) => {
+		const form = await event.request.formData();
+		const client = api(event);
+		const integration = await client.GET('/api/v1/integrations/{id}', {
+			params: { path: { id: event.params.id } }
+		});
+		if (!integration.data) return fail(404, { graphqlTest: null });
+		const connection = formString(form, 'connection').trim();
+		const {
+			data,
+			error: problem,
+			response
+		} = await client.POST('/api/v1/integrations/graphql/test', {
+			body: {
+				orgId: integration.data.orgId,
+				api: integration.data.key,
+				connection: connection || null
+			}
+		});
+		if (!data) {
+			return fail(response.status, {
+				graphqlTest: {
+					ok: false,
+					message: problemMessage(problem, 'Could not test the connection.')
+				}
+			});
+		}
+		return { graphqlTest: data };
+	},
+	/** Turns a GraphQL API's persisted queries on or off: a new version. */
+	graphqlSettings: async (event) => {
+		const form = await event.request.formData();
+		const baseVersion = Number(formString(form, 'baseVersion')) || null;
+		const { error: problem, response } = await api(event).PUT(
+			'/api/v1/integrations/{id}/graphql/settings',
+			{
+				params: { path: { id: event.params.id } },
+				body: { persistedQueries: formString(form, 'persistedQueries') === 'on', baseVersion }
+			}
+		);
+		if (!response.ok) {
+			return fail(response.status, {
+				graphqlSettingsMessage: problemMessage(problem, 'Could not change the settings.')
+			});
+		}
+		return { graphqlSettingsSaved: true };
+	},
 	listTools: async (event) => {
 		const client = api(event);
 		const integration = await client.GET('/api/v1/integrations/{id}', {

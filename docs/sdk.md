@@ -102,6 +102,13 @@ huxley workflows push dist --publish                 # save and publish them
 ### Steps and control flow
 
 - **`step(id, type, fields)`** makes any step. `type` is one of HWF's step types (see the [step reference](workflows.md)), and `fields` is typed for it, so your editor completes and checks them.
+- **`graphql(id, target, query, options?)`** makes a `graphql.request` step. `target` is `{ api, connection? }` for a [GraphQL API added under Integrations](integrations.md#add-a-graphql-api) (the URL and credentials come from it) or `{ url }` for any endpoint; the types refuse both at once. `options` takes `variables`, `operation_name`, `headers`, `allow_errors`, `paginate`, `max_pages`, `each_page` and the usual step fields:
+
+  ```ts
+  graphql('issue', { api: 'github' }, 'query($n: Int!) { repository(owner: "acme", name: "app") { issue(number: $n) { title } } }', {
+    variables: { n: ref.inputs.number }
+  });
+  ```
 - **Control flow:** `when(id, condition, then, otherwise?)` (if), `choose` (switch), `forEach`, `parallel` and `attempt` (try, with `catch` and `finally`).
 - **Triggers:** `trigger.manual()`, `trigger.schedule({ cron | interval, inputs? })`, or `trigger.of(type, fields)` for any trigger type, such as `trigger.of('event', { … })`.
 - **Inputs:** `defineInputs({ … })` with `input.string | integer | number | boolean | array | object`. Inputs are required unless `.optional()`. It returns the JSON Schema (`.schema`) and a reference to each input (`.refs`).

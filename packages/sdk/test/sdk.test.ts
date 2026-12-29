@@ -10,6 +10,7 @@ import {
 	field,
 	form,
 	forEach,
+	graphql,
 	input,
 	parallel,
 	ref,
@@ -63,6 +64,38 @@ describe('builders', () => {
 			join: 'any'
 		});
 		expect(attempt('t', [say('a')], { catch: [say('c')] })).toMatchObject({ catch: [{ id: 'c' }] });
+	});
+
+	it('make GraphQL requests to an API or a URL', () => {
+		expect(
+			graphql(
+				'issue',
+				{ api: 'github', connection: 'acme' },
+				'query($n: Int!) { issue(number: $n) { title } }',
+				{ variables: { n: ref.inputs.number }, retry: { max_attempts: 2 } }
+			)
+		).toEqual({
+			id: 'issue',
+			type: 'graphql.request',
+			api: 'github',
+			connection: 'acme',
+			retry: { max_attempts: 2 },
+			with: {
+				query: 'query($n: Int!) { issue(number: $n) { title } }',
+				variables: { n: '{{ inputs.number }}' }
+			}
+		});
+		const paged = graphql('all', { url: 'https://x.example/graphql' }, '{ a }', {
+			headers: { Authorization: '{{ secrets.token }}' },
+			paginate: { style: 'relay', page_info: 'data.a.pageInfo', items: 'data.a.nodes' }
+		});
+		expect(paged).toMatchObject({
+			with: { url: 'https://x.example/graphql', headers: { Authorization: '{{ secrets.token }}' } },
+			paginate: { style: 'relay' }
+		});
+		expect(paged).not.toHaveProperty('api');
+		// @ts-expect-error: an api or a url, not both
+		graphql('both', { api: 'github', url: 'https://x.example' }, '{ a }');
 	});
 
 	it('make inputs, triggers and workflows', () => {

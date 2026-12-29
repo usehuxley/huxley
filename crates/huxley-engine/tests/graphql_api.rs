@@ -23,8 +23,12 @@ use uuid::Uuid;
 
 const TOKEN: &str = "Bearer gql-123";
 
-/// What the server saw: each request's `Authorization` and query.
+/// What the server saw: each request's `Authorization` and query (`#`
+/// and the hash for a persisted query sent without one).
 type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+/// The persisted queries it has been sent, by hash.
+type Persisted = Arc<Mutex<std::collections::BTreeMap<String, String>>>;
 
 fn t(kind: &str, name: Option<&str>, of: Option<Json>) -> Json {
     let mut t = json!({ "kind": kind, "name": name });
@@ -63,7 +67,7 @@ fn schema() -> Json {
 /// Wants the bearer token. Answers introspection, `ticket` (an error for
 /// id 0, with partial data), and `tickets` in pages of two.
 async fn graphql(
-    State(seen): State<Seen>,
+    State((seen, persisted)): State<(Seen, Persisted)>,
     headers: HeaderMap,
     AxumJson(request): AxumJson<Json>,
 ) -> Response {
@@ -72,10 +76,37 @@ async fn graphql(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    let query = request["query"].as_str().unwrap_or_default().to_owned();
-    seen.lock().unwrap().push((auth.clone(), query.clone()));
+    let hash = request["extensions"]["persistedQuery"]["sha256Hash"]
+        .as_str()
+        .map(str::to_owned);
+    let mut query = request["query"].as_str().unwrap_or_default().to_owned();
+    seen.lock().unwrap().push((
+        auth.clone(),
+        match (&hash, query.is_empty()) {
+            (Some(hash), true) => format!("#{hash}"),
+            _ => query.clone(),
+        },
+    ));
     if auth != TOKEN {
         return (StatusCode::UNAUTHORIZED, "sign in").into_response();
+    }
+    if let Some(hash) = hash {
+        let mut known = persisted.lock().unwrap();
+        if query.is_empty() {
+            let Some(found) = known.get(&hash) else {
+                return AxumJson(json!({ "errors": [{
+                    "message": "PersistedQueryNotFound",
+                    "extensions": { "code": "PERSISTED_QUERY_NOT_FOUND" }
+                }] }))
+                .into_response();
+            };
+            query.clone_from(found);
+        } else {
+            known.insert(hash, query.clone());
+        }
+    }
+    if query == "{ __typename }" {
+        return AxumJson(json!({ "data": { "__typename": "Query" } })).into_response();
     }
     if query.contains("__schema") {
         return AxumJson(schema()).into_response();
@@ -142,7 +173,7 @@ async fn harness() -> Option<Harness> {
     let seen: Seen = Arc::default();
     let app = axum::Router::new()
         .route("/graphql", post(graphql))
-        .with_state(seen.clone());
+        .with_state((seen.clone(), Persisted::default()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -178,12 +209,18 @@ struct RunRow {
 impl Harness {
     /// Adds a GraphQL API at `host` with a shared bearer-token connection.
     async fn add_api(&self, key: &str, host: &str, token: &str) {
+        self.add_api_with(key, host, token, false).await;
+    }
+
+    /// [`Self::add_api`], with persisted queries on or off.
+    async fn add_api_with(&self, key: &str, host: &str, token: &str, persisted: bool) {
         let ctx = RequestContext::system(Via::System);
         let doc = document(
             &format!("http://{host}:{}/graphql", self.port),
             "Helpdesk",
             None,
             &GraphqlAuth::Bearer,
+            persisted,
         );
         let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
             .await
@@ -416,4 +453,108 @@ async fn the_egress_policy_and_the_kind_still_apply() {
             .contains("no GraphQL API \"nowhere\""),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn test_sends_typename_through_the_connection() {
+    let Some(h) = harness().await else { return };
+    h.add_api("helpdesk", "localhost", "gql-123").await;
+    let ok = h
+        .engine
+        .test_graphql(h.client, "helpdesk", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ok["typename"], "Query", "{ok}");
+    assert!(ok["millis"].is_u64());
+    assert_eq!(h.seen(), [(TOKEN.to_owned(), "{ __typename }".to_owned())]);
+
+    // Not there.
+    let missing = h
+        .engine
+        .test_graphql(h.client, "nowhere", None)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(missing["kind"], "definition", "{missing}");
+
+    // A wrong token: the API's answer is the failure.
+    let Some(h) = harness().await else { return };
+    h.add_api("wrong", "localhost", "nope").await;
+    let failed = h
+        .engine
+        .test_graphql(h.client, "wrong", Some("main"))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(failed["kind"], "http", "{failed}");
+
+    // The egress policy applies, and nothing is sent.
+    let Some(h) = harness().await else { return };
+    h.add_api("private", "127.0.0.1", "gql-123").await;
+    let blocked = h
+        .engine
+        .test_graphql(h.client, "private", None)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(blocked["kind"], "egress", "{blocked}");
+    let seen = h.seen();
+    assert!(seen.is_empty(), "{seen:?}");
+}
+
+#[tokio::test]
+async fn persisted_queries_send_the_hash_first() {
+    let Some(h) = harness().await else { return };
+    h.add_api_with("helpdesk", "localhost", "gql-123", true)
+        .await;
+    let step = r#"    - id: get
+      type: graphql.request
+      api: helpdesk
+      with:
+        query: "query($id: ID!) { ticket(id: $id) { id subject } }"
+        variables: { id: "7" }
+  outputs:
+    subject: "{{ steps.get.output.data.ticket.subject }}"
+"#;
+    let (_, run) = h.run(h.client, step).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(run.outputs.unwrap()["subject"], "Printer");
+    // The hash alone (not known yet), then the query with it.
+    let seen = h.seen();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[0].1.starts_with('#'), "{seen:?}");
+    assert!(seen[1].1.contains("ticket(id: $id)"), "{seen:?}");
+    assert!(seen.iter().all(|(auth, _)| auth == TOKEN));
+    // Next time the hash is enough.
+    let (_, run) = h.run(h.client, step).await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    let seen = h.seen();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].1.starts_with('#'));
+
+    // Relay pages: each page by its hash, with the cursor in variables.
+    let (_, run) = h
+        .run(
+            h.client,
+            r#"    - id: all
+      type: graphql.request
+      api: helpdesk
+      with:
+        query: "query($after: String) { tickets(after: $after) { nodes { id } pageInfo { endCursor hasNextPage } } }"
+      paginate: { style: relay, page_info: data.tickets.pageInfo, items: data.tickets.nodes }
+  outputs:
+    items: "{{ steps.all.output.items }}"
+"#,
+        )
+        .await;
+    assert_eq!(run.status, RunStatus::Succeeded, "{run:?}");
+    assert_eq!(
+        run.outputs.unwrap()["items"].as_array().map(Vec::len),
+        Some(5)
+    );
+    // The first page misses once; the other two pages are hashes only.
+    let seen = h.seen();
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert_eq!(seen.iter().filter(|(_, q)| q.starts_with('#')).count(), 3);
 }

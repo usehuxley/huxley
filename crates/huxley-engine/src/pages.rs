@@ -256,13 +256,26 @@ pub(crate) fn read(p: &Pagination, spec: &Json, response: &Json) -> Result<Page,
     })
 }
 
+/// What a paged request is sent as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wire {
+    /// `http.request` (and an action's call).
+    Http,
+    /// `graphql.request`: a response with errors fails it; `persisted`
+    /// sends automatic persisted queries (sc-375).
+    Graphql { persisted: bool },
+}
+
 /// Sends one request: for GraphQL, a response with errors fails it.
-async fn send(egress: &Egress, spec: &Json, graphql: bool) -> Result<Json, Json> {
-    let response = crate::http::request(egress, spec).await?;
-    if graphql {
-        crate::graphql::interpret(&response, false)?;
+async fn send(egress: &Egress, spec: &Json, wire: Wire) -> Result<Json, Json> {
+    match wire {
+        Wire::Http => crate::http::request(egress, spec).await,
+        Wire::Graphql { persisted } => {
+            let response = crate::graphql::send(egress, spec, persisted).await?;
+            crate::graphql::interpret(&response, false)?;
+            Ok(response)
+        }
     }
-    Ok(response)
 }
 
 /// Fetches the page `next` points to (the first page when `None`) and
@@ -272,14 +285,14 @@ pub(crate) async fn one_page(
     mut spec: Json,
     pagination: &Pagination,
     next: Option<&Next>,
-    graphql: bool,
+    wire: Wire,
 ) -> Result<Json, Json> {
     let home = spec["url"].as_str().unwrap_or_default().to_owned();
     first(&mut spec, pagination);
     if let Some(next) = next {
         apply(&mut spec, next, &home)?;
     }
-    let response = send(egress, &spec, graphql).await?;
+    let response = send(egress, &spec, wire).await?;
     let page = read(pagination, &spec, &response)?;
     Ok(json!({ "items": page.items, "count": page.items.len(), "next": page.next }))
 }
@@ -295,7 +308,7 @@ pub(crate) async fn all_pages(
         uuid::Uuid,
         huxley_integrations::overlay::RateLimit,
     )>,
-    graphql: bool,
+    wire: Wire,
 ) -> Result<Json, Json> {
     let home = spec["url"].as_str().unwrap_or_default().to_owned();
     first(&mut spec, pagination);
@@ -309,7 +322,7 @@ pub(crate) async fn all_pages(
         {
             wait_for_room(db, *connection, *limit).await?;
         }
-        let response = send(egress, &spec, graphql).await?;
+        let response = send(egress, &spec, wire).await?;
         pages += 1;
         let page = read(pagination, &spec, &response)?;
         items.extend(page.items);
@@ -326,18 +339,14 @@ pub(crate) async fn all_pages(
 /// `http.request` and `graphql.request`: one request; with `paginate`,
 /// every page (`{items, pages, truncated}`); an `each_page` fetch (the input
 /// has `page`), one page (`{items, count, next}`).
-pub(crate) async fn request_step(
-    egress: &Egress,
-    input: &Json,
-    graphql: bool,
-) -> Result<Json, Json> {
+pub(crate) async fn request_step(egress: &Egress, input: &Json, wire: Wire) -> Result<Json, Json> {
     let Some(paginate) = input.get("paginate").filter(|p| p.is_object()) else {
-        return if graphql {
-            crate::graphql::request(egress, input).await
-        } else {
-            crate::http::request(egress, input).await
+        return match wire {
+            Wire::Http => crate::http::request(egress, input).await,
+            Wire::Graphql { persisted } => crate::graphql::request(egress, input, persisted).await,
         };
     };
+    let graphql = wire != Wire::Http;
     let pagination: Pagination = serde_json::from_value(paginate.clone())
         .map_err(|e| error("definition", format!("paginate: {e}")))?;
     if let Err((field, message)) = pagination.check() {
@@ -353,12 +362,12 @@ pub(crate) async fn request_step(
     };
     if let Some(page) = input.get("page") {
         let next: Option<Next> = serde_json::from_value(page["next"].clone()).unwrap_or(None);
-        return one_page(egress, spec, &pagination, next.as_ref(), graphql).await;
+        return one_page(egress, spec, &pagination, next.as_ref(), wire).await;
     }
     let max_pages = input["max_pages"].as_u64().map_or(DEFAULT_MAX_PAGES, |n| {
         n.clamp(1, u64::from(huxley_hwf::MAX_PAGES))
     });
-    all_pages(egress, spec, &pagination, max_pages, None, graphql).await
+    all_pages(egress, spec, &pagination, max_pages, None, wire).await
 }
 
 /// Waits for the rate limit's next window, at most a minute in all.

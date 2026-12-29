@@ -23,12 +23,65 @@ const MAX_ERRORS: usize = 20;
 /// Sends the request. `Ok` holds `{data, errors, extensions, status,
 /// headers}`; `Err` a step error: `graphql` (with `errors` and `status`)
 /// when the response has errors, else as `http.request` fails.
-pub(crate) async fn request(egress: &Egress, input: &Json) -> Result<Json, Json> {
+pub(crate) async fn request(egress: &Egress, input: &Json, persisted: bool) -> Result<Json, Json> {
     let spec: GraphqlRequest = serde_json::from_value(input.clone())
         .map_err(|e| error("definition", format!("invalid request: {e}")))?;
     let http = http_request(spec.clone())?;
-    let response = crate::http::request(egress, &http).await?;
+    let response = send(egress, &http, persisted).await?;
     interpret(&response, spec.allow_errors)
+}
+
+/// The query's hash for automatic persisted queries: SHA-256, as hex.
+fn query_hash(query: &str) -> String {
+    use std::fmt::Write as _;
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(query.as_bytes());
+    digest.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+/// Whether a response says the server doesn't have the persisted query
+/// (or doesn't do persisted queries): send the query itself.
+fn persisted_query_missing(response: &Json) -> bool {
+    response["body"]["errors"].as_array().is_some_and(|errors| {
+        errors.iter().any(|e| {
+            matches!(
+                e["message"].as_str(),
+                Some("PersistedQueryNotFound" | "PersistedQueryNotSupported")
+            ) || matches!(
+                e["extensions"]["code"].as_str(),
+                Some("PERSISTED_QUERY_NOT_FOUND" | "PERSISTED_QUERY_NOT_SUPPORTED")
+            )
+        })
+    })
+}
+
+/// Sends a GraphQL `http.request` input. With `persisted` (automatic
+/// persisted queries, sc-375), the first request carries only the query's
+/// hash in `extensions.persistedQuery`; if the server hasn't seen it, the
+/// second carries the query and the hash, so it's kept for next time.
+/// Both go to the same URL through the same egress policy.
+pub(crate) async fn send(egress: &Egress, http: &Json, persisted: bool) -> Result<Json, Json> {
+    let Some(query) = http["body"]["query"].as_str().filter(|_| persisted) else {
+        return crate::http::request(egress, http).await;
+    };
+    let extension = json!({ "version": 1, "sha256Hash": query_hash(query) });
+    let mut with_hash = http.clone();
+    if let Some(body) = with_hash["body"].as_object_mut() {
+        body.remove("query");
+        body.insert(
+            "extensions".into(),
+            json!({ "persistedQuery": extension.clone() }),
+        );
+    }
+    let response = crate::http::request(egress, &with_hash).await?;
+    if !persisted_query_missing(&response) {
+        return Ok(response);
+    }
+    let mut full = http.clone();
+    full["body"]["extensions"] = json!({ "persistedQuery": extension });
+    crate::http::request(egress, &full).await
 }
 
 /// The `http.request` input that carries it.
@@ -135,7 +188,8 @@ impl Engine {
     ) -> EngineResult<Result<Json, Json>> {
         let target = target_of(input);
         let Some(api) = target.0 else {
-            return Ok(crate::pages::request_step(&self.egress, input, true).await);
+            let wire = crate::pages::Wire::Graphql { persisted: false };
+            return Ok(crate::pages::request_step(&self.egress, input, wire).await);
         };
         let endpoint = match self
             .integration_endpoint(
@@ -156,7 +210,60 @@ impl Engine {
             Ok(input) => input,
             Err(failure) => return Ok(Err(failure)),
         };
-        Ok(crate::pages::request_step(&self.egress, &input, true).await)
+        let wire = crate::pages::Wire::Graphql {
+            persisted: endpoint.persisted_queries,
+        };
+        Ok(crate::pages::request_step(&self.egress, &input, wire).await)
+    }
+
+    /// Tests a GraphQL API's connection (sc-375): sends `{ __typename }`
+    /// through the connection a workflow in `org_id` would use, as a
+    /// `graphql.request` step with `api` would (credentials, egress
+    /// policy, persisted queries). `Ok` holds `{typename, millis,
+    /// connection_id}`; `Err` inside is why it failed (a step error).
+    pub async fn test_graphql(
+        &self,
+        org_id: Uuid,
+        api: &str,
+        connection: Option<&str>,
+    ) -> EngineResult<Result<Json, Json>> {
+        let endpoint = match self
+            .integration_endpoint(None, None, org_id, api, connection, EndpointKind::Graphql)
+            .await?
+        {
+            Ok(endpoint) => endpoint,
+            Err(failure) => return Ok(Err(failure)),
+        };
+        let request = match http_request(GraphqlRequest {
+            url: endpoint.url.to_string(),
+            query: TEST_QUERY.to_owned(),
+            variables: None,
+            operation_name: None,
+            headers: endpoint.headers.iter().cloned().collect(),
+            allow_errors: false,
+        }) {
+            Ok(request) => request,
+            Err(failure) => return Ok(Err(failure)),
+        };
+        let started = std::time::Instant::now();
+        let outcome = match send(&self.egress, &request, endpoint.persisted_queries).await {
+            Ok(response) => interpret(&response, false),
+            Err(failure) => Err(failure),
+        };
+        let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        Ok(
+            outcome.and_then(|output| match output["data"]["__typename"].as_str() {
+                Some(typename) => Ok(json!({
+                    "typename": typename,
+                    "millis": millis,
+                    "connection_id": endpoint.connection_id,
+                })),
+                None => Err(error(
+                    "graphql",
+                    "the API answered, but without data.__typename: is this a GraphQL endpoint?",
+                )),
+            }),
+        )
     }
 
     /// The queries and mutations of the GraphQL API `api`, introspected
@@ -262,6 +369,10 @@ pub(crate) fn bind(input: &Json, endpoint: &Endpoint) -> Result<Json, Json> {
     request.insert("headers".into(), Json::Object(headers));
     Ok(input)
 }
+
+/// What Test sends: every GraphQL server answers it with its query
+/// type's name, with no schema to know.
+const TEST_QUERY: &str = "{ __typename }";
 
 /// The introspection query: the types' fields and their arguments, enough
 /// to list operations and write templates.
@@ -647,6 +758,26 @@ mod tests {
         assert_eq!(odd["kind"], "graphql");
     }
 
+    #[test]
+    fn persisted_queries_hash_the_query_and_spot_a_miss() {
+        // Apollo's example: the SHA-256 of `{__typename}`.
+        assert_eq!(
+            query_hash("{__typename}"),
+            "ecf4edb46db40b5132295c0291d62fb65d6759a9eedfa4d5d612dd5ec54a6b38"
+        );
+        let miss = |e: Json| persisted_query_missing(&reply(200, &json!({ "errors": [e] })));
+        assert!(miss(json!({ "message": "PersistedQueryNotFound" })));
+        assert!(miss(json!({ "message": "PersistedQueryNotSupported" })));
+        assert!(miss(
+            json!({ "message": "x", "extensions": { "code": "PERSISTED_QUERY_NOT_FOUND" } })
+        ));
+        assert!(!miss(json!({ "message": "Not signed in" })));
+        assert!(!persisted_query_missing(&reply(
+            200,
+            &json!({ "data": { "a": 1 } })
+        )));
+    }
+
     fn endpoint() -> Endpoint {
         Endpoint {
             url: reqwest::Url::parse("https://api.example.com/graphql?key=k").unwrap(),
@@ -654,6 +785,7 @@ mod tests {
             connection_id: Uuid::nil(),
             org_id: Uuid::nil(),
             for_org: Uuid::nil(),
+            persisted_queries: false,
         }
     }
 

@@ -96,6 +96,7 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
         ai: None,
         database: None,
         storage: None,
+        graphql: None,
     };
     definition.events = events(&doc, &definition, &mut r);
     definition.tenant = tenant(&doc, &definition, &mut r);

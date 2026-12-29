@@ -459,6 +459,19 @@ pub async fn summary(conn: &mut PgConnection, id: Uuid) -> StoreResult<Integrati
     .ok_or(StoreError::NotFound)
 }
 
+/// The current version's number and the document it was imported from.
+pub async fn current_spec(conn: &mut PgConnection, id: Uuid) -> StoreResult<(i32, Json)> {
+    sqlx::query_as(
+        "SELECT v.version, v.spec FROM integration_versions v \
+           JOIN integrations i ON i.id = v.integration_id AND v.version = i.current_version \
+          WHERE i.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(StoreError::NotFound)
+}
+
 /// An integration with its current version's definition and warnings.
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> StoreResult<IntegrationDetail> {
     let summary = summary(&mut *conn, id).await?;
