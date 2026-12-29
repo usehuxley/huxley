@@ -1,0 +1,5 @@
+{
+  "0d6c8b1e-0000-4000-8000-000000000001": {"id":"0d6c8b1e-0000-4000-8000-000000000001","macAddress":"70:a7:41:10:00:01","ipAddress":"192.168.1.1","name":"Gateway","model":"UDM-Pro","state":"ONLINE","firmwareVersion":"4.1.13","features":{"switching":{}},"interfaces":{"ports":[]}},
+  "0d6c8b1e-0000-4000-8000-000000000002": {"id":"0d6c8b1e-0000-4000-8000-000000000002","macAddress":"70:a7:41:10:00:02","ipAddress":"192.168.1.2","name":"Core Switch","model":"USW-24-PoE","state":"ONLINE","firmwareVersion":"7.1.26","uplink":{"deviceId":"0d6c8b1e-0000-4000-8000-000000000001"},"features":{"switching":{}},"interfaces":{"ports":[]}},
+  "0d6c8b1e-0000-4000-8000-000000000003": {"id":"0d6c8b1e-0000-4000-8000-000000000003","macAddress":"70:a7:41:10:00:03","ipAddress":"192.168.1.3","name":"Lobby AP","model":"U6-Pro","state":"ONLINE","firmwareVersion":"6.6.77","uplink":{"deviceId":"0d6c8b1e-0000-4000-8000-000000000002"},"features":{"accessPoint":{}},"interfaces":{"ports":[],"radios":[]}}
+}

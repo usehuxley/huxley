@@ -1,0 +1,156 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: meraki-import-devices
+  name: Import Meraki devices
+  description: >-
+    Reads a Meraki network's devices (security appliances, switches, access
+    points, cameras) and the clients seen on it lately, and feeds them into
+    network discovery, where they're matched to devices found before and to
+    assets. New ones wait for review. A device's model, serial number,
+    firmware and role come from Meraki, and the switch port each wired
+    client is on becomes a link in the topology. Give one network, or an
+    organization for all of its networks (each kept as its own import).
+    Uses the Meraki connection nearest the run: a client's own when it runs
+    in the client's organization.
+spec:
+  triggers:
+    - type: manual
+    - type: schedule
+      cron: "15 3 * * *"
+      disabled: true
+  inputs:
+    type: object
+    properties:
+      network_id:
+        type: string
+        title: Meraki network
+        description: The network's ID, e.g. L_123456789012345678.
+      organization_id:
+        type: string
+        title: Meraki organization
+        description: Instead of a network, the organization's ID, for all of its networks.
+      org_id:
+        type: string
+        title: Client
+        description: The organization the devices are the client's of (default this run's).
+      site_id:
+        type: string
+        title: Site
+        description: The client's site they're at (optional).
+      days:
+        type: integer
+        title: Clients seen in the last (days)
+        description: 0 imports only the Meraki devices.
+        minimum: 0
+        maximum: 31
+        default: 1
+      create_missing:
+        type: string
+        title: New devices
+        description: "review: wait for review; auto: sure ones become assets; never: only match."
+        enum: [review, auto, never]
+        default: review
+  steps:
+    - id: pick
+      type: if
+      condition: "{{ inputs.network_id }}"
+      then:
+        - id: one
+          type: set_var
+          vars:
+            networks: "{{ [{'id': inputs.network_id, 'name': inputs.network_id}] }}"
+      else:
+        - id: org_given
+          type: if
+          condition: "{{ not inputs.organization_id }}"
+          then:
+            - id: neither
+              type: fail
+              message: Give a Meraki network ID, or an organization ID for all of its networks.
+        - id: list
+          type: integration.action
+          action: meraki/listNetworks
+          all_pages: true
+          with:
+            organizationId: "{{ inputs.organization_id }}"
+            perPage: 1000
+        - id: all
+          type: set_var
+          vars:
+            networks: "{{ steps.list.output.items }}"
+    - id: networks
+      type: foreach
+      items: "{{ run.vars.networks }}"
+      as: network
+      steps:
+        - id: devices
+          type: integration.action
+          action: meraki/listNetworkDevices
+          with:
+            networkId: "{{ network.id }}"
+        - id: clients
+          type: if
+          condition: "{{ (inputs.days | default(1)) > 0 }}"
+          then:
+            - id: seen
+              type: integration.action
+              action: meraki/listNetworkClients
+              all_pages: true
+              max_pages: 5
+              with:
+                networkId: "{{ network.id }}"
+                timespan: "{{ (inputs.days | default(1)) * 86400 }}"
+                perPage: 1000
+        # The discovery results format: each Meraki device's own view
+        # (model, serial, firmware, role as LLDP capabilities, and the
+        # wired clients it saw on each port as its forwarding table) in its
+        # snmp block, and each client's address, MAC and name.
+        - id: hosts
+          type: transform
+          output: >-
+            {%- set clients = steps.seen.output.items if steps.seen else [] -%}
+            {"devices": [
+            {%- for d in steps.devices.output if (d.lanIp or d.wan1Ip) and d.mac -%}
+            {%- set kind = (d.model or '')[:2] | upper -%}
+            {%- set caps = ['bridge'] if kind in ['MS', 'C9'] else (['wlan_ap'] if kind in ['MR', 'CW'] else (['router'] if kind in ['MX', 'Z1', 'Z3', 'Z4', 'MG'] else [])) -%}
+            {%- set wired = clients | selectattr('recentDeviceSerial', 'equalto', d.serial) | selectattr('switchport') | list if d.serial else [] -%}
+            {%- set n = ((d.name or '') | regex_replace('\\p{C}', ''))[:255] | trim or none -%}
+            {%- if not loop.first %},{% endif -%}
+            {"ip": {{ (d.lanIp or d.wan1Ip) | tojson }}, "macs": [{"mac": {{ d.mac | tojson }}, "via": "api"}],
+            "hostname": {{ n | tojson }},
+            "snmp": {"sys_name": {{ n | tojson }},
+            "sys_descr": {{ ('Cisco Meraki ' ~ (d.model or 'device') ~ (' network camera' if kind == 'MV' else '')) | tojson }},
+            "local_caps": {{ caps | tojson }},
+            "entity": [{"class": "chassis", "manufacturer": "Cisco Meraki", "model": {{ (d.model or none) | tojson }}, "serial": {{ (d.serial or none) | tojson }}, "firmware": {{ (d.firmware or none) | tojson }}, "name": {{ n | tojson }}}],
+            "fdb": [
+            {%- for c in wired if c.mac -%}
+            {%- if not loop.first %},{% endif -%}
+            {"mac": {{ c.mac | tojson }}, "port": {{ (c.switchport | string) | tojson }}}
+            {%- endfor -%}
+            ]}}
+            {%- endfor -%}
+            ], "clients": [
+            {%- for c in clients if c.ip and c.mac -%}
+            {%- if not loop.first %},{% endif -%}
+            {"ip": {{ c.ip | tojson }}, "macs": [{"mac": {{ c.mac | tojson }}, "via": "api"}], "hostname": {{ ((((c.dhcpHostname or c.mdnsName or c.description) or '') | regex_replace('\\p{C}', ''))[:255] | trim or none) | tojson }}}
+            {%- endfor -%}
+            ]}
+        - id: ingest
+          type: core.discovery.ingest
+          with:
+            hosts: "{{ (((steps.hosts.output | from_json).devices) + ((steps.hosts.output | from_json).clients))[:4096] }}"
+            org_id: "{{ inputs.org_id or none }}"
+            site_id: "{{ inputs.site_id or none }}"
+            source: meraki
+            create_missing: "{{ inputs.create_missing | default('review') }}"
+        - id: done
+          type: transform
+          output:
+            network: "{{ network.name }}"
+            found: "{{ steps.ingest.output.found }}"
+            new: "{{ steps.ingest.output.new }}"
+            links: "{{ steps.ingest.output.links }}"
+            scan: "{{ steps.ingest.output.scanId }}"
+  outputs:
+    networks: "{{ steps.networks.output }}"

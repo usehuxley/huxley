@@ -491,6 +491,32 @@ async fn strangers_see_nothing_and_validation_is_open() {
     assert_eq!(checked["diagnostics"].as_array().map(Vec::len), Some(1));
 }
 
+/// sc-394: the queue's wait for anyone who reads workflows (the Engine
+/// dashboard warns with it), its counts only for job managers.
+#[tokio::test]
+async fn the_job_queue_wait_shows_and_its_counts_need_the_jobs_permission() {
+    let Some(s) = setup().await else { return };
+    let (status, queue) = s.get(&s.owner, "/api/v1/jobs/queue").await;
+    assert_eq!(status, StatusCode::OK, "{queue}");
+    assert!(queue["oldestDueSecs"].is_number(), "{queue}");
+    assert!(queue["delayed"].is_boolean(), "{queue}");
+    assert_eq!(
+        queue["detail"]["kinds"].as_array().map(Vec::len),
+        Some(3),
+        "{queue}"
+    );
+    let (_, tech) = with_technician(&s).await;
+    let (status, queue) = s.get(&tech, "/api/v1/jobs/queue").await;
+    assert_eq!(status, StatusCode::OK, "{queue}");
+    assert!(queue["oldestDueSecs"].is_number(), "{queue}");
+    assert!(queue["detail"].is_null(), "{queue}");
+    let stranger = login(&s.app, &user(&s.pools, false).await.1).await;
+    assert_eq!(
+        s.get(&stranger, "/api/v1/jobs/queue").await.0,
+        StatusCode::FORBIDDEN
+    );
+}
+
 #[tokio::test]
 async fn dead_jobs_are_listed_and_retried_by_admins() {
     let Some(s) = setup().await else { return };

@@ -56,8 +56,12 @@
 			id: e.id,
 			source: e.source,
 			target: e.target,
-			label: e.label || undefined,
-			class: e.ghost ? 'topo-edge-ghost' : ''
+			label: e.blocked
+				? [e.label, 'Not in CMDB'].filter(Boolean).join(' · ')
+				: e.label || undefined,
+			class: [e.ghost ? 'topo-edge-ghost' : '', e.blocked ? 'topo-edge-blocked' : '']
+				.filter(Boolean)
+				.join(' ')
 		}));
 	});
 
@@ -101,7 +105,7 @@
 	</div>
 	<p class="mt-2 text-xs text-fg-subtle">
 		From LLDP, CDP and switches' forwarding tables. Dashed boxes are devices a switch saw that no
-		scan has found yet.
+		scan has found yet. Dotted links are ones someone removed from the CMDB.
 		{#if topology.truncated}Only the most recently seen devices are shown.{/if}
 	</p>
 {/if}
@@ -149,6 +153,10 @@
 	}
 	.topology-map :global(.topo-edge-ghost path) {
 		stroke-dasharray: 4 4;
+	}
+	.topology-map :global(.topo-edge-blocked path) {
+		stroke-dasharray: 1 5;
+		stroke-linecap: round;
 	}
 	:global(.topo-node) {
 		white-space: pre-line;

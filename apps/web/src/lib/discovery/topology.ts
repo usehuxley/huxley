@@ -3,6 +3,7 @@ import type { components } from '@usehuxley/api-client';
 export type Topology = components['schemas']['DiscoveryTopology'];
 export type TopologyNode = components['schemas']['DiscoveryTopologyNode'];
 export type TopologyLink = components['schemas']['DiscoveryTopologyLink'];
+export type RelationshipBlock = components['schemas']['AssetRelationshipBlock'];
 
 export const NODE_WIDTH = 190;
 const COLUMN = 220;
@@ -30,7 +31,15 @@ export type MapNode =
 	| { kind: 'node'; id: string; node: TopologyNode; x: number; y: number }
 	| { kind: 'group'; id: string; parent: string; count: number; x: number; y: number };
 
-export type MapEdge = { id: string; source: string; target: string; label: string; ghost: boolean };
+export type MapEdge = {
+	id: string;
+	source: string;
+	target: string;
+	label: string;
+	ghost: boolean;
+	/** Someone removed its CMDB relationship: discovery leaves it out. */
+	blocked: boolean;
+};
 
 /** What a link's label says: the ports at each end, and its VLAN. */
 export function linkLabel(links: TopologyLink[]): string {
@@ -141,12 +150,20 @@ export function layout(topology: Topology, expanded: ReadonlySet<string>) {
 			source: parent.get(b) === a ? a : parent.get(a) === b ? b : links[0].source,
 			target: parent.get(b) === a ? b : parent.get(a) === b ? a : links[0].target,
 			label: linkLabel(links),
-			ghost: byId.get(a)!.status === 'ghost' || byId.get(b)!.status === 'ghost'
+			ghost: byId.get(a)!.status === 'ghost' || byId.get(b)!.status === 'ghost',
+			blocked: links.some((l) => l.blocked)
 		});
 	}
 	for (const n of nodes) {
 		if (n.kind === 'group') {
-			edges.push({ id: n.id, source: n.parent, target: n.id, label: '', ghost: false });
+			edges.push({
+				id: n.id,
+				source: n.parent,
+				target: n.id,
+				label: '',
+				ghost: false,
+				blocked: false
+			});
 		}
 	}
 	const unlinked = topology.nodes.filter((n) => !neighbours.has(n.id));

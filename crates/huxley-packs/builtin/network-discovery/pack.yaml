@@ -2,8 +2,9 @@ apiVersion: usehuxley.io/v1
 kind: Pack
 key: huxley/network-discovery
 name: Network discovery
-version: 1.2.0
+version: 1.3.0
 publisher: Huxley
-description: Scans clients' networks every night with their discovery profiles, matches what each scan finds to devices and assets, and tells the people who review discovered devices when new ones wait for review or known ones go missing.
+description: Scans clients' networks every night with their discovery profiles, matches what each scan finds to devices and assets, and tells the people who review discovered devices when new ones wait for review or known ones go missing. Also imports a Windows DHCP server's leases through its Huxley Agent.
 contents:
-  workflows: [scan-sites, reconcile-scan, notify-review, missing-devices]
+  workflows: [scan-sites, reconcile-scan, notify-review, missing-devices, import-dhcp-leases]
+  scripts: [huxley-dhcp-leases]

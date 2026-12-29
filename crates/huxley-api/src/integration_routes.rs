@@ -441,8 +441,9 @@ pub async fn actions(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DetectPaginationRequest {
     /// Make one call through this connection and read the response (Try
-    /// It). Only for GET actions; needs `connection:manage` where the
-    /// connection is. Without it, the guess comes from the spec alone.
+    /// It). Only for read-only actions (a GET or a GraphQL query); needs
+    /// `connection:manage` where the connection is. Without it, the guess
+    /// comes from the spec alone.
     #[serde(default)]
     pub connection_id: Option<Uuid>,
     /// The action's inputs for that call: its required parameters.
@@ -522,10 +523,16 @@ pub async fn detect_pagination(
     authed
         .require_at(&state, permissions::CONNECTION_MANAGE, connection.org_id)
         .await?;
-    if !action.method.eq_ignore_ascii_case("get") {
+    // A GraphQL query reads only, like a GET (sc-392): it's sent as a
+    // step would send it, persisted queries included.
+    let reads_only = match &action.graphql {
+        Some(call) => call.kind == huxley_integrations::graphql::OperationKind::Query,
+        None => action.method.eq_ignore_ascii_case("get"),
+    };
+    if !reads_only {
         return Err(ApiError::validation().with_field_error(
             "connectionId",
-            "Try It only calls read-only (GET) actions; detect this one from the spec",
+            "Try It only calls read-only actions (a GET or a GraphQL query); detect this one from the spec",
         ));
     }
     let input = serde_json::json!({

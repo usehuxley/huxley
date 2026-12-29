@@ -33,7 +33,7 @@
 		origin?: 'spec' | null;
 		detection?: Detection | null;
 		connections: { value: string; label: string }[];
-		/** Try It needs a GET action. */
+		/** Try It needs a read-only action: a GET, or a GraphQL query. */
 		canTry: boolean;
 		message?: string | null;
 	};

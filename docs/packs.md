@@ -159,7 +159,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Knowledge base reviews (`huxley/knowledge-reviews`) | Tells publishers when an article is submitted for review, and its author when it's sent back |
 | Development Git (`huxley/dev-git`) | Moves a story to done when its pull request merges; optionally starts it when a pull request opens |
 | Agent inventory (`huxley/agent-inventory`) | Keeps Huxley Agent devices' assets up to date from their inventory, making assets for new devices |
-| Network discovery (`huxley/network-discovery`) | Tells the people who review discovered devices when a scan finds new ones waiting |
+| Network discovery (`huxley/network-discovery`) | Tells the people who review discovered devices when a scan finds new ones waiting, and imports a Windows DHCP server's leases (off until you turn it on) |
 | Sales fulfilment (`huxley/sales-fulfilment`) | Makes the sales order when a client accepts a quote |
 | Marketing bounces (`huxley/marketing-bounces`) | Reads bounce reports, and stops emailing addresses that bounce for good |
 | Compliance requests (`huxley/compliance-requests`) | Emails clients asked for evidence, a matrix sign-off, a risk acceptance or a policy attestation, and tells the program or risk owner when a client sends evidence or declines a risk |
@@ -173,6 +173,7 @@ Integrations don't ship inside Huxley. Huxley publishes them as packs in the com
 - `huxley/cwautomate`: ConnectWise Automate (see [ConnectWise Automate](cwautomate.md)).
 - `huxley/cwmanage`: ConnectWise Manage, also called ConnectWise PSA (see [ConnectWise Manage](cwmanage.md)).
 - `huxley/immybot`: ImmyBot (see [ImmyBot](immybot.md)).
+- `huxley/unifi` and `huxley/meraki`: UniFi and Cisco Meraki devices and clients into network discovery (see [Imports](discovery.md#imports)).
 - `huxley/quickbooks` and `huxley/xero`: accounting sync (see [QuickBooks Online](quickbooks.md) and [Xero](xero.md)).
 
 On a server with no internet access, download the `.hxpack` from the registry's website and [install it from a file](#from-a-file). It shows as **Signed, trusted** once Huxley's publisher key is in your server's trusted keys (see [Trust a publisher key](#trust-a-publisher-key)).

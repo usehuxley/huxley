@@ -1,0 +1,6 @@
+[
+  {"id":"k1","mac":"00:50:56:aa:bb:01","ip":"10.0.0.50","description":null,"dhcpHostname":"ACME-PC1","mdnsName":null,"manufacturer":"VMware","os":"Windows 11","vlan":"10","ssid":null,"switchport":"7","recentDeviceSerial":"Q2XX-AAAA-0002","recentDeviceName":"Acme Core MS","recentDeviceMac":"e0:55:3d:00:00:02","recentDeviceConnection":"Wired","status":"Online"},
+  {"id":"k2","mac":"00:1b:a9:00:00:09","ip":"10.0.0.60","description":"HP LaserJet M404","dhcpHostname":null,"mdnsName":null,"manufacturer":"Brother","vlan":"10","switchport":"9","recentDeviceSerial":"Q2XX-AAAA-0002","recentDeviceConnection":"Wired","status":"Online"},
+  {"id":"k3","mac":"3c:22:fb:00:00:10","ip":"10.0.0.70","description":null,"dhcpHostname":null,"mdnsName":"Janes-MacBook","manufacturer":"Apple","ssid":"Acme","switchport":null,"recentDeviceSerial":"Q2XX-AAAA-0003","recentDeviceConnection":"Wireless","status":"Online"},
+  {"id":"k4","mac":"3c:22:fb:00:00:11","ip":null,"description":"Offline phone","recentDeviceSerial":"Q2XX-AAAA-0003","recentDeviceConnection":"Wireless","status":"Offline"}
+]

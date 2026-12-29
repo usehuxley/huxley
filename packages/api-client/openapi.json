@@ -19347,6 +19347,36 @@
 				}
 			}
 		},
+		"/api/v1/discovery/topology/blocks/{id}": {
+			"delete": {
+				"tags": ["discovery"],
+				"summary": "Lets discovery relate a pair again (`asset:write` where the block\nbelongs): someone deleted the relationship it made, so it was left out\nof the CMDB. The relationship comes back at once if the link is still\nseen.",
+				"operationId": "allow_discovery_relationship",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"responses": {
+					"204": {},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/dispatch/board": {
 			"get": {
 				"tags": ["servicedesk"],
@@ -29291,6 +29321,24 @@
 									"items": {
 										"$ref": "#/components/schemas/DeadJob"
 									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/jobs/queue": {
+			"get": {
+				"tags": ["workflows"],
+				"summary": "How long due workflow jobs have waited for a worker. Anyone who can\nread workflows somewhere sees the wait; the counts need the Workflow\nJobs permission.",
+				"operationId": "get_job_queue",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/JobQueueStatus"
 								}
 							}
 						}
@@ -61067,6 +61115,45 @@
 					}
 				}
 			},
+			"AssetRelationshipBlock": {
+				"type": "object",
+				"description": "A pair a source may not relate again: someone removed the\nrelationship it made.",
+				"required": ["id", "kind", "source", "aId", "aName", "bId", "bName", "createdAt"],
+				"properties": {
+					"aId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"aName": {
+						"type": "string"
+					},
+					"bId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"bName": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"createdByName": {
+						"type": ["string", "null"],
+						"description": "Who removed the relationship."
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"kind": {
+						"type": "string"
+					},
+					"source": {
+						"type": "string"
+					}
+				}
+			},
 			"AssetRelationshipInput": {
 				"type": "object",
 				"required": ["kind", "toId"],
@@ -69222,7 +69309,7 @@
 					"connectionId": {
 						"type": ["string", "null"],
 						"format": "uuid",
-						"description": "Make one call through this connection and read the response (Try\nIt). Only for GET actions; needs `connection:manage` where the\nconnection is. Without it, the guess comes from the spec alone."
+						"description": "Make one call through this connection and read the response (Try\nIt). Only for read-only actions (a GET or a GraphQL query); needs\n`connection:manage` where the connection is. Without it, the guess\ncomes from the spec alone."
 					},
 					"inputs": {
 						"type": ["object", "null"],
@@ -71029,8 +71116,15 @@
 			"DiscoveryTopology": {
 				"type": "object",
 				"description": "An organization's (or one site's) map.",
-				"required": ["nodes", "links", "sites", "truncated"],
+				"required": ["nodes", "links", "sites", "truncated", "blocked"],
 				"properties": {
+					"blocked": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/AssetRelationshipBlock"
+						},
+						"description": "Pairs whose discovery relationship someone removed: discovery\nleaves them out of the CMDB until they're allowed again (the whole\norganization's, newest first)."
+					},
 					"links": {
 						"type": "array",
 						"items": {
@@ -71059,8 +71153,12 @@
 			"DiscoveryTopologyLink": {
 				"type": "object",
 				"description": "A link on the map: `source`'s port to `target`.",
-				"required": ["id", "source", "target", "via", "lastSeen"],
+				"required": ["id", "source", "target", "via", "lastSeen", "blocked"],
 				"properties": {
+					"blocked": {
+						"type": "boolean",
+						"description": "Someone removed this pair's CMDB relationship, so discovery doesn't\nadd it back (see [`Topology::blocked`])."
+					},
 					"id": {
 						"type": "string",
 						"format": "uuid"
@@ -78368,6 +78466,33 @@
 					}
 				}
 			},
+			"JobQueueStatus": {
+				"type": "object",
+				"description": "Whether workers keep up with the job queue (sc-394).",
+				"required": ["oldestDueSecs", "delayed"],
+				"properties": {
+					"delayed": {
+						"type": "boolean",
+						"description": "It has waited more than a minute: workers are down, stuck or too\nfew, and runs, timers and schedules wait with it."
+					},
+					"detail": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/QueueHealth",
+								"description": "The counts by kind, for those who manage workflow jobs."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"oldestDueSecs": {
+						"type": "number",
+						"format": "double",
+						"description": "How long the oldest job due has waited for a worker (0: none)."
+					}
+				}
+			},
 			"KbActivity": {
 				"type": "object",
 				"description": "Something that happened to an article.",
@@ -78945,6 +79070,31 @@
 				"type": "string",
 				"description": "What a field holds, which decides the operators, measures and time\nbuckets it allows.",
 				"enum": ["text", "number", "bool", "date", "time"]
+			},
+			"KindHealth": {
+				"type": "object",
+				"description": "The queue for one kind of job (worker pools may take only some kinds,\nADR-089).",
+				"required": ["kind", "due", "running", "oldestDueSecs"],
+				"properties": {
+					"due": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Due and not claimed: waiting for a worker."
+					},
+					"kind": {
+						"type": "string"
+					},
+					"oldestDueSecs": {
+						"type": "number",
+						"format": "double",
+						"description": "How long the oldest due job of this kind has waited (0: none)."
+					},
+					"running": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Claimed by a worker now."
+					}
+				}
 			},
 			"Language": {
 				"type": "string",
@@ -89585,6 +89735,42 @@
 					"version": {
 						"type": "integer",
 						"format": "int32"
+					}
+				}
+			},
+			"QueueHealth": {
+				"type": "object",
+				"description": "Whether workers are keeping up: what's waiting for one, by kind, and\nthe jobs set aside (sc-394).",
+				"required": ["due", "running", "dead", "oldestDueSecs", "delayed", "kinds"],
+				"properties": {
+					"dead": {
+						"type": "integer",
+						"format": "int64",
+						"description": "Dead-lettered jobs."
+					},
+					"delayed": {
+						"type": "boolean",
+						"description": "The oldest due job has waited longer than [`DELAYED_AFTER_SECS`]:\nworkers are down, stuck or too few."
+					},
+					"due": {
+						"type": "integer",
+						"format": "int64"
+					},
+					"kinds": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/KindHealth"
+						},
+						"description": "Every kind, zero when there are none."
+					},
+					"oldestDueSecs": {
+						"type": "number",
+						"format": "double",
+						"description": "How long the oldest due job has waited (0: none)."
+					},
+					"running": {
+						"type": "integer",
+						"format": "int64"
 					}
 				}
 			},

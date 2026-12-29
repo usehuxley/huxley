@@ -1,0 +1,34 @@
+apiVersion: usehuxley.io/v1
+kind: Script
+metadata:
+  key: huxley-dhcp-leases
+  name: Read DHCP leases for network discovery
+  description: >-
+    Reads the active leases and reservations of a Windows DHCP server (IPv4,
+    and IPv6 unless turned off) and prints them in the network discovery
+    results format, for the Import DHCP leases workflow. Read-only: it
+    changes nothing on the server. Run it on the DHCP server, as SYSTEM.
+  tags: [Network Discovery]
+spec:
+  language: pwsh
+  parameters:
+    type: object
+    additionalProperties: false
+    properties:
+      scopes:
+        type: array
+        title: IPv4 scopes
+        description: The IPv4 scope IDs to read, e.g. 10.0.0.0. Leave empty for every scope.
+        items: { type: string, maxLength: 45 }
+        maxItems: 256
+      include_v6:
+        type: boolean
+        title: Include IPv6 leases
+        default: true
+      max_hosts:
+        type: integer
+        title: Most leases
+        description: Stop after this many (the rest are left out, and a note says so).
+        minimum: 1
+        maximum: 4096
+        default: 4096

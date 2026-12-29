@@ -235,7 +235,7 @@ pub async fn approve(
     )
     .await?;
     // Its links to other assets go into the CMDB now, not at the next scan.
-    crate::topology::mirror(conn, d.org_id).await?;
+    crate::topology::mirror(conn, ctx, d.org_id, Some(("discovered_device", d.id))).await?;
     devices::get(conn, id).await
 }
 
@@ -285,7 +285,7 @@ pub async fn ignore(
         json!({ "reason": reason }),
     )
     .await?;
-    crate::topology::mirror(conn, d.org_id).await?;
+    crate::topology::mirror(conn, ctx, d.org_id, Some(("discovered_device", d.id))).await?;
     devices::get(conn, id).await
 }
 
@@ -315,6 +315,6 @@ pub async fn restore(
             .target("discovered_device", d.id),
     )
     .await?;
-    crate::topology::mirror(conn, d.org_id).await?;
+    crate::topology::mirror(conn, ctx, d.org_id, Some(("discovered_device", d.id))).await?;
     devices::get(conn, id).await
 }
