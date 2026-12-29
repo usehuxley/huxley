@@ -20,16 +20,22 @@
 //! addresses, the device's own addresses, and public addresses unless
 //! `allow_public` is set. IPv6 is never swept wider than a /112.
 //!
+//! SNMP credentials (slice D5) travel with the job, sealed to the
+//! device's key ([`ScanSecrets`], [`open_secrets`]): the job names their
+//! slots and signs their digest, the core opens them and hands them to the
+//! scan process only.
+//!
 //! Everything here is pure: the caller supplies the clock and the
 //! device's own addresses.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use huxley_agent_crypto::{Label, PublicKey, Signed};
+use huxley_agent_crypto::{Label, PublicKey, Sealed, Signed};
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::policy::Policy;
 
@@ -57,6 +63,8 @@ pub const MIN_PREFIX_V6: u8 = 112;
 pub const MAX_CHUNK_SEQ: u32 = 255;
 /// SNMP credentials one job may carry (slice D5).
 pub const MAX_SNMP: usize = 4;
+/// Addresses a job may say which SNMP credential to try first on.
+pub const MAX_SNMP_KNOWN: usize = 1024;
 
 /// Ports a job probes when it names none: remote access, the web, file
 /// sharing, printing, cameras and NAS admin pages.
@@ -136,6 +144,182 @@ pub struct SnmpSlot {
     pub version: String,
 }
 
+/// One SNMP credential, as the job's sealed secrets carry it. Wiped from
+/// memory when dropped, and never shown by `Debug`.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SnmpCredential {
+    /// `v2c` or `v3`.
+    pub version: String,
+    /// v2c.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub community: Option<String>,
+    /// v3: the user, the security level (`noAuthNoPriv`, `authNoPriv` or
+    /// `authPriv`), the protocols (`sha1`, `sha224`, `sha256`, `sha384`,
+    /// `sha512`; `aes128`, `aes192`, `aes256`), the keys and the context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_protocol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priv_protocol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priv_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+}
+
+impl std::fmt::Debug for SnmpCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SnmpCredential")
+            .field("version", &self.version)
+            .field("level", &self.level)
+            .field("auth_protocol", &self.auth_protocol)
+            .field("priv_protocol", &self.priv_protocol)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The v3 authentication protocols a credential may name.
+pub const SNMP_AUTH: &[&str] = &["sha1", "sha224", "sha256", "sha384", "sha512"];
+/// The v3 privacy protocols a credential may name.
+pub const SNMP_PRIV: &[&str] = &["aes128", "aes192", "aes256"];
+
+impl SnmpCredential {
+    /// The v3 security level (none for v2c).
+    pub fn level(&self) -> &str {
+        self.level.as_deref().unwrap_or("noAuthNoPriv")
+    }
+
+    /// Checks it's complete and consistent: what each version and level
+    /// needs, and nothing it doesn't.
+    ///
+    /// # Errors
+    /// What's wrong, never with a value.
+    pub fn check(&self) -> Result<(), String> {
+        let short = |v: &Option<String>, min: usize, max: usize| {
+            v.as_deref()
+                .is_some_and(|v| (min..=max).contains(&v.len()) && !v.chars().any(char::is_control))
+        };
+        match self.version.as_str() {
+            "v2c" => {
+                if !short(&self.community, 1, 255) {
+                    return Err("a v2c credential needs a community".into());
+                }
+                if self.user.is_some() || self.auth_key.is_some() || self.priv_key.is_some() {
+                    return Err("a v2c credential has only a community".into());
+                }
+            }
+            "v3" => {
+                if self.community.is_some() {
+                    return Err("a v3 credential has no community".into());
+                }
+                if !short(&self.user, 1, 32) {
+                    return Err("a v3 credential needs a user".into());
+                }
+                if self.context.is_some() && !short(&self.context, 1, 32) {
+                    return Err("the context is 1 to 32 characters".into());
+                }
+                let (auth, privacy) = match self.level() {
+                    "noAuthNoPriv" => (false, false),
+                    "authNoPriv" => (true, false),
+                    "authPriv" => (true, true),
+                    other => return Err(format!("unknown security level {other:?}")),
+                };
+                let proto_ok = |p: &Option<String>, list: &[&str]| {
+                    p.as_deref().is_some_and(|p| list.contains(&p))
+                };
+                if auth
+                    != (short(&self.auth_key, 8, 255) && proto_ok(&self.auth_protocol, SNMP_AUTH))
+                    || (!auth && (self.auth_key.is_some() || self.auth_protocol.is_some()))
+                {
+                    return Err("the authentication protocol and key don't fit the level".into());
+                }
+                if privacy
+                    != (short(&self.priv_key, 8, 255) && proto_ok(&self.priv_protocol, SNMP_PRIV))
+                    || (!privacy && (self.priv_key.is_some() || self.priv_protocol.is_some()))
+                {
+                    return Err("the privacy protocol and key don't fit the level".into());
+                }
+            }
+            other => return Err(format!("unknown SNMP version {other:?}")),
+        }
+        Ok(())
+    }
+}
+
+/// What a job's sealed secrets hold: its SNMP credentials, by slot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScanSecrets {
+    #[serde(default)]
+    pub snmp: BTreeMap<String, SnmpCredential>,
+}
+
+impl ScanSecrets {
+    /// As the JSON that's sealed (wiped when dropped).
+    pub fn to_json(&self) -> Zeroizing<Vec<u8>> {
+        let mut out = Zeroizing::new(Vec::with_capacity(4096));
+        let _ = serde_json::to_writer(&mut *out, self);
+        out
+    }
+}
+
+/// The secrets for a job: a job without SNMP slots has none, and one with
+/// them has sealed secrets whose digest it signed, holding exactly its
+/// slots, each of the version it says. `open` opens them with the device's
+/// key (bound to the scan's id).
+///
+/// # Errors
+/// Missing, extra, unopenable or mismatched secrets (never with a value).
+pub fn open_secrets(
+    job: &DiscoveryJob,
+    sealed: Option<&Sealed>,
+    open: impl FnOnce(&Sealed) -> Result<Zeroizing<Vec<u8>>, String>,
+) -> Result<ScanSecrets, String> {
+    let digest = sealed.map(crate::task::secrets_digest);
+    if digest != job.secrets_sha384 {
+        return Err(if sealed.is_none() {
+            "the job's secrets are missing".into()
+        } else {
+            "the secrets aren't the ones the job was signed with".into()
+        });
+    }
+    let Some(sealed) = sealed else {
+        return if job.snmp.is_empty() {
+            Ok(ScanSecrets::default())
+        } else {
+            Err("the job names SNMP credentials but carries none".into())
+        };
+    };
+    let plain = open(sealed)?;
+    let secrets: ScanSecrets = serde_json::from_slice(&plain)
+        .map_err(|_| "the secrets aren't a discovery job's".to_owned())?;
+    if secrets.snmp.len() != job.snmp.len() {
+        return Err("the secrets don't match the job's SNMP slots".into());
+    }
+    for slot in &job.snmp {
+        let credential = secrets
+            .snmp
+            .get(&slot.slot)
+            .ok_or_else(|| format!("no credential for the slot {:?}", slot.slot))?;
+        if credential.version != slot.version {
+            return Err(format!(
+                "the slot {:?} isn't SNMP {}",
+                slot.slot, slot.version
+            ));
+        }
+        credential
+            .check()
+            .map_err(|why| format!("the slot {:?}: {why}", slot.slot))?;
+    }
+    Ok(secrets)
+}
+
 /// What the dispatch key signs to start one scan (`discovery v1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -172,6 +356,10 @@ pub struct DiscoveryJob {
     /// SNMP credentials, by slot (slice D5).
     #[serde(default)]
     pub snmp: Vec<SnmpSlot>,
+    /// Which slot to try first on addresses where it answered before
+    /// (address → slot).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub snmp_known: BTreeMap<String, String>,
     /// base64url SHA-384 of the sealed secrets that go with the job.
     #[serde(default)]
     pub secrets_sha384: Option<String>,
@@ -249,6 +437,24 @@ impl DiscoveryJob {
             })
         {
             return Err("snmp".into());
+        }
+        let slots: BTreeSet<&str> = self.snmp.iter().map(|s| s.slot.as_str()).collect();
+        if slots.len() != self.snmp.len() {
+            return Err("an SNMP slot is named twice".into());
+        }
+        if !self.snmp.is_empty() && !self.methods.contains(&Method::Snmp) {
+            return Err("SNMP credentials without the snmp method".into());
+        }
+        if self.snmp.is_empty() != self.secrets_sha384.is_none() {
+            return Err("SNMP slots and secretsSha384 go together".into());
+        }
+        if self.snmp_known.len() > MAX_SNMP_KNOWN
+            || self
+                .snmp_known
+                .iter()
+                .any(|(ip, slot)| ip.parse::<IpAddr>().is_err() || !slots.contains(slot.as_str()))
+        {
+            return Err("snmpKnown".into());
         }
         if self
             .secrets_sha384
@@ -652,6 +858,7 @@ mod tests {
             rate_pps: 25,
             max_duration_secs: 900,
             snmp: vec![],
+            snmp_known: BTreeMap::new(),
             secrets_sha384: None,
             not_before: 1000,
             expires_at: 1600,
@@ -942,5 +1149,116 @@ mod tests {
             serde_json::to_value(&on).unwrap()["discovery"]["enabled"],
             true
         );
+    }
+
+    fn v3() -> SnmpCredential {
+        let mut c = SnmpCredential::default();
+        c.version = "v3".into();
+        c.user = Some("huxley".into());
+        c.level = Some("authPriv".into());
+        c.auth_protocol = Some("sha256".into());
+        c.auth_key = Some("authpass-1".into());
+        c.priv_protocol = Some("aes128".into());
+        c.priv_key = Some("privpass-1".into());
+        c
+    }
+
+    #[test]
+    fn snmp_credentials_must_be_complete_and_never_shown() {
+        assert_eq!(v3().check(), Ok(()));
+        assert!(
+            !format!("{:?}", v3()).contains("pass"),
+            "Debug shows no keys"
+        );
+        let mut v2 = SnmpCredential::default();
+        v2.version = "v2c".into();
+        v2.community = Some("c0mmunity".into());
+        assert_eq!(v2.check(), Ok(()));
+        let mut bad = Vec::new();
+        let mut c = v3();
+        c.priv_key = None;
+        bad.push(c);
+        let mut c = v3();
+        c.level = Some("authNoPriv".into());
+        bad.push(c);
+        let mut c = v3();
+        c.auth_protocol = Some("md5".into());
+        bad.push(c);
+        let mut c = v3();
+        c.auth_key = Some("short".into());
+        bad.push(c);
+        let mut c = v3();
+        c.community = Some("x".into());
+        bad.push(c);
+        let mut c = v2.clone();
+        c.user = Some("u".into());
+        bad.push(c);
+        let mut c = v2.clone();
+        c.version = "v1".into();
+        bad.push(c);
+        for c in bad {
+            assert!(c.check().is_err(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn a_jobs_secrets_must_be_the_signed_ones_with_its_slots() {
+        let key = huxley_agent_crypto::seal::DeviceKemKey::generate().unwrap();
+        let public = key.public().unwrap();
+        let mut j = job(&["192.168.10.0/24"], &[]);
+        j.methods.push(Method::Snmp);
+        j.snmp = vec![SnmpSlot {
+            slot: "snmp-1".into(),
+            version: "v3".into(),
+        }];
+        let secrets = ScanSecrets {
+            snmp: [("snmp-1".to_owned(), v3())].into(),
+        };
+        let sealed = public
+            .seal(&secrets.to_json(), j.scan_id.as_bytes())
+            .unwrap();
+        j.secrets_sha384 = Some(crate::task::secrets_digest(&sealed));
+        assert_eq!(j.check(), Ok(()));
+        let opener = |s: &Sealed| key.open(s, j.scan_id.as_bytes()).map_err(|e| e.to_string());
+        assert_eq!(open_secrets(&j, Some(&sealed), opener).unwrap(), secrets);
+        // Missing, or not the signed ones.
+        assert!(open_secrets(&j, None, opener).is_err());
+        let other = public
+            .seal(&secrets.to_json(), j.scan_id.as_bytes())
+            .unwrap();
+        assert!(open_secrets(&j, Some(&other), opener).is_err());
+        // Bound to the scan: another scan's id doesn't open it.
+        let wrong = |s: &Sealed| {
+            key.open(s, Uuid::now_v7().as_bytes())
+                .map_err(|e| e.to_string())
+        };
+        assert!(open_secrets(&j, Some(&sealed), wrong).is_err());
+        // The slot's version must match.
+        let mut v2 = j.clone();
+        v2.snmp[0].version = "v2c".into();
+        assert!(open_secrets(&v2, Some(&sealed), opener).is_err());
+        // A job without slots needs none; slots without the method, or
+        // without a digest, are malformed.
+        let plain = job(&["192.168.10.0/24"], &[]);
+        assert_eq!(
+            open_secrets(&plain, None, opener).unwrap(),
+            ScanSecrets::default()
+        );
+        let mut no_method = j.clone();
+        no_method.methods.retain(|m| *m != Method::Snmp);
+        assert!(no_method.check().is_err());
+        let mut no_digest = j.clone();
+        no_digest.secrets_sha384 = None;
+        assert!(no_digest.check().is_err());
+        // Hints name known slots and addresses only.
+        let mut known = j.clone();
+        known
+            .snmp_known
+            .insert("192.168.10.7".into(), "snmp-1".into());
+        assert_eq!(known.check(), Ok(()));
+        known
+            .snmp_known
+            .insert("192.168.10.8".into(), "snmp-9".into());
+        assert!(known.check().is_err());
     }
 }

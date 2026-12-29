@@ -41,6 +41,19 @@ pub fn real_serial(serial: &str) -> Option<String> {
     (!junk).then(|| s.to_owned())
 }
 
+/// An snmpEngineID that identifies a device: 5 to 32 octets (RFC 3411),
+/// lower-case hex, and not all zeros or all ones (agents that never set
+/// one). `None` otherwise.
+pub fn usable_engine_id(hex: &str) -> Option<String> {
+    let hex = hex.trim().to_ascii_lowercase();
+    let ok = (10..=64).contains(&hex.len())
+        && hex.len().is_multiple_of(2)
+        && hex.chars().all(|c| c.is_ascii_hexdigit())
+        && !hex.chars().all(|c| c == '0')
+        && !hex.chars().all(|c| c == 'f');
+    ok.then_some(hex)
+}
+
 /// A MAC on a device, and how it was seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceMac {
@@ -90,6 +103,16 @@ impl Observed {
 
     pub fn sys_object_id(&self) -> Option<&str> {
         self.snmp().find_map(|s| s.sys_object_id.as_deref())
+    }
+
+    /// Whether it answered SNMP in this scan.
+    pub fn answered_snmp(&self) -> bool {
+        self.snmp().next().is_some()
+    }
+
+    /// The scan's credential slot that it answered SNMP to.
+    pub fn snmp_credential(&self) -> Option<&str> {
+        self.snmp().find_map(|s| s.credential.as_deref())
     }
 
     /// Has an identity that survives an IP change.
@@ -248,8 +271,8 @@ pub fn group(hosts: &[Host]) -> Vec<Observed> {
         let mut keys = Vec::new();
         keys.push(format!("ip:{}", h.ip));
         if let Some(s) = &h.snmp {
-            if let Some(e) = &s.engine_id {
-                keys.push(format!("engine:{}", e.to_ascii_lowercase()));
+            if let Some(e) = s.engine_id.as_deref().and_then(usable_engine_id) {
+                keys.push(format!("engine:{e}"));
             }
             if let (Some(name), Some(serial)) = (&s.sys_name, chassis_serial(s)) {
                 keys.push(format!(
@@ -313,8 +336,7 @@ fn observe<'a>(hosts: impl Iterator<Item = &'a Host>) -> Observed {
     let snmp: Vec<&Snmp> = hosts.iter().filter_map(|h| h.snmp.as_ref()).collect();
     o.engine_id = snmp
         .iter()
-        .find_map(|s| s.engine_id.as_deref())
-        .map(str::to_ascii_lowercase);
+        .find_map(|s| s.engine_id.as_deref().and_then(usable_engine_id));
     o.serial = snmp.iter().find_map(|s| chassis_serial(s));
     let entities = || snmp.iter().flat_map(|s| s.entity.iter());
     let chassis = || entities().filter(|e| e.class.as_deref() == Some("chassis"));
@@ -430,6 +452,29 @@ fn neighbour_caps(devices: &mut [Observed]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn placeholder_engine_ids_are_no_identity() {
+        assert_eq!(
+            super::usable_engine_id("80000009030001B2C0002"),
+            None,
+            "an odd number of hex digits"
+        );
+        assert_eq!(
+            super::usable_engine_id(" 800000090300001B2C000002 ").as_deref(),
+            Some("800000090300001b2c000002")
+        );
+        for bad in [
+            "",
+            "80",
+            "0000000000",
+            "ffffffffffff",
+            "zz00000000",
+            &"8".repeat(66),
+        ] {
+            assert_eq!(super::usable_engine_id(bad), None, "{bad}");
+        }
+    }
+
     use super::*;
     use huxley_agent_proto::discovery::MacSeen;
 

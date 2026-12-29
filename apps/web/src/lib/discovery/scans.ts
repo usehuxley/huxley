@@ -33,8 +33,12 @@ export const METHODS = [
 	{ value: 'tcp', label: 'TCP ports' },
 	{ value: 'mdns', label: 'mDNS (Bonjour) services' },
 	{ value: 'ssdp', label: 'SSDP (UPnP) devices' },
-	{ value: 'netbios', label: 'NetBIOS names' }
+	{ value: 'netbios', label: 'NetBIOS names' },
+	{ value: 'snmp', label: 'SNMP (with credentials from the vault)' }
 ];
+
+/** What a new profile uses: SNMP needs credentials, so it's added by choice. */
+export const DEFAULT_METHODS = ['neighbours', 'nudge', 'icmp', 'tcp'];
 
 export const CREATE_MISSING = [
 	{ value: 'review', label: 'Wait for review' },

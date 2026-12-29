@@ -131,6 +131,8 @@ pub struct VaultParams {
     pub q: Option<String>,
     /// Only this organization's items.
     pub org_id: Option<Uuid>,
+    /// Only items of this kind (e.g. `snmp`).
+    pub kind: Option<String>,
 }
 
 /// Items you can see, by name (never their secrets).
@@ -148,6 +150,7 @@ pub async fn list_vault_items(
     let filter = Filter {
         q: params.q,
         org_id: params.org_id,
+        kind: params.kind,
         limit: 500,
     };
     Ok(Json(

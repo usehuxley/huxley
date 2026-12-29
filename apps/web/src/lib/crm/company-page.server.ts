@@ -372,11 +372,41 @@ function siteLocation(form: FormData) {
 }
 
 /** A vault item from its form. The secret is sent only when typed. */
+/** An SNMP item's settings and community or keys from the vault dialog. */
+function snmpBody(form: FormData) {
+	const value = (name: string) => formString(form, name) || undefined;
+	return {
+		version: formString(form, 'snmpVersion') || 'v3',
+		securityLevel: value('snmpLevel'),
+		authProtocol: value('snmpAuthProtocol'),
+		privProtocol: value('snmpPrivProtocol'),
+		context: value('snmpContext'),
+		community: value('snmpCommunity'),
+		authKey: value('snmpAuthKey'),
+		privKey: value('snmpPrivKey')
+	};
+}
+
 function vaultBody(form: FormData) {
+	const kind = formString(form, 'kind') || 'login';
+	if (kind === 'snmp') {
+		return {
+			name: formString(form, 'name'),
+			kind,
+			username: formString(form, 'username'),
+			url: formString(form, 'url'),
+			notes: formString(form, 'notes'),
+			tags: formString(form, 'tags')
+				.split(',')
+				.map((t) => t.trim())
+				.filter(Boolean),
+			snmp: snmpBody(form)
+		};
+	}
 	const secret = formString(form, 'secret');
 	return {
 		name: formString(form, 'name'),
-		kind: formString(form, 'kind') || 'login',
+		kind,
 		username: formString(form, 'username'),
 		url: formString(form, 'url'),
 		notes: formString(form, 'notes'),

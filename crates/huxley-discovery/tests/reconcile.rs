@@ -298,3 +298,118 @@ async fn scans_are_reconciled_into_devices_and_assets() {
     assert_eq!(attributes["runtime_minutes"], 42);
     assert!(external["huxley_discovery"].is_string());
 }
+
+/// SNMP (slice D5): the credential that answered is remembered per device;
+/// a later scan without SNMP doesn't downgrade what SNMP said it is; a
+/// placeholder engine ID isn't an identity, so two devices sharing one
+/// stay apart.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // three scans, one story
+async fn snmp_answers_are_remembered_and_not_downgraded() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let org = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO organizations (id, parent_id, kind, name, path) VALUES ($1, $2, 'client'::org_kind, $3, '')",
+    )
+    .bind(org)
+    .bind(root)
+    .bind(unique("SNMP client"))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let item = Uuid::now_v7();
+    let switch = || {
+        host(json!({
+            "ip": "10.1.0.2",
+            "macs": [{ "mac": "00:1b:2c:00:00:02", "via": "neighbour" }],
+            "l2_adjacent": true,
+            "snmp": {
+                "credential": "snmp-2",
+                "engine_id": "800000090300001b2c000002",
+                "sys_name": "sw-access-02",
+                "sys_object_id": "1.3.6.1.4.1.9.1.2066",
+                "sys_services": 6,
+                "local_caps": ["bridge", "router"]
+            }
+        }))
+    };
+    let id = Uuid::now_v7();
+    exec(
+        &pools,
+        "INSERT INTO discovery_scans (id, org_id, source, status, snmp_slots) \
+         VALUES ($1, $2, 'test', 'succeeded', jsonb_build_object('snmp-1', $3::uuid, 'snmp-2', $4::uuid))",
+        &[id, org, Uuid::now_v7(), item],
+    )
+    .await;
+    let ctx = RequestContext::system(Via::Workflow);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    reconcile::reconcile(
+        &mut tx,
+        &ctx,
+        ScanRef {
+            id,
+            org_id: org,
+            site_id: None,
+        },
+        &[switch()],
+        CreateMissing::Review,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (remembered, kind, sure): (Option<Uuid>, String, i16) = sqlx::query_as(
+        "SELECT snmp_item_id, suggested_type, confidence FROM discovered_devices WHERE org_id = $1",
+    )
+    .bind(org)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(remembered, Some(item));
+    assert_eq!(kind, "switch");
+
+    // Seen again without SNMP: still a switch, as sure, and still matched
+    // by its MAC.
+    let mut quiet = switch();
+    quiet.snmp = None;
+    quiet.open_tcp = vec![22];
+    let r = scan(&pools, org, &[quiet], CreateMissing::Review).await;
+    assert_eq!(r.new, 0);
+    let (kind2, sure2): (String, i16) = sqlx::query_as(
+        "SELECT suggested_type, confidence FROM discovered_devices WHERE org_id = $1",
+    )
+    .bind(org)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!((kind2.as_str(), sure2), ("switch", sure));
+
+    // Two cheap devices with the all-zero engine ID stay two devices.
+    let cheap = |ip: &str, mac: &str| {
+        host(json!({
+            "ip": ip,
+            "macs": [{ "mac": mac, "via": "neighbour" }],
+            "l2_adjacent": true,
+            "snmp": { "engine_id": "0000000000", "sys_descr": "IP camera" }
+        }))
+    };
+    let r = scan(
+        &pools,
+        org,
+        &[
+            cheap("10.1.0.50", "00:1b:2c:00:00:50"),
+            cheap("10.1.0.51", "00:1b:2c:00:00:51"),
+        ],
+        CreateMissing::Review,
+    )
+    .await;
+    assert_eq!(r.new, 2, "{r:?}");
+    let engines: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM discovered_devices WHERE org_id = $1 AND snmp_engine_id = '0000000000'",
+    )
+    .bind(org)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(engines, 0, "a placeholder engine ID isn't kept");
+}

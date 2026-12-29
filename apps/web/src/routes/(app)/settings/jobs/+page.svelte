@@ -3,12 +3,53 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Button, Card } from '@usehuxley/ui';
+	import { duration } from '#lib/runs/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	const KINDS: Record<string, string> = {
+		advance: 'Run progress',
+		step: 'Steps',
+		deadline: 'Run timeouts'
+	};
+	const wait = (secs: number) => (secs > 0 ? duration(secs * 1000) : '—');
 </script>
 
 <PageTitle title="Workflow Jobs · Settings" />
+
+<Card
+	title="Queue"
+	description="Jobs due now and waiting for a worker, and those a worker has. Worker pools can take only some kinds."
+	class="mb-4"
+>
+	{#if data.queue.delayed}
+		<p role="alert" class="mb-3 rounded-card bg-warning-soft px-3 py-2 text-[13px] text-warning">
+			<span class="font-semibold">Jobs are waiting for workers.</span>
+			The oldest has waited {wait(data.queue.oldestDueSecs)}. Check that the worker processes (or
+			the pools for the kinds below) are running.
+		</p>
+	{/if}
+	<table class="w-full text-sm" aria-label="Queue by kind">
+		<thead class="text-left text-xs text-fg-subtle">
+			<tr>
+				<th class="py-1 font-semibold">Kind</th>
+				<th class="py-1 text-right font-semibold">Waiting</th>
+				<th class="py-1 text-right font-semibold">Running</th>
+				<th class="py-1 text-right font-semibold">Oldest Wait</th>
+			</tr>
+		</thead>
+		<tbody class="divide-y divide-border tabular-nums">
+			{#each data.queue.kinds as k (k.kind)}
+				<tr>
+					<td class="py-1.5 text-fg">{KINDS[k.kind] ?? k.kind}</td>
+					<td class="py-1.5 text-right">{k.due.toLocaleString()}</td>
+					<td class="py-1.5 text-right">{k.running.toLocaleString()}</td>
+					<td class="py-1.5 text-right">{wait(k.oldestDueSecs)}</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+</Card>
 
 <Card
 	title="Jobs Set Aside"

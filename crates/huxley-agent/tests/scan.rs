@@ -362,14 +362,91 @@ async fn a_scan_goes_signed_to_the_device_and_its_results_come_back() {
     assert!(!accepted.contains("10.99.0.128"), "{accepted}");
     assert!(log.contains("discovery.finished"));
 
+    // SNMP, from a profile with a credential in the client's vault: the
+    // core opens it with the device's key and runs SNMP with it, and the
+    // community never reaches the local log or the results.
+    let community = format!("lab-{}", Uuid::now_v7().simple());
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let item = huxley_vault::create(
+        &mut tx,
+        &ctx,
+        &crypto,
+        &serde_json::from_value(serde_json::json!({
+            "orgId": client, "name": "Switches", "kind": "snmp",
+            "snmp": { "version": "v2c", "community": community },
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let profile = huxley_discovery::profiles::create(
+        &mut tx,
+        &ctx,
+        &serde_json::from_value(serde_json::json!({
+            "orgId": client, "name": "Office", "ranges": ["10.99.0.0/24"],
+            "methods": ["neighbours", "snmp"], "collectors": [device],
+            "snmpItems": [item.id],
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let snmp_scan = scans::start_profile(
+        &mut tx,
+        &crypto,
+        &ctx,
+        profile.id,
+        &scans::ProfileScan::default(),
+        None,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let snmp_stats: serde_json::Value = wait_for("the SNMP scan to finish", || async {
+        sqlx::query_scalar(
+            "SELECT stats FROM discovery_scans WHERE id = $1 AND announced_at IS NOT NULL",
+        )
+        .bind(snmp_scan.id)
+        .fetch_optional(&pools.owner)
+        .await
+        .unwrap()
+    })
+    .await;
+    assert_eq!(
+        snmp_stats["methods"],
+        serde_json::json!(["neighbours", "snmp"]),
+        "the core opened the credential: {snmp_stats}"
+    );
+    let log = std::fs::read_to_string(dir.path().join("state/audit.log")).unwrap();
+    let accepted = log
+        .lines()
+        .rfind(|l| l.contains("discovery.accepted"))
+        .unwrap();
+    assert!(accepted.contains(r#""snmpSlots":["snmp-1"]"#), "{accepted}");
+    assert!(
+        !log.contains(&community),
+        "the community stays out of the log"
+    );
+    let kept: Option<String> =
+        sqlx::query_scalar("SELECT secrets::text FROM discovery_scans WHERE id = $1")
+            .bind(snmp_scan.id)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(kept, None, "the server forgot the sealed credential");
+
     // The same job again is refused: its nonce was used.
     let job: String = sqlx::query_scalar("SELECT job::text FROM discovery_scans WHERE id = $1")
         .bind(scan.id)
         .fetch_one(&pools.owner)
         .await
         .unwrap();
-    let Response::ScanRefused { scan_id, reason } =
-        core.handle(Request::ScanJob { job_json: job }).await
+    let Response::ScanRefused { scan_id, reason } = core
+        .handle(Request::ScanJob {
+            job_json: job,
+            secrets_json: None,
+        })
+        .await
     else {
         panic!("a replayed job was accepted");
     };

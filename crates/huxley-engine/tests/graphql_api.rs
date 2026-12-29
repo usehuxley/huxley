@@ -653,6 +653,52 @@ async fn operations_become_actions_workflows_call() {
 }
 
 #[tokio::test]
+async fn try_it_on_an_action_page_sends_a_query_as_a_step_would() {
+    let Some(h) = harness().await else { return };
+    h.add_api_with("helpdesk", "localhost", "gql-123", true)
+        .await;
+    h.generate_actions("helpdesk").await;
+    // Try It on the action's page (sc-392): one real call, the whole
+    // response, through the connection and with persisted queries.
+    let input = json!({ "action": "helpdesk/tickets", "connection": "main", "inputs": {} });
+    let response = h.engine.probe_action(h.msp, &input).await.unwrap().unwrap();
+    assert_eq!(response["status"], 200, "{response}");
+    let seen = h.seen();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[0].1.starts_with('#'), "the hash first: {seen:?}");
+    assert!(seen.iter().all(|(auth, _)| auth == TOKEN));
+    // Next time the hash is enough.
+    h.engine.probe_action(h.msp, &input).await.unwrap().unwrap();
+    let seen = h.seen();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].1.starts_with('#'));
+
+    // What it answers shows the Relay paging.
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM integrations WHERE key = 'helpdesk'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let detail = store::get(&mut tx, id).await.unwrap();
+    tx.commit().await.unwrap();
+    let action = detail
+        .definition
+        .actions
+        .iter()
+        .find(|a| a.key == "tickets")
+        .unwrap();
+    let guess =
+        huxley_integrations::detect::from_response(action, &response["body"], &response["headers"]);
+    let pagination = guess.pagination.unwrap();
+    assert_eq!(pagination.style, huxley_hwf::PageStyle::Relay);
+    assert_eq!(
+        pagination.page_info.as_deref(),
+        Some("data.tickets.pageInfo")
+    );
+    assert_eq!(pagination.items.as_deref(), Some("data.tickets.nodes"));
+}
+
+#[tokio::test]
 async fn a_read_schema_is_kept_per_organization_and_connection() {
     let Some(h) = harness().await else { return };
     h.add_api("helpdesk", "localhost", "gql-123").await;

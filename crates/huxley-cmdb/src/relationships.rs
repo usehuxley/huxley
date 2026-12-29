@@ -137,25 +137,104 @@ pub async fn add(
     Ok(())
 }
 
-/// Removes a relationship.
+/// Removes a relationship. One a source made (network discovery's
+/// `connects_to`) leaves a block behind, so the source doesn't add the
+/// pair back (sc-393) until someone allows it again ([`unblock`]).
 pub async fn remove(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> CmdbResult<()> {
-    let row: Option<(Uuid, Uuid, String, Uuid)> = sqlx::query_as(
-        "DELETE FROM cmdb_relationships WHERE id = $1 RETURNING org_id, from_id, kind, to_id",
+    let row: Option<(Uuid, Uuid, String, Uuid, Option<String>)> = sqlx::query_as(
+        "DELETE FROM cmdb_relationships WHERE id = $1 RETURNING org_id, from_id, kind, to_id, source",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (org, from, kind, to) = row.ok_or(CmdbError::NotFound)?;
+    let (org, from, kind, to, source) = row.ok_or(CmdbError::NotFound)?;
+    if let Some(source) = &source {
+        sqlx::query(
+            "INSERT INTO cmdb_relationship_blocks (id, org_id, a_id, b_id, kind, source, created_by) \
+             VALUES ($1, $2, least($3::uuid, $4::uuid), greatest($3::uuid, $4::uuid), $5, $6, $7) \
+             ON CONFLICT (a_id, b_id, kind, source) DO NOTHING",
+        )
+        .bind(huxley_core::new_id())
+        .bind(org)
+        .bind(from)
+        .bind(to)
+        .bind(&kind)
+        .bind(source)
+        .bind(ctx.actor.id())
+        .execute(&mut *conn)
+        .await?;
+    }
     audit::record(
         &mut *conn,
         ctx,
         AuditRecord::new("asset.unrelated")
             .org(org)
             .target("asset", from)
-            .details(json!({ "kind": kind, "toId": to })),
+            .details(json!({
+                "kind": kind, "toId": to, "source": source, "blocked": source.is_some(),
+            })),
     )
     .await?;
     Ok(())
+}
+
+/// A pair a source may not relate again: someone removed the
+/// relationship it made.
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AssetRelationshipBlock)]
+pub struct Block {
+    pub id: Uuid,
+    pub kind: String,
+    pub source: String,
+    pub a_id: Uuid,
+    pub a_name: String,
+    pub b_id: Uuid,
+    pub b_name: String,
+    /// Who removed the relationship.
+    pub created_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
+}
+
+/// An organization's blocks from one source, newest first, in the
+/// caller's scope.
+pub async fn blocks(conn: &mut PgConnection, org: Uuid, source: &str) -> CmdbResult<Vec<Block>> {
+    Ok(sqlx::query_as(
+        "SELECT b.id, b.kind, b.source, b.a_id, a.name AS a_name, b.b_id, o.name AS b_name, \
+                u.display_name AS created_by_name, b.created_at \
+           FROM cmdb_relationship_blocks b \
+           JOIN assets a ON a.id = b.a_id JOIN assets o ON o.id = b.b_id \
+           LEFT JOIN users u ON u.id = b.created_by \
+          WHERE b.org_id = $1 AND b.source = $2 \
+          ORDER BY b.created_at DESC LIMIT 500",
+    )
+    .bind(org)
+    .bind(source)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Lets the source relate the pair again. Returns the block's
+/// organization.
+pub async fn unblock(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid) -> CmdbResult<Uuid> {
+    let row: Option<(Uuid, Uuid, Uuid, String, String)> = sqlx::query_as(
+        "DELETE FROM cmdb_relationship_blocks WHERE id = $1 RETURNING org_id, a_id, b_id, kind, source",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (org, a, b, kind, source) = row.ok_or(CmdbError::NotFound)?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("asset.relationship_allowed")
+            .org(org)
+            .target("asset", a)
+            .details(json!({ "kind": kind, "toId": b, "source": source })),
+    )
+    .await?;
+    Ok(org)
 }
 
 /// An asset affected when another goes down.

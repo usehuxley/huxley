@@ -12,9 +12,20 @@
 //! against the strict results schema. Once the scan has ended and every
 //! piece is in, `discovery.scan_finished` is raised (once), and the
 //! `huxley/network-discovery` pack reconciles it.
+//!
+//! A profile's SNMP credentials (slice D5) are revealed for each scan
+//! (each reveal logged and audited by the vault, never the value), sealed
+//! to the collector's own key and bound to the scan, and kept sealed until
+//! the device takes the job ([`snmp_secrets`]). The job names their slots
+//! and signs their digest.
 
 use huxley_agent_proto::discovery::{MAX_CHUNK_BYTES, MAX_HOSTS, ScanResults};
-use huxley_agent_proto::scan::{self, DiscoveryJob, MAX_CHUNK_SEQ, Method};
+use std::collections::BTreeMap;
+
+use huxley_agent_crypto::{DeviceKemPublic, Sealed};
+use huxley_agent_proto::scan::{
+    self, DiscoveryJob, MAX_CHUNK_SEQ, Method, ScanSecrets, SnmpCredential, SnmpSlot,
+};
 use huxley_core::RequestContext;
 use huxley_crypto::Crypto;
 use huxley_db::audit::{self, AuditRecord};
@@ -328,9 +339,12 @@ async fn create_with(
         status: String,
         site_id: Option<Uuid>,
         enabled: Option<bool>,
+        hostname: String,
+        kem_public: Vec<u8>,
     }
     let device: Device = sqlx::query_as(
-        "SELECT d.org_id, d.status::text AS status, a.site_id, x.enabled FROM agent_devices d \
+        "SELECT d.org_id, d.status::text AS status, a.site_id, x.enabled, d.hostname, d.kem_public \
+           FROM agent_devices d \
            LEFT JOIN assets a ON a.id = d.asset_id \
            LEFT JOIN agent_discovery x ON x.device_id = d.id \
           WHERE d.id = $1",
@@ -339,6 +353,7 @@ async fn create_with(
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(RegistryError::NotFound)?;
+    let device_org = device.org_id;
     if device.status != "active" {
         return Err(invalid("the device isn't active"));
     }
@@ -394,6 +409,43 @@ async fn create_with(
     };
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let scan_id = huxley_core::new_id();
+    let snmp = if methods.contains(&Method::Snmp) {
+        let profile = new.profile_id.ok_or_else(|| {
+            invalid("SNMP needs a profile with SNMP credentials: scan a profile instead")
+        })?;
+        let items: Vec<Uuid> =
+            sqlx::query_scalar("SELECT unnest(snmp_items) FROM discovery_profiles WHERE id = $1")
+                .bind(profile)
+                .fetch_all(&mut *conn)
+                .await?;
+        let reason = format!(
+            "Network discovery scan {scan_id} by {}{}",
+            device.hostname,
+            extra
+                .link
+                .as_ref()
+                .map_or_else(String::new, |l| format!(", workflow run {}", l.run_id))
+        );
+        let kem = DeviceKemPublic::from_bytes(&device.kem_public)
+            .map_err(|e| invalid(format!("the device's key can't take secrets: {e}")))?;
+        Some(
+            snmp_secrets(
+                &mut *conn,
+                crypto,
+                ctx,
+                &SnmpTarget {
+                    scan_id,
+                    org_id: device_org,
+                    kem: &kem,
+                    reason: &reason,
+                },
+                &items,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let job = DiscoveryJob {
         v: 1,
         kind: scan::KIND.into(),
@@ -409,8 +461,11 @@ async fn create_with(
         http_head: new.http_head,
         rate_pps: new.rate_pps.unwrap_or(25),
         max_duration_secs: new.max_duration_secs.unwrap_or(900),
-        snmp: Vec::new(),
-        secrets_sha384: None,
+        snmp: snmp.as_ref().map_or_default(|s| s.slots.clone()),
+        snmp_known: snmp.as_ref().map_or_default(|s| s.known.clone()),
+        secrets_sha384: snmp
+            .as_ref()
+            .map(|s| huxley_agent_proto::task::secrets_digest(&s.sealed)),
         not_before: now,
         expires_at: now + JOB_VALIDITY_SECS,
     };
@@ -426,8 +481,8 @@ async fn create_with(
     sqlx::query(
         "INSERT INTO discovery_scans (id, org_id, site_id, profile_id, device_id, source, status, \
                 job, ranges, methods, expires_at, max_duration_secs, created_by, request, pickup_by, \
-                chain_id, run_id, step_key, attempt) \
-         VALUES ($1, $2, $3, $4, $5, 'agent', 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                chain_id, run_id, step_key, attempt, snmp_slots, secrets) \
+         VALUES ($1, $2, $3, $4, $5, 'agent', 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)",
     )
     .bind(scan_id)
     .bind(device.org_id)
@@ -446,6 +501,8 @@ async fn create_with(
     .bind(link.map(|l| l.run_id))
     .bind(link.map(|l| l.step_key.clone()))
     .bind(link.map(|l| l.attempt))
+    .bind(snmp.as_ref().map(|s| sqlx::types::Json(&s.items)))
+    .bind(snmp.as_ref().map(|s| sqlx::types::Json(&s.sealed)))
     .execute(&mut *conn)
     .await?;
     audit::record(
@@ -463,11 +520,136 @@ async fn create_with(
                 "methods": methods,
                 "ratePps": job.rate_pps,
                 "maxDurationSecs": job.max_duration_secs,
+                "snmpItems": snmp.as_ref().map(|s| &s.items),
             })),
     )
     .await
     .map_err(db)?;
     get(conn, scan_id).await
+}
+
+// ---------------------------------------------------------------------------
+// SNMP credentials (slice D5)
+
+/// Where a scan's SNMP credentials go.
+struct SnmpTarget<'a> {
+    scan_id: Uuid,
+    org_id: Uuid,
+    kem: &'a DeviceKemPublic,
+    reason: &'a str,
+}
+
+/// A scan's SNMP credentials, sealed.
+struct SnmpSealed {
+    slots: Vec<SnmpSlot>,
+    /// Slot → vault item.
+    items: BTreeMap<String, Uuid>,
+    /// Address → slot that answered there last time.
+    known: BTreeMap<String, String>,
+    sealed: Sealed,
+}
+
+/// Reveals a profile's SNMP credentials (each reveal logged and audited
+/// with `reason`), checks each is an SNMP item of the scan's organization
+/// or its provider, and seals them to the collector's key, bound to the
+/// scan. Slots are `snmp-1` to `snmp-4`, in the profile's order. Also says
+/// which slot to try first where one answered before.
+async fn snmp_secrets(
+    conn: &mut PgConnection,
+    crypto: &Crypto,
+    ctx: &RequestContext,
+    to: &SnmpTarget<'_>,
+    items: &[Uuid],
+) -> RegistryResult<SnmpSealed> {
+    if items.is_empty() {
+        return Err(invalid(
+            "the profile uses SNMP but has no SNMP credentials: add one from the vault",
+        ));
+    }
+    let provider = crate::policy::provider_of(&mut *conn, to.org_id).await.ok();
+    let mut secrets = ScanSecrets::default();
+    let mut slots = Vec::new();
+    let mut by_slot = BTreeMap::new();
+    for (i, id) in items.iter().take(scan::MAX_SNMP).enumerate() {
+        let slot = format!("snmp-{}", i + 1);
+        let item = huxley_vault::get(&mut *conn, *id).await.map_err(|_| {
+            invalid(format!(
+                "the SNMP credential {slot} isn't in the vault any more"
+            ))
+        })?;
+        if item.org_id != to.org_id && Some(item.org_id) != provider {
+            return Err(invalid(format!(
+                "the SNMP credential {slot} belongs to another client"
+            )));
+        }
+        let Some(settings) = item.snmp.clone().filter(|_| item.kind == "snmp") else {
+            return Err(invalid(format!(
+                "the vault item for {slot} isn't an SNMP credential"
+            )));
+        };
+        let revealed = huxley_vault::reveal(&mut *conn, ctx, crypto, *id, Some(to.reason))
+            .await
+            .map_err(|e| match e {
+                huxley_vault::VaultError::NoSecret => invalid(format!(
+                    "the SNMP credential {:?} has no community or keys",
+                    item.name
+                )),
+                other => invalid(other.to_string()),
+            })?;
+        let secret = huxley_vault::snmp::Secret::parse(&revealed)
+            .map_err(|_| invalid(format!("the SNMP credential {:?} is damaged", item.name)))?;
+        let mut credential = SnmpCredential::default();
+        credential.version.clone_from(&settings.version);
+        if settings.is_v3() {
+            credential.user = Some(item.username.clone());
+            credential.level = Some(settings.level().to_owned());
+            credential.auth_protocol.clone_from(&settings.auth_protocol);
+            credential.auth_key.clone_from(&secret.auth_key);
+            credential.priv_protocol.clone_from(&settings.priv_protocol);
+            credential.priv_key.clone_from(&secret.priv_key);
+            credential.context.clone_from(&settings.context);
+        } else {
+            credential.community.clone_from(&secret.community);
+        }
+        credential
+            .check()
+            .map_err(|why| invalid(format!("the SNMP credential {:?}: {why}", item.name)))?;
+        slots.push(SnmpSlot {
+            slot: slot.clone(),
+            version: settings.version,
+        });
+        by_slot.insert(slot.clone(), *id);
+        secrets.snmp.insert(slot, credential);
+    }
+    let sealed = to
+        .kem
+        .seal(&secrets.to_json(), to.scan_id.as_bytes())
+        .map_err(|e| invalid(format!("couldn't seal the SNMP credentials: {e}")))?;
+    let answered: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT host(ip), snmp_item_id FROM discovered_devices, unnest(ips) AS ip \
+          WHERE org_id = $1 AND snmp_item_id = ANY($2) AND status <> 'ignored' \
+          ORDER BY last_seen DESC LIMIT $3",
+    )
+    .bind(to.org_id)
+    .bind(items)
+    .bind(i64::try_from(scan::MAX_SNMP_KNOWN).unwrap_or(1024))
+    .fetch_all(&mut *conn)
+    .await?;
+    let known = answered
+        .into_iter()
+        .filter_map(|(ip, item)| {
+            by_slot
+                .iter()
+                .find(|(_, i)| **i == item)
+                .map(|(slot, _)| (ip, slot.clone()))
+        })
+        .collect();
+    Ok(SnmpSealed {
+        slots,
+        items: by_slot,
+        known,
+        sealed,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -803,21 +985,35 @@ pub async fn expire(conn: &mut PgConnection) -> RegistryResult<usize> {
 // ---------------------------------------------------------------------------
 // The gateway
 
-/// The device's oldest queued job, marked delivered. A job the client has
-/// switched off since it was queued is rejected instead of sent.
+/// A job for a device, and its sealed secrets (if it names SNMP
+/// credentials), both as JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NextScan {
+    pub job_json: String,
+    pub secrets_json: Option<String>,
+}
+
+/// The device's oldest queued job, marked delivered, with its sealed
+/// secrets (which the server then forgets). A job the client has switched
+/// off since it was queued is rejected instead of sent.
 pub async fn next_scan(
     conn: &mut PgConnection,
     device: &DeviceIdentity,
-) -> RegistryResult<Option<String>> {
-    let row: Option<(Uuid, sqlx::types::Json<serde_json::Value>)> = sqlx::query_as(
-        "SELECT id, job FROM discovery_scans \
+) -> RegistryResult<Option<NextScan>> {
+    #[allow(clippy::type_complexity)]
+    let row: Option<(
+        Uuid,
+        sqlx::types::Json<serde_json::Value>,
+        Option<sqlx::types::Json<serde_json::Value>>,
+    )> = sqlx::query_as(
+        "SELECT id, job, secrets FROM discovery_scans \
           WHERE device_id = $1 AND status = 'queued' AND job IS NOT NULL AND expires_at > now() \
           ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .bind(device.id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((id, job)) = row else {
+    let Some((id, job, secrets)) = row else {
         return Ok(None);
     };
     if !client_allows(&mut *conn, device.org_id).await? {
@@ -832,12 +1028,15 @@ pub async fn next_scan(
         return Ok(None);
     }
     sqlx::query(
-        "UPDATE discovery_scans SET status = 'delivered', delivered_at = now() WHERE id = $1",
+        "UPDATE discovery_scans SET status = 'delivered', delivered_at = now(), secrets = NULL WHERE id = $1",
     )
     .bind(id)
     .execute(&mut *conn)
     .await?;
-    Ok(Some(job.0.to_string()))
+    Ok(Some(NextScan {
+        job_json: job.0.to_string(),
+        secrets_json: secrets.map(|s| s.0.to_string()),
+    }))
 }
 
 /// What a device says about one of its scans.

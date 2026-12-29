@@ -20,7 +20,7 @@
 //! 5. The links the scan shows are stored and mirrored into the CMDB
 //!    ([`crate::topology`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use huxley_agent_proto::discovery::Host;
 use huxley_cmdb::mappings::{self, FieldMap, RecordOutcome, SourceRule};
@@ -112,6 +112,9 @@ struct Existing {
     ips: Vec<String>,
     hostname: Option<String>,
     firmware: Option<String>,
+    suggested_type: String,
+    confidence: i16,
+    evidence: sqlx::types::Json<Vec<classify::Evidence>>,
 }
 
 /// Reconciles a scan's host records. Raises `discovery.device_found`,
@@ -132,10 +135,25 @@ pub async fn reconcile(
     .await?;
     let mut result = Reconciled::default();
     let mut waiting = Vec::new();
+    // Which vault item filled each SNMP slot of the scan's job.
+    let slots: Option<sqlx::types::Json<BTreeMap<String, Uuid>>> =
+        sqlx::query_scalar("SELECT snmp_slots FROM discovery_scans WHERE id = $1")
+            .bind(scan.id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten();
+    let slots = slots.map_or_default(|s| s.0);
     let mut seen = Vec::new();
     for o in observe::group(hosts) {
         let class = classify::classify(&o);
-        let (id, outcome) = device(conn, ctx, scan, &o, &class, mode).await?;
+        let (id, outcome) = device(conn, ctx, scan, &o, class, mode).await?;
+        if let Some(item) = o.snmp_credential().and_then(|slot| slots.get(slot)) {
+            sqlx::query("UPDATE discovered_devices SET snmp_item_id = $2 WHERE id = $1")
+                .bind(id)
+                .bind(item)
+                .execute(&mut *conn)
+                .await?;
+        }
         seen.push((id, o));
         result.found += 1;
         result.device_ids.push(id);
@@ -161,7 +179,7 @@ pub async fn reconcile(
             _ => {}
         }
     }
-    result.links = crate::topology::build(conn, scan, &seen).await?;
+    result.links = crate::topology::build(conn, ctx, scan, &seen).await?;
     if mode != CreateMissing::Never && !waiting.is_empty() {
         outbox::emit(
             conn,
@@ -314,7 +332,7 @@ async fn device(
     ctx: &RequestContext,
     scan: ScanRef,
     o: &Observed,
-    class: &Classification,
+    class: Classification,
     mode: CreateMissing,
 ) -> DiscoveryResult<(Uuid, Outcome)> {
     let name = o.display_name();
@@ -323,13 +341,23 @@ async fn device(
     let existing_id = find_device(conn, scan, o).await?;
     let before: Option<Existing> = match existing_id {
         Some(id) => sqlx::query_as(
-            "SELECT status, asset_id, ips::text[] AS ips, hostname, firmware FROM discovered_devices WHERE id = $1",
+            "SELECT status, asset_id, ips::text[] AS ips, hostname, firmware, suggested_type, confidence, evidence \
+               FROM discovered_devices WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?,
         None => None,
     };
+    let class = class.keep_over(
+        before.as_ref().map(|b| Classification {
+            type_key: b.suggested_type.clone(),
+            confidence: u8::try_from(b.confidence).unwrap_or(0),
+            evidence: b.evidence.0.clone(),
+        }),
+        o.answered_snmp(),
+    );
+    let class = &class;
     let id = existing_id.unwrap_or_else(huxley_core::new_id);
     let snmp_text = |f: fn(&huxley_agent_proto::discovery::Snmp) -> Option<&String>| {
         o.snmp()

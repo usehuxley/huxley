@@ -1358,6 +1358,87 @@ async fn a_graphql_apis_operations_become_actions_by_its_managers() {
 }
 
 #[tokio::test]
+async fn try_it_calls_a_graphql_query_action_but_not_a_mutation() {
+    let Some(pools) = pools().await else { return };
+    let app = app(&pools);
+    let msp = provider_org(&pools).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let key = format!("gqp-{}", &Uuid::now_v7().simple().to_string()[24..]);
+    let spec = r#"graphql:
+  url: https://127.0.0.1/graphql
+  title: Helpdesk
+  operations:
+    - key: tickets
+      query: "query($after: String) { tickets(after: $after) { nodes { id } pageInfo { endCursor hasNextPage } } }"
+      variables: { after: String }
+    - key: close
+      query: "mutation($id: ID!) { close(id: $id) { id } }"
+      variables: { id: "ID!" }
+"#;
+    let (status, api) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations",
+        &owner,
+        Some(json!({ "orgId": msp, "key": key, "spec": spec })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{api}");
+    let id = api["id"].as_str().unwrap().to_owned();
+    let (status, connection) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &owner,
+        Some(json!({ "orgId": msp, "integrationId": id,
+                     "connection": { "name": "Main", "key": "main" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{connection}");
+    let body = json!({ "connectionId": connection["id"] });
+
+    // A query reads only: Try It calls it (sc-392), through the egress
+    // policy like a run, so 127.0.0.1 fails here as a call.
+    let (status, problem) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/integrations/{id}/actions/tickets/detect-pagination"),
+        &owner,
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(
+        problem["type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("call-failed")),
+        "{problem}"
+    );
+    // A mutation doesn't: refused before anything is sent.
+    let (status, problem) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/integrations/{id}/actions/close/detect-pagination"),
+        &owner,
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "connectionId", "{problem}");
+    // From the document alone: the operation's pageInfo.
+    let (status, guess) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/integrations/{id}/actions/tickets/detect-pagination"),
+        &owner,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{guess}");
+    assert_eq!(guess["source"], "spec");
+}
+
+#[tokio::test]
 async fn a_graphql_api_lists_clients_with_their_own_connections() {
     let Some(pools) = pools().await else { return };
     let app = app(&pools);

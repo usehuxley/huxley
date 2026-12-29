@@ -19,7 +19,7 @@ thiserror.workspace = true
 time.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 huxley-crypto = { workspace = true, features = ["testing"] }

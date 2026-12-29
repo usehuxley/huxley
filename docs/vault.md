@@ -14,7 +14,7 @@ The credential vault keeps each client's admin logins, API keys, Wi-Fi passwords
 1. Open the client (**Clients → Clients**, then the client's name).
 2. Go to the **Passwords** tab.
 
-Each item shows its name, kind (**Login**, **API key**, **Wi-Fi**, **Secret note** or **Other**), username, address, notes and tags, and when it was last revealed. Click the copy icon next to a username to copy it.
+Each item shows its name, kind (**Login**, **API key**, **Wi-Fi**, **Secret note**, **SNMP** or **Other**), username, address, notes and tags, and when it was last revealed. Click the copy icon next to a username to copy it.
 
 <Screenshot alt="A client's Passwords tab: a list of items with name, kind badge, username with a copy icon, address and tags, 'Last revealed …' under each, and the Reveal and Add buttons" />
 
@@ -43,6 +43,15 @@ An item can hold one file, such as a certificate, a key file or recovery codes. 
 1. On the client's **Passwords** tab, click **Add**.
 2. Fill in the **Name**, **Kind**, **Username**, **Address** (a URL, host or IP), **Secret**, **Notes** (not secret: how to use it, who owns it) and **Tags**.
 3. Click **Save**.
+
+## SNMP credentials
+
+An item of the kind **SNMP** holds what [network discovery](discovery.md#snmp) needs to ask a device over SNMP:
+
+- **v2c**: the **Community**.
+- **v3**: the **SNMPv3 User** (in the username), the **Security Level** (authentication and privacy, authentication only, or neither), the **Authentication** protocol (SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512) and key, the **Privacy** protocol (AES-128, AES-192 or AES-256) and key, and an optional **Context**. Keys are at least 8 characters. MD5 and DES aren't offered.
+
+The version, level and protocols are shown with the item. The community or keys are its secret: encrypted, and only revealed like any other. To change the protocols, edit the item and leave the keys empty to keep them; a new version or security level needs the community or keys again. A client can send a v2c community with a [secret request](secret-links.md#request-a-secret).
 
 ## Change or delete a password
 
@@ -81,8 +90,8 @@ Audit events: `vault.item_created`, `vault.item_updated`, `vault.item_deleted`, 
 
 | Endpoint | |
 |---|---|
-| `GET /api/v1/vault/items?orgId=…&q=…` | Items you can see (never secrets) |
-| `POST /api/v1/vault/items` | Add one (`orgId`, `name`, `kind`, `username`, `url`, `notes`, `tags`, `secret`) |
+| `GET /api/v1/vault/items?orgId=…&q=…&kind=…` | Items you can see (never secrets) |
+| `POST /api/v1/vault/items` | Add one (`orgId`, `name`, `kind`, `username`, `url`, `notes`, `tags`, `secret`). For `kind: "snmp"`, send `snmp`: `version` (`v2c` or `v3`), `securityLevel`, `authProtocol`, `privProtocol`, `context`, and the `community` or `authKey` and `privKey`; the v3 user is `username` |
 | `GET`, `PATCH`, `DELETE /api/v1/vault/items/{id}` | Read (with `fileName`, `fileContentType` and `fileSize` when it holds a file), change (send the `version` you read; `secret` replaces it, `clearSecret` removes it, `clearFile` removes the file), delete |
 | `POST /api/v1/vault/items/{id}/reveal` | `{ secret }`, with an optional `reason`; recorded and audited |
 | `POST /api/v1/vault/items/{id}/file` | Puts a file on the item, replacing any it held (`vault:manage`): `multipart/form-data` with the file in `file`, at most 10 MiB. Audited with its name and size |

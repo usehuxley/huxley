@@ -4,7 +4,7 @@ Some agent behaviour can't be tested in CI. It needs a real Windows device with 
 
 What CI covers already:
 
-- **Windows pipes:** the `Agent (windows-2025)` job runs the pipe checks in `crates/huxley-agent/src/transport.rs`, with the server and the client in one process.
+- **Windows pipes:** the `Agent (windows-2025)` job (the **Agent platforms** workflow, `.github/workflows/agent-platforms.yml`, which runs on pull requests that change the agent or a crate it builds, and on every push to main) runs the pipe checks in `crates/huxley-agent/src/transport.rs`, with the server and the client in one process.
 - **Squid with Basic:** `through_a_real_squid_proxy` in the main Rust job.
 - **NTLM and Kerberos:** the **Agent proxy interop** workflow (`.github/workflows/agent-proxy-interop.yml`), which runs when the agent's crates change. It tests the agent's NTLMv2 against pyspnego's acceptor, and Kerberos through Squid with a throwaway MIT KDC, with a keytab and with a password.
 - **Database tunnels (ADR-151):** `crates/huxley-engine/tests/database_tunnels.rs` (a real gateway and agent in front of the CI databases), the two-replica broker test in `crates/huxley-agent/tests/tunnel.rs`, and the Route setting in `apps/web/src/routes/database-routes.svelte.e2e.ts`. Section 4 lists what needs a cluster or a cloud account.

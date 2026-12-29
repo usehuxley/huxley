@@ -59,3 +59,68 @@ fn finds_snippet_calls() {
         BTreeSet::from(["a-b".to_owned(), "c".to_owned()])
     );
 }
+
+/// Every script a built-in pack lists ships its document and its source,
+/// and every agent script its workflows run (`script: <key>`) ships in
+/// that pack.
+#[test]
+fn scripts_ship_with_their_source() {
+    let mut scripts = 0;
+    for pack in huxley_packs::builtin::list() {
+        let listed: BTreeSet<String> = pack.manifest.contents.scripts.iter().cloned().collect();
+        for key in &listed {
+            let text = pack
+                .text(&format!("scripts/{key}.yaml"))
+                .unwrap_or_else(|| panic!("{}: scripts/{key}.yaml is missing", pack.manifest.key));
+            let doc: serde_json::Value = serde_saphyr::from_str(text).unwrap();
+            assert_eq!(doc["kind"], "Script", "{key}");
+            assert_eq!(doc["metadata"]["key"], key.as_str());
+            let ext = match doc["spec"]["language"].as_str() {
+                Some("pwsh") => "ps1",
+                Some("python") => "py",
+                Some("javascript") => "js",
+                other => panic!("{key}: language {other:?}"),
+            };
+            assert!(
+                pack.text(&format!("scripts/{key}.{ext}"))
+                    .is_some_and(|s| !s.trim().is_empty()),
+                "{}: scripts/{key}.{ext} is missing",
+                pack.manifest.key
+            );
+            scripts += 1;
+        }
+        for workflow in &pack.manifest.contents.workflows {
+            let text = pack
+                .text(&format!("workflows/{workflow}.yaml"))
+                .unwrap_or_default();
+            if !text.contains("type: core.agent.run_script") {
+                continue;
+            }
+            let doc: serde_json::Value = serde_saphyr::from_str(text).unwrap();
+            let mut keys = Vec::new();
+            run_scripts(&doc["spec"]["steps"], &mut keys);
+            for key in keys {
+                assert!(
+                    listed.contains(&key),
+                    "{}: workflow {workflow} runs script {key:?}, which the pack doesn't ship",
+                    pack.manifest.key
+                );
+            }
+        }
+    }
+    // The DHCP lease reader (network discovery).
+    assert!(scripts >= 1, "{scripts} scripts");
+}
+
+fn run_scripts(steps: &serde_json::Value, out: &mut Vec<String>) {
+    for step in steps.as_array().into_iter().flatten() {
+        if step["type"] == "core.agent.run_script"
+            && let Some(key) = step["with"]["script"].as_str()
+        {
+            out.push(key.to_owned());
+        }
+        for nested in ["steps", "then", "else", "catch", "finally"] {
+            run_scripts(&step[nested], out);
+        }
+    }
+}

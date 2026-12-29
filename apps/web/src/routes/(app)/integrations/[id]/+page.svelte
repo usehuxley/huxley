@@ -378,7 +378,9 @@
 															: null}
 														detection={guess}
 														connections={connectionOptions}
-														canTry={action.method === 'GET'}
+														canTry={action.graphql
+															? action.graphql.kind === 'query'
+															: action.method === 'GET'}
 														message={detectError?.key === action.key ? detectError.message : null}
 													/>
 												{/key}

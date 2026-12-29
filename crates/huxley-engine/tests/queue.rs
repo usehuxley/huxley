@@ -151,3 +151,58 @@ async fn workers_take_only_their_kinds() {
         ["advance", "deadline"]
     );
 }
+
+/// sc-394: the queue's health says when due jobs pile up. In one
+/// transaction that's rolled back, so no other test's worker takes the
+/// jobs.
+#[tokio::test]
+async fn health_reports_how_long_due_jobs_have_waited() {
+    let Some(pools) = pools().await else { return };
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let before = queue::health(&mut tx).await.unwrap();
+    assert_eq!(
+        before
+            .kinds
+            .iter()
+            .map(|k| k.kind.as_str())
+            .collect::<Vec<_>>(),
+        ["advance", "deadline", "step"]
+    );
+    // A run's deadline ten minutes overdue, one scheduled for later, one
+    // a worker holds, and one set aside.
+    for (run_at, locked, dead) in [
+        ("now() - interval '10 minutes'", false, false),
+        ("now() + interval '1 hour'", false, false),
+        ("now() - interval '1 minute'", true, false),
+        ("now() - interval '1 hour'", false, true),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO jobs (id, kind, run_id, run_at, locked_by, locked_until, dead) \
+             VALUES ($1, 'deadline', $2, {run_at}, $3, $4, $5)"
+        )))
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(locked.then_some("health-test"))
+        .bind(locked.then(|| time::OffsetDateTime::now_utc() + time::Duration::minutes(1)))
+        .bind(dead)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    let after = queue::health(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    let deadline = |h: &queue::QueueHealth| {
+        h.kinds
+            .iter()
+            .find(|k| k.kind == "deadline")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(deadline(&after).due, deadline(&before).due + 1);
+    assert_eq!(deadline(&after).running, deadline(&before).running + 1);
+    assert!(deadline(&after).oldest_due_secs >= 600.0, "{after:?}");
+    assert!(after.oldest_due_secs >= 600.0);
+    assert!(after.delayed);
+    assert_eq!(after.dead, before.dead + 1);
+    assert_eq!(after.due, before.due + 1);
+}
