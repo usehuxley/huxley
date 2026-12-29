@@ -131,6 +131,7 @@ const profileBody = (form: FormData) => {
 		maxDurationSecs: minutes === undefined ? undefined : minutes * 60,
 		pickupSecs: whole(form, 'pickupSecs'),
 		collectors: form.getAll('collectors').map(String).filter(Boolean),
+		snmpItems: form.getAll('snmpItems').map(String).filter(Boolean),
 		createMissing: formString(form, 'createMissing') || undefined,
 		enabled: formString(form, 'enabled') === 'on',
 		version: versionOf(form)

@@ -2646,6 +2646,7 @@ async fn secrets_come_sealed_from_vault_items_the_caller_may_reveal() {
         notes: None,
         tags: None,
         secret: Some(secret.into()),
+        snmp: None,
     };
     let ours = huxley_vault::create(
         &mut tx,
@@ -3099,6 +3100,7 @@ async fn bound_secrets_take_each_clients_signed_binding() {
                 notes: None,
                 tags: None,
                 secret: Some(secret.into()),
+                snmp: None,
             },
         )
         .await

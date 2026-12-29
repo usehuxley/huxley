@@ -59,6 +59,10 @@ message NextScanResponse {
   // there's none. The core checks it against the policy and the local
   // config before anything is probed.
   bytes job_json = 1;
+  // The job's SNMP credentials (slice D5): a huxley_agent_crypto::Sealed,
+  // as JSON, for this device's key and bound to the scan's id. Empty when
+  // the job names none. The job signs its digest.
+  bytes secrets_json = 2;
 }
 
 message ScanStats {

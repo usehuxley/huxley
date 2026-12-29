@@ -23,8 +23,20 @@ use uuid::Uuid;
 use crate::reconcile::CreateMissing;
 use crate::{DiscoveryError, DiscoveryResult};
 
-/// The methods a profile may use today (SNMP comes with its slice).
-pub const METHODS: [Method; 7] = [
+/// The methods a profile may use.
+pub const METHODS: [Method; 8] = [
+    Method::Neighbours,
+    Method::Nudge,
+    Method::Icmp,
+    Method::Tcp,
+    Method::Mdns,
+    Method::Ssdp,
+    Method::Netbios,
+    Method::Snmp,
+];
+/// The methods a new profile uses when it names none (SNMP needs
+/// credentials, so it's added by choice).
+pub const DEFAULT_METHODS: [Method; 7] = [
     Method::Neighbours,
     Method::Nudge,
     Method::Icmp,
@@ -72,7 +84,7 @@ pub struct Profile {
     pub ranges: Vec<String>,
     /// Networks inside them to leave alone.
     pub exclude: Vec<String>,
-    /// `neighbours`, `nudge`, `icmp`, `tcp`.
+    /// `neighbours`, `nudge`, `icmp`, `tcp`, `snmp`.
     pub methods: Vec<String>,
     /// Empty: the usual 14.
     pub tcp_ports: Vec<i32>,
@@ -83,6 +95,9 @@ pub struct Profile {
     pub pickup_secs: i32,
     /// Agent devices of the organization, tried in order.
     pub collectors: Vec<Uuid>,
+    /// SNMP vault items, tried in order on each host (the one that
+    /// answered last time first).
+    pub snmp_items: Vec<Uuid>,
     /// New devices: `review`, `auto` or `never`.
     pub create_missing: String,
     /// Off: the scheduled scans skip it, and it can't be scanned now.
@@ -98,7 +113,7 @@ pub struct Profile {
 
 const SELECT: &str = "SELECT p.id, p.org_id, o.name AS org_name, p.site_id, s.name AS site_name, p.name, \
     p.ranges::text[] AS ranges, p.exclude::text[] AS exclude, p.methods, p.tcp_ports, p.http_head, p.rate_pps, \
-    p.max_duration_secs, p.pickup_secs, p.collectors, p.create_missing, p.enabled, p.created_at, p.updated_at, \
+    p.max_duration_secs, p.pickup_secs, p.collectors, p.snmp_items, p.create_missing, p.enabled, p.created_at, p.updated_at, \
     p.version, \
     (SELECT jsonb_build_object('id', x.id, 'status', x.status, 'deviceId', x.device_id, 'hosts', x.hosts, \
                                'createdAt', x.created_at, 'finishedAt', x.finished_at) \
@@ -172,6 +187,11 @@ pub struct ProfileInput {
     /// Up to 8 of the organization's agent devices, in order.
     #[serde(default)]
     pub collectors: Vec<Uuid>,
+    /// Up to 4 SNMP vault items (kind `snmp`) of the organization or its
+    /// provider, tried in order. Needed for the `snmp` method. Saving them
+    /// needs `vault:reveal` where each one is.
+    #[serde(default)]
+    pub snmp_items: Vec<Uuid>,
     /// `review` (default), `auto` or `never`.
     #[serde(default)]
     pub create_missing: Option<String>,
@@ -196,6 +216,7 @@ struct Checked {
     max_duration_secs: i32,
     pickup_secs: i32,
     collectors: Vec<Uuid>,
+    snmp_items: Vec<Uuid>,
     create_missing: String,
     enabled: bool,
 }
@@ -225,6 +246,59 @@ fn int(n: u32) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
 }
 
+/// A profile's methods, each once (the usual four when none are given).
+fn methods(given: &[String]) -> DiscoveryResult<Vec<String>> {
+    if given.is_empty() {
+        return Ok(DEFAULT_METHODS
+            .iter()
+            .map(|m| m.as_str().to_owned())
+            .collect());
+    }
+    let mut out = Vec::new();
+    for text in given {
+        let m = METHODS
+            .into_iter()
+            .find(|m| m.as_str() == text.trim())
+            .ok_or_else(|| {
+                invalid(format!(
+                    "{text:?} isn't a method a profile can use: neighbours, nudge, icmp, tcp, mdns, ssdp, netbios or snmp"
+                ))
+            })?;
+        if !out.contains(&m.as_str().to_owned()) {
+            out.push(m.as_str().to_owned());
+        }
+    }
+    Ok(out)
+}
+
+/// A profile's SNMP credentials: up to 4, each once, given exactly when
+/// it uses SNMP.
+fn snmp_items(given: &[Uuid], methods: &[String]) -> DiscoveryResult<Vec<Uuid>> {
+    if given.len() > scan::MAX_SNMP {
+        return Err(invalid(format!(
+            "a profile has at most {} SNMP credentials",
+            scan::MAX_SNMP
+        )));
+    }
+    let mut out = Vec::new();
+    for i in given {
+        if out.contains(i) {
+            return Err(invalid("an SNMP credential is listed twice"));
+        }
+        out.push(*i);
+    }
+    let snmp = methods.iter().any(|m| m == Method::Snmp.as_str());
+    if snmp && out.is_empty() {
+        return Err(invalid(
+            "SNMP needs at least one SNMP credential from the vault: add one, or turn SNMP off",
+        ));
+    }
+    if !snmp && !out.is_empty() {
+        return Err(invalid("SNMP credentials need the snmp method"));
+    }
+    Ok(out)
+}
+
 fn check(input: &ProfileInput) -> DiscoveryResult<Checked> {
     let name = input.name.trim().to_owned();
     if name.is_empty() || name.chars().count() > 100 {
@@ -232,25 +306,7 @@ fn check(input: &ProfileInput) -> DiscoveryResult<Checked> {
     }
     let ranges = nets(&input.ranges, "ranges", true)?;
     let exclude = nets(&input.exclude, "exclude", false)?;
-    let methods: Vec<String> = if input.methods.is_empty() {
-        METHODS.iter().map(|m| m.as_str().to_owned()).collect()
-    } else {
-        let mut out = Vec::new();
-        for text in &input.methods {
-            let m = METHODS
-                .into_iter()
-                .find(|m| m.as_str() == text.trim())
-                .ok_or_else(|| {
-                    invalid(format!(
-                        "{text:?} isn't a method a profile can use: neighbours, nudge, icmp, tcp, mdns, ssdp or netbios"
-                    ))
-                })?;
-            if !out.contains(&m.as_str().to_owned()) {
-                out.push(m.as_str().to_owned());
-            }
-        }
-        out
-    };
+    let methods = methods(&input.methods)?;
     if input.tcp_ports.len() > scan::MAX_TCP_PORTS || input.tcp_ports.contains(&0) {
         return Err(invalid(format!(
             "tcpPorts: up to {} ports from 1 to 65535",
@@ -287,6 +343,7 @@ fn check(input: &ProfileInput) -> DiscoveryResult<Checked> {
         }
         collectors.push(*c);
     }
+    let snmp_items = snmp_items(&input.snmp_items, &methods)?;
     let create_missing = match input.create_missing.as_deref() {
         None => CreateMissing::default(),
         Some(s) => CreateMissing::parse(s)
@@ -303,19 +360,82 @@ fn check(input: &ProfileInput) -> DiscoveryResult<Checked> {
         max_duration_secs: int(max_duration_secs),
         pickup_secs: int(pickup_secs),
         collectors,
+        snmp_items,
         create_missing: create_missing.as_str().to_owned(),
         enabled: input.enabled.unwrap_or(true),
     })
 }
 
-/// The site is the organization's, and every collector is one of its own
-/// agent devices (never a provider's or another client's).
+/// Where a profile of `org_id` may take SNMP credentials from: the
+/// organization itself, then its provider.
+pub async fn snmp_orgs(conn: &mut PgConnection, org_id: Uuid) -> DiscoveryResult<Vec<Uuid>> {
+    let provider: Option<Uuid> = sqlx::query_scalar(
+        "SELECT a.id FROM organizations o \
+           JOIN organizations a ON a.path @> o.path AND a.kind = 'provider' \
+          WHERE o.id = $1 AND a.id <> o.id ORDER BY nlevel(a.path) DESC LIMIT 1",
+    )
+    .bind(org_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(std::iter::once(org_id).chain(provider).collect())
+}
+
+/// The organization of each SNMP vault item, checking it is one (kind
+/// `snmp`) of the profile's organization or its provider: the caller then
+/// checks it may reveal each (`vault:reveal` there). Run in system scope.
+///
+/// # Errors
+/// An item that isn't found, isn't SNMP, or is another client's.
+pub async fn snmp_item_orgs(
+    conn: &mut PgConnection,
+    org_id: Uuid,
+    items: &[Uuid],
+) -> DiscoveryResult<Vec<(Uuid, Uuid)>> {
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found: Vec<(Uuid, Uuid, String, bool)> = sqlx::query_as(
+        "SELECT v.id, v.org_id, v.kind, \
+                (v.org_id = $2 OR v.org_id = (SELECT a.id FROM organizations o \
+                    JOIN organizations a ON a.path @> o.path AND a.kind = 'provider' \
+                   WHERE o.id = $2 ORDER BY nlevel(a.path) DESC LIMIT 1)) AS ours \
+           FROM vault_items v WHERE v.id = ANY($1)",
+    )
+    .bind(items)
+    .bind(org_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out = Vec::new();
+    for item in items {
+        let Some((id, org, kind, ours)) = found.iter().find(|f| f.0 == *item) else {
+            return Err(invalid("an SNMP credential wasn't found in the vault"));
+        };
+        if kind != "snmp" {
+            return Err(invalid(
+                "each SNMP credential must be a vault item of the SNMP kind",
+            ));
+        }
+        if !ours {
+            return Err(invalid(
+                "each SNMP credential must be the organization's own or its provider's",
+            ));
+        }
+        out.push((*id, *org));
+    }
+    Ok(out)
+}
+
+/// The site is the organization's, every collector is one of its own
+/// agent devices (never a provider's or another client's), and every SNMP
+/// credential is an SNMP item of it or its provider.
 async fn check_refs(
     conn: &mut PgConnection,
     org_id: Uuid,
     site_id: Option<Uuid>,
     collectors: &[Uuid],
+    snmp_items: &[Uuid],
 ) -> DiscoveryResult<()> {
+    snmp_item_orgs(&mut *conn, org_id, snmp_items).await?;
     if let Some(site) = site_id {
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM crm_sites WHERE id = $1 AND org_id = $2)",
@@ -351,7 +471,7 @@ fn audit_details(c: &Checked, site_id: Option<Uuid>) -> serde_json::Value {
         "name": c.name, "siteId": site_id, "ranges": c.ranges, "exclude": c.exclude,
         "methods": c.methods, "tcpPorts": c.tcp_ports, "httpHead": c.http_head,
         "ratePps": c.rate_pps, "maxDurationSecs": c.max_duration_secs,
-        "pickupSecs": c.pickup_secs, "collectors": c.collectors,
+        "pickupSecs": c.pickup_secs, "collectors": c.collectors, "snmpItems": c.snmp_items,
         "createMissing": c.create_missing, "enabled": c.enabled,
     })
 }
@@ -378,13 +498,20 @@ pub async fn create(
     if !exists {
         return Err(DiscoveryError::NotFound);
     }
-    check_refs(&mut *conn, org_id, input.site_id, &c.collectors).await?;
+    check_refs(
+        &mut *conn,
+        org_id,
+        input.site_id,
+        &c.collectors,
+        &c.snmp_items,
+    )
+    .await?;
     let id = huxley_core::new_id();
     sqlx::query(
         "INSERT INTO discovery_profiles (id, org_id, site_id, name, ranges, exclude, methods, tcp_ports, \
                 http_head, rate_pps, max_duration_secs, pickup_secs, collectors, create_missing, enabled, \
-                created_by, updated_by) \
-         VALUES ($1, $2, $3, $4, $5::cidr[], $6::cidr[], $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)",
+                created_by, updated_by, snmp_items) \
+         VALUES ($1, $2, $3, $4, $5::cidr[], $6::cidr[], $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16, $17)",
     )
     .bind(id)
     .bind(org_id)
@@ -402,6 +529,7 @@ pub async fn create(
     .bind(&c.create_missing)
     .bind(c.enabled)
     .bind(ctx.actor.id())
+    .bind(&c.snmp_items)
     .execute(&mut *conn)
     .await?;
     audit::record(
@@ -435,12 +563,19 @@ pub async fn update(
         return Err(DiscoveryError::VersionConflict);
     }
     let c = check(input)?;
-    check_refs(&mut *conn, before.org_id, input.site_id, &c.collectors).await?;
+    check_refs(
+        &mut *conn,
+        before.org_id,
+        input.site_id,
+        &c.collectors,
+        &c.snmp_items,
+    )
+    .await?;
     let updated = sqlx::query(
         "UPDATE discovery_profiles SET site_id = $2, name = $3, ranges = $4::cidr[], exclude = $5::cidr[], \
                 methods = $6, tcp_ports = $7, http_head = $8, rate_pps = $9, max_duration_secs = $10, \
                 pickup_secs = $11, collectors = $12, create_missing = $13, enabled = $14, \
-                updated_by = $15, updated_at = now(), version = version + 1 \
+                updated_by = $15, updated_at = now(), version = version + 1, snmp_items = $17 \
           WHERE id = $1 AND version = $16",
     )
     .bind(id)
@@ -459,6 +594,7 @@ pub async fn update(
     .bind(c.enabled)
     .bind(ctx.actor.id())
     .bind(before.version)
+    .bind(&c.snmp_items)
     .execute(&mut *conn)
     .await?
     .rows_affected();
@@ -476,6 +612,7 @@ pub async fn update(
         max_duration_secs: before.max_duration_secs,
         pickup_secs: before.pickup_secs,
         collectors: before.collectors.clone(),
+        snmp_items: before.snmp_items.clone(),
         create_missing: before.create_missing.clone(),
         enabled: before.enabled,
     };
@@ -619,6 +756,13 @@ mod tests {
         assert_eq!(c.create_missing, "review");
         assert!(c.enabled);
 
+        let snmp = ProfileInput {
+            methods: vec!["tcp".into(), "snmp".into()],
+            snmp_items: vec![Uuid::now_v7()],
+            ..input()
+        };
+        assert_eq!(check(&snmp).unwrap().methods, ["tcp", "snmp"]);
+
         let ports = ProfileInput {
             tcp_ports: vec![443, 80, 443],
             ..input()
@@ -644,6 +788,20 @@ mod tests {
             },
             ProfileInput {
                 methods: vec!["snmp".into()],
+                ..input()
+            },
+            ProfileInput {
+                snmp_items: vec![dup],
+                ..input()
+            },
+            ProfileInput {
+                methods: vec!["snmp".into()],
+                snmp_items: vec![dup, dup],
+                ..input()
+            },
+            ProfileInput {
+                methods: vec!["snmp".into()],
+                snmp_items: (0..5).map(|_| Uuid::now_v7()).collect(),
                 ..input()
             },
             ProfileInput {

@@ -133,6 +133,7 @@ Results schema: `huxley_agent_proto::discovery::ScanResults`, `deny_unknown_fiel
 - Delivery uses the existing script path: `dispatch.rs` fetches the values (audited as reveals by the run's actor or the pack's service actor), seals them to the collector's KEM key, and puts `secretsSha384` in the job. Items must belong to the profile's org or the provider (the existing rule). Values never pass through the workflow (`core.discovery.scan` takes only profile IDs).
 - On the device, credentials live only in core (briefly) and `scan` memory (`zeroize`), never on disk or in logs.
 - **Server-side SNMP is out of scope.** The engine never sends SNMP itself, so nothing needs an egress exception.
+- *Amended in D5:* an `snmp` item keeps its settings (version, level, protocols, context) unsealed in `vault_items.snmp`, so they can be shown and changed without the keys, and its community or keys as the sealed secret (JSON). Adding an item to a profile needs `vault:reveal` where it is. Each scan reveals the items with the scan's actor (the system's when it's handed on), seals them as `huxley_agent_proto::scan::ScanSecrets` bound to the scan id, keeps them on the scan until the device takes the job, then clears them. The job's `snmpKnown` (address → slot) carries "try this one first" from `discovered_devices.snmp_item_id`. A direct scan (`POST /discovery/scans`) can't use SNMP.
 
 ### 6. Data model (migrations)
 
