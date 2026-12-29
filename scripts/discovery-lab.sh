@@ -8,20 +8,27 @@
 # Linux only, and rootless: it runs in a user namespace of its own, so it
 # needs unprivileged user namespaces (on Ubuntu 24.04 and later, first
 # `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`), plus
-# iproute2, util-linux and python3. CI runs it (agent.yml). The LAN,
-# 10.157.0.0/24 on a bridge in the scanner's namespace:
+# iproute2, util-linux and python3, and for SNMP snmpsim (`pip install
+# snmpsim cryptography`; set SNMPSIM to its snmpsim-command-responder if
+# it isn't on the PATH, and HUXLEY_DISCOVERY_LAB_SNMP_REQUIRED=1 to fail
+# without it). CI runs it (ci.yml). The LAN, 10.157.0.0/24 on a bridge in
+# the scanner's namespace:
 #
 #   10.157.0.1    the scanner (ICMP allowed for its group)
 #   10.157.0.10   a web server (python's http.server on 80: "SimpleHTTP")
 #   10.157.0.11   a TCP listener on 22
 #   10.157.0.12   answers ping and ARP only
+#   10.157.0.13   a switch over SNMP v2c and v3 (snmpsim, lab-switch.snmprec)
+#   10.157.0.14   the same switch over SNMP v3 only (SHA-256, AES-128)
 #   10.157.0.20   mDNS, SSDP and NetBIOS services (discovery-lab-services.py)
 #   10.157.0.200  a web server and the same services, outside the job's
 #                 networks
 #
 # The job covers 10.157.0.0/25, so 10.157.0.200 must not be found (its
 # multicast answers reach the scanner, and are dropped), and the scanner's
-# own address isn't a host.
+# own address isn't a host. Its SNMP credentials, in order: a wrong
+# community, the right one, and the v3 user, so .13 answers the second and
+# .14 the third.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,6 +41,12 @@ for line in sys.stdin:
     if m.get("reason") == "compiler-artifact" and m["target"]["name"] == "huxley_agent" and m.get("executable") and m["profile"]["test"]:
         print(m["executable"])' | tail -1)
     [ -x "$binary" ] || { echo "no test binary"; exit 1; }
+    snmpsim=${SNMPSIM:-$(command -v snmpsim-command-responder || true)}
+    if [ -z "$snmpsim" ]; then
+        [ -n "${HUXLEY_DISCOVERY_LAB_SNMP_REQUIRED:-}" ] && { echo "no snmpsim"; exit 1; }
+        echo "== no snmpsim: the lab runs without SNMP"
+    fi
+    export SNMPSIM_BIN=$snmpsim
     exec unshare --user --map-root-user --net --fork "$0" --inside "$binary"
 fi
 
@@ -70,6 +83,37 @@ host ssh 11
 host ping 12
 host svc 20
 host outside 200
+snmp_expect=""
+if [ -n "${SNMPSIM_BIN:-}" ]; then
+    host snmp 13
+    host snmp3 14
+    data=$(mktemp -d)
+    cp scripts/discovery-lab/lab-switch.snmprec "$data/"
+    v3=(--v3-user=huxley --v3-auth-key=lab-auth-key --v3-auth-proto=SHA256
+        --v3-priv-key=lab-priv-key --v3-priv-proto=AES128)
+    # snmpsim insists on dropping root to a user it names, and a user
+    # namespace can't setgroups(): it stays the namespace's root (the
+    # invoking user outside it), with setgroups() a no-op.
+    python=$(head -1 "$SNMPSIM_BIN" | sed 's/^#! *//')
+    snmpsim() {
+        nsenter -t "$1" -n "$python" -c 'import os, sys
+os.setgroups = lambda groups: None
+from snmpsim.commands.responder import main
+sys.argv[0] = "snmpsim-command-responder"
+sys.exit(main())' --data-dir="$data" --cache-dir="$data" "${v3[@]}" \
+            --process-user=root --process-group=root --logging-method=null "${@:2}" &
+        children+=("$!")
+    }
+    snmpsim "${pids[snmp]}" --agent-udpv4-endpoint=10.157.0.13:161
+    snmpsim "${pids[snmp3]}" --agent-udpv4-endpoint=10.157.0.14:161 --v3-only
+    export HUXLEY_DISCOVERY_LAB_SNMP='[
+      ["snmp-1", {"version": "v2c", "community": "not-this-one"}],
+      ["snmp-2", {"version": "v2c", "community": "lab-switch"}],
+      ["snmp-3", {"version": "v3", "user": "huxley", "level": "authPriv",
+                  "authProtocol": "sha256", "authKey": "lab-auth-key",
+                  "privProtocol": "aes128", "privKey": "lab-priv-key", "context": "lab-switch"}]]'
+    snmp_expect=",$net.13~lab-switch,$net.13@snmp-2,$net.14~lab-switch,$net.14@snmp-3"
+fi
 
 empty=$(mktemp -d)
 for h in web outside; do
@@ -91,11 +135,13 @@ for h in svc:20:LABPC:Lab outside:200:FARPC:Far; do
     nsenter -t "${pids[$name]}" -n python3 scripts/discovery-lab-services.py "$net.$octet" "$nb" "$friendly" &
     children+=("$!")
 done
-sleep 1
+# snmpsim takes a moment to load its data.
+sleep 3
 
 echo "== scanning $net.0/25 from $net.1"
 HUXLEY_DISCOVERY_LAB_NETS="$net.0/25" \
-HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1" \
+HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1$snmp_expect" \
     "$binary" scan::tests::lab --ignored --exact --nocapture --test-threads=1
 rmdir "$empty"
+[ -n "${data:-}" ] && rm -rf "$data"
 echo "== the lab passed"

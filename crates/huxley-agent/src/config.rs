@@ -307,8 +307,8 @@ pub struct DiscoverySettings {
     /// A job running longer than this stops and reports what it has.
     #[serde(default = "DiscoverySettings::default_max_duration")]
     pub max_duration_secs: u32,
-    /// `false`: never send SNMP, even with credentials (SNMP comes in a
-    /// later release).
+    /// `false`: never send SNMP, even with a job's credentials (the core
+    /// leaves SNMP out of the job, and the heartbeat doesn't offer it).
     #[serde(default = "DiscoverySettings::default_snmp")]
     pub snmp: bool,
     /// Public addresses may be probed too, when an `allow` entry names

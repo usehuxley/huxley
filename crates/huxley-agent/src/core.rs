@@ -440,6 +440,7 @@ impl Core {
                         exclude_count: u32::try_from(d.exclude.len()).unwrap_or(u32::MAX),
                         max_hosts: d.max_hosts,
                         max_rate_pps: d.max_rate_pps,
+                        snmp: d.snmp,
                         results_socket: self.config.scan_results_socket.clone(),
                         scan_uid: self.scan_uid,
                     }),
@@ -709,7 +710,13 @@ impl Core {
             Request::TunnelAllowlistFloor { version } => {
                 self.raise_tunnel_allowlist_floor(version).await
             }
-            Request::ScanJob { job_json } => self.check_scan_job(&job_json).await,
+            Request::ScanJob {
+                job_json,
+                secrets_json,
+            } => {
+                self.check_scan_job(&job_json, secrets_json.as_deref())
+                    .await
+            }
             Request::HeartbeatInfo => {
                 let facts = (self.facts)();
                 Response::HeartbeatInfo {
@@ -1595,7 +1602,7 @@ impl Core {
     /// left out are refused (never probed). The verdict goes into the local
     /// log. The job then waits for the scan process.
     #[allow(clippy::too_many_lines)] // each check in turn, each refusal logged
-    async fn check_scan_job(&self, job_json: &str) -> Response {
+    async fn check_scan_job(&self, job_json: &str, secrets_json: Option<&str>) -> Response {
         use huxley_agent_proto::scan;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let refuse = |scan_id: Option<Uuid>, reason: String| async move {
@@ -1672,12 +1679,45 @@ impl Core {
             )
             .await;
         }
-        // Only the methods this release has (no SNMP yet, whatever
-        // `snmp` says).
+        // The SNMP credentials: the ones the job was signed with, for its
+        // slots, opened with this device's key for this scan. Never
+        // logged; held in memory for the scan only.
+        let sealed: Option<huxley_agent_crypto::Sealed> = match secrets_json {
+            None | Some("") => None,
+            Some(text) => match serde_json::from_str(text) {
+                Ok(s) => Some(s),
+                Err(_) => {
+                    return refuse(Some(job.scan_id), "the job's secrets are malformed".into())
+                        .await;
+                }
+            },
+        };
+        let mut secrets = match scan::open_secrets(&job, sealed.as_ref(), |s| {
+            self.store
+                .kem_key()
+                .and_then(|k| Ok(k.open(s, job.scan_id.as_bytes())?))
+                .map_err(|_| "the secrets couldn't be opened on this device".to_owned())
+        }) {
+            Ok(s) => s,
+            Err(why) => return refuse(Some(job.scan_id), why).await,
+        };
+        let snmp_off = !settings.snmp && job.methods.contains(&scan::Method::Snmp);
+        let snmp: Vec<(String, scan::SnmpCredential)> = if settings.snmp {
+            job.snmp
+                .iter()
+                .filter_map(|s| Some((s.slot.clone(), secrets.snmp.remove(&s.slot)?)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        drop(secrets);
+        // Only the methods this release has, and SNMP only when the config
+        // allows it.
         let methods: Vec<String> = job
             .methods
             .iter()
             .filter(|m| crate::scan::METHODS.contains(m))
+            .filter(|m| **m != scan::Method::Snmp || !snmp.is_empty())
             .map(|m| m.as_str().to_owned())
             .collect();
         let verified = ipc::ScanJob {
@@ -1691,6 +1731,12 @@ impl Core {
             rate_pps: job.rate_pps.min(settings.max_rate_pps),
             max_duration_secs: job.max_duration_secs.min(settings.max_duration_secs),
             max_concurrency: settings.max_concurrency,
+            snmp_known: if snmp.is_empty() {
+                std::collections::BTreeMap::new()
+            } else {
+                job.snmp_known.clone()
+            },
+            snmp,
         };
         self.record(
             "discovery.accepted",
@@ -1703,6 +1749,9 @@ impl Core {
                 "tcpPorts": verified.tcp_ports,
                 "ratePps": verified.rate_pps,
                 "maxDurationSecs": verified.max_duration_secs,
+                // The slots only: never what's in them.
+                "snmpSlots": verified.snmp.iter().map(|(slot, _)| slot).collect::<Vec<_>>(),
+                "snmpOff": snmp_off,
                 "policyVersion": policy.version,
             }),
         )
