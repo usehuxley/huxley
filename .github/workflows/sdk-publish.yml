@@ -1,36 +1,34 @@
-# Publishes @usehuxley/sdk (packages/sdk) to npm.
+# Publishes @usehuxley/sdk (packages/sdk) to npm. Run it by hand only:
+# Actions → Publish SDK → Run workflow, on main, with the version from
+# packages/sdk/package.json.
 #
-# - Run it by hand (Actions → Publish SDK → Run workflow). By default it's a
-#   dry run: it builds, tests and packs the version in package.json, and shows
-#   what npm would get, without publishing. Tick "publish" to publish.
-# - Or push a tag sdk-v<version> (e.g. sdk-v0.1.0) matching package.json.
-#
-# Publishing waits for approval on the `npm` environment, then publishes the
-# exact tarball the first job built and tested, with npm provenance.
+# - "dry_run" (on by default) builds, tests and packs the package and shows
+#   what npm would get, without publishing.
+# - With "dry_run" off, the publish job waits for approval on the `npm`
+#   environment, then publishes the exact tarball the first job built and
+#   tested, with npm provenance. It only runs from main.
 #
 # Authentication, in this order:
 # 1. npm trusted publishing (OIDC): no secret. On npmjs.com the package's
 #    trusted publisher is usehuxley / huxley / sdk-publish.yml / environment
 #    npm. npm only offers this once the package exists, so:
-# 2. the NPM_TOKEN secret on the `npm` environment (a granular token with
-#    write access to @usehuxley), for the first publish. Delete it once
-#    trusted publishing is set up.
+# 2. the NPM_TOKEN secret on the `npm` environment (a short-lived granular
+#    token with write access to @usehuxley), for the first publish only.
+#    Delete it once trusted publishing is set up.
 # See packages/sdk/RELEASING.md.
 name: Publish SDK
 
 on:
   workflow_dispatch:
     inputs:
-      publish:
-        description: Publish to npm (leave off for a dry run)
-        type: boolean
-        default: false
-      dist_tag:
-        description: npm dist-tag
+      version:
+        description: Version to publish (must match packages/sdk/package.json)
         type: string
-        default: latest
-  push:
-    tags: ["sdk-v*"]
+        required: true
+      dry_run:
+        description: Dry run (build, test and pack, but don't publish)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -45,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
-      publish: ${{ steps.version.outputs.publish }}
+      dist_tag: ${{ steps.version.outputs.dist_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -57,47 +55,80 @@ jobs:
       - name: Version
         id: version
         env:
-          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          EXPECTED: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           version=$(node -p "require('./packages/sdk/package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "sdk-v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match packages/sdk/package.json ($version)."
+          if [ "$EXPECTED" != "$version" ]; then
+            echo "::error::You asked for $EXPECTED, but packages/sdk/package.json on $GITHUB_REF_NAME is $version."
             exit 1
           fi
-          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF_TYPE" != tag ] && [ "$GITHUB_REF_NAME" != main ]; then
-            echo "::error::Publish from main or an sdk-v* tag, not $GITHUB_REF_NAME."
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Publish from main, not $GITHUB_REF_NAME. (Dry runs work from any branch.)"
             exit 1
           fi
           if npm view "@usehuxley/sdk@$version" version > /dev/null 2>&1; then
-            echo "::error::@usehuxley/sdk@$version is already on npm. Bump packages/sdk/package.json."
-            exit 1
+            if [ "$DRY_RUN" = true ]; then
+              echo "::warning::@usehuxley/sdk@$version is already on npm; a real publish would fail. Bump packages/sdk/package.json."
+            else
+              echo "::error::@usehuxley/sdk@$version is already on npm. Bump packages/sdk/package.json."
+              exit 1
+            fi
           fi
+          # Prereleases (0.2.0-rc.1) go to `next`, so `npm install` doesn't pick them.
+          case "$version" in
+            *-*) dist_tag=next ;;
+            *) dist_tag=latest ;;
+          esac
+          {
+            echo "version=$version"
+            echo "dist_tag=$dist_tag"
+          } >> "$GITHUB_OUTPUT"
       - run: pnpm --filter @usehuxley/sdk check
       - run: pnpm --filter @usehuxley/sdk test:unit --run
+      - run: pnpm --filter huxley-sdk-examples check
       - name: Pack
         run: |
           pnpm --filter @usehuxley/sdk pack --pack-destination "$RUNNER_TEMP/sdk"
-          tar -tzf "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
+          tar -tzvf "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
+      - name: Lint the package (publint, arethetypeswrong)
+        working-directory: packages/sdk
+        run: sh scripts/lint-package.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
       - name: Install and use it outside the repo
         run: sh packages/sdk/scripts/smoke-test.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
       - name: What npm would publish (dry run)
         working-directory: ${{ runner.temp }}/sdk
         env:
-          DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
         run: npm publish ./usehuxley-sdk-*.tgz --dry-run --access public --tag "$DIST_TAG"
+      # Scripts off: prepublishOnly would stop it (it lets only the real
+      # publish below through), and dist/ is already built by the pack.
+      - name: pnpm publish --dry-run
+        env:
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+        run: pnpm --filter @usehuxley/sdk publish --dry-run --ignore-scripts --no-git-checks --tag "$DIST_TAG"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-tarball
           path: ${{ runner.temp }}/sdk/*.tgz
           if-no-files-found: error
           retention-days: 7
+      - name: Summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: @usehuxley/sdk@$VERSION (\`$DIST_TAG\`) built, tested and packed. Nothing was published." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "@usehuxley/sdk@$VERSION (\`$DIST_TAG\`) is packed; the publish job waits for approval on the \`npm\` environment." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   publish:
     name: Publish to npm
     needs: pack
-    if: needs.pack.outputs.publish == 'true'
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     # Required reviewers on this environment approve each publish.
     environment: npm
@@ -124,7 +155,7 @@ jobs:
         working-directory: sdk
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
+          DIST_TAG: ${{ needs.pack.outputs.dist_tag }}
           VERSION: ${{ needs.pack.outputs.version }}
         run: |
           # With a trusted publisher configured, npm exchanges the job's OIDC
@@ -137,6 +168,4 @@ jobs:
             echo "Auth: trusted publishing (no NPM_TOKEN secret)"
           fi
           npm publish "./usehuxley-sdk-$VERSION.tgz" --provenance --access public --tag "$DIST_TAG"
-          {
-            echo "Published [@usehuxley/sdk@$VERSION](https://www.npmjs.com/package/@usehuxley/sdk/v/$VERSION) with the \`$DIST_TAG\` tag."
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Published [@usehuxley/sdk@$VERSION](https://www.npmjs.com/package/@usehuxley/sdk/v/$VERSION) with the \`$DIST_TAG\` tag." >> "$GITHUB_STEP_SUMMARY"

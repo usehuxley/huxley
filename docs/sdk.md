@@ -19,23 +19,13 @@ HWF `usehuxley.io/v1` is frozen: later changes only add to it (ADR-042). The SDK
 
 ## Install the SDK
 
-Once the SDK is published to npm, add it to your project:
+Add it to your project from npm:
 
 ```sh
 npm install --save-dev @usehuxley/sdk typescript
 ```
 
-**Until then, use it from the repository.** The package lives in the Huxley repository under [`packages/sdk`](https://github.com/usehuxley/huxley/tree/main/packages/sdk). Pack it from a checkout and install the file:
-
-```sh
-git clone https://github.com/usehuxley/huxley && cd huxley
-pnpm install
-pnpm --filter @usehuxley/sdk pack --pack-destination ~/huxley-sdk   # builds, then writes usehuxley-sdk-<version>.tgz
-cd ~/my-workflows
-npm install --save-dev ~/huxley-sdk/usehuxley-sdk-0.1.0.tgz typescript
-```
-
-That installs exactly what npm will serve, `huxley-sdk` command included. Inside the Huxley repository itself (as in [`examples/sdk`](#example-project)), depend on it as `"@usehuxley/sdk": "workspace:*"` instead.
+That installs the `huxley-sdk` command too. Inside the Huxley repository itself (as in [`examples/sdk`](#example-project)), depend on it as `"@usehuxley/sdk": "workspace:*"` instead, so it tracks the code next to it.
 
 ### Versions
 
@@ -46,7 +36,7 @@ The SDK has its own [semantic version](https://semver.org), starting at 0.1.0. I
 - **From 1.0,** the usual rules: major for breaking changes, minor for additions, patch for fixes.
 - **Match your server.** An SDK newer than your Huxley server can offer step types or fields the server doesn't have yet, so use one released no later than your server.
 
-Releases are published by the repository's **Publish SDK** workflow (`.github/workflows/sdk-publish.yml`), with npm provenance, after a maintainer approves.
+Releases are published by the repository's **Publish SDK** workflow (`.github/workflows/sdk-publish.yml`), with npm provenance, after a maintainer approves. Prereleases (`0.2.0-rc.1`) use the `next` dist-tag: `npm install @usehuxley/sdk@next`.
 
 ## Write a workflow
 
