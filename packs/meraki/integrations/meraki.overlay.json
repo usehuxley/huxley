@@ -1,0 +1,7 @@
+{
+  "actions": {
+    "listOrganizations": { "pagination": { "style": "link_header" } },
+    "listNetworks": { "pagination": { "style": "link_header" } },
+    "listNetworkClients": { "pagination": { "style": "link_header" } }
+  }
+}

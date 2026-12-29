@@ -1,0 +1,146 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: unifi-import-devices
+  name: Import UniFi devices
+  description: >-
+    Reads a UniFi Network application's devices (gateways, switches, access
+    points) and the clients connected now, and feeds them into network
+    discovery, where they're matched to devices found before and to assets.
+    New ones wait for review. A device's model, firmware and role come from
+    UniFi, and the device it connects up to becomes a link in the topology.
+    Each UniFi site is kept as its own import. Uses the UniFi connection
+    nearest the run: a client's own when it runs in the client's
+    organization.
+spec:
+  triggers:
+    - type: manual
+    - type: schedule
+      cron: "15 3 * * *"
+      disabled: true
+  inputs:
+    type: object
+    properties:
+      unifi_site:
+        type: string
+        title: UniFi site
+        description: The UniFi site's ID. Leave empty for every site on the console.
+      org_id:
+        type: string
+        title: Client
+        description: The organization the devices are the client's of (default this run's).
+      site_id:
+        type: string
+        title: Site
+        description: The client's site they're at (optional).
+      include_clients:
+        type: boolean
+        title: Include clients
+        description: Also import the computers, phones and other clients connected now.
+        default: true
+      create_missing:
+        type: string
+        title: New devices
+        description: "review: wait for review; auto: sure ones become assets; never: only match."
+        enum: [review, auto, never]
+        default: review
+  steps:
+    - id: pick
+      type: if
+      condition: "{{ inputs.unifi_site }}"
+      then:
+        - id: one
+          type: set_var
+          vars:
+            sites: "{{ [{'id': inputs.unifi_site, 'name': inputs.unifi_site}] }}"
+      else:
+        - id: list
+          type: integration.action
+          action: unifi/listSites
+          all_pages: true
+        - id: all
+          type: set_var
+          vars:
+            sites: "{{ steps.list.output.items }}"
+    - id: sites
+      type: foreach
+      items: "{{ run.vars.sites }}"
+      as: site
+      steps:
+        - id: devices
+          type: integration.action
+          action: unifi/listDevices
+          all_pages: true
+          max_pages: 25
+          with:
+            siteId: "{{ site.id }}"
+        # The details say which device each one connects up to.
+        - id: details
+          type: foreach
+          items: "{{ steps.devices.output.items }}"
+          as: device
+          concurrency: 5
+          steps:
+            - id: detail
+              type: integration.action
+              action: unifi/getDevice
+              with:
+                siteId: "{{ site.id }}"
+                deviceId: "{{ device.id }}"
+        - id: clients
+          type: if
+          condition: "{{ inputs.include_clients | default(true) }}"
+          then:
+            - id: connected
+              type: integration.action
+              action: unifi/listClients
+              all_pages: true
+              max_pages: 25
+              with:
+                siteId: "{{ site.id }}"
+        # The discovery results format: each device's own view (model,
+        # firmware, role as LLDP capabilities, its uplink as a neighbour)
+        # in its snmp block, and each client's address, MAC and name.
+        - id: hosts
+          type: transform
+          output: >-
+            {%- set devs = steps.devices.output.items -%}
+            {"devices": [
+            {%- for x in steps.details.output if x.ipAddress and x.macAddress -%}
+            {%- set d = devs | selectattr('id', 'equalto', x.id) | first | default({}) -%}
+            {%- set f = d.features or [] -%}
+            {%- set caps = ['router'] if 'gateway' in f else (['wlan_ap'] if 'accessPoint' in f else (['bridge'] if 'switching' in f else [])) -%}
+            {%- set up = (devs | selectattr('id', 'equalto', x.uplink.deviceId) | map(attribute='macAddress') | first | default(none)) if x.uplink and x.uplink.deviceId else none -%}
+            {%- set n = ((x.name or '') | regex_replace('\\p{C}', ''))[:255] | trim or none -%}
+            {%- if not loop.first %},{% endif -%}
+            {"ip": {{ x.ipAddress | tojson }}, "macs": [{"mac": {{ x.macAddress | tojson }}, "via": "api"}],
+            "hostname": {{ n | tojson }},
+            "snmp": {"sys_name": {{ n | tojson }}, "sys_descr": {{ ('Ubiquiti UniFi ' ~ (x.model or 'device')) | tojson }},
+            "local_caps": {{ caps | tojson }},
+            "entity": [{"class": "chassis", "manufacturer": "Ubiquiti", "model": {{ (x.model or none) | tojson }}, "firmware": {{ (x.firmwareVersion or none) | tojson }}, "name": {{ n | tojson }}}],
+            "lldp": {{ ([{'chassis_id': up}] if up else []) | tojson }}}}
+            {%- endfor -%}
+            ], "clients": [
+            {%- for c in (steps.connected.output.items if steps.connected else []) if c.ipAddress and c.macAddress -%}
+            {%- if not loop.first %},{% endif -%}
+            {"ip": {{ c.ipAddress | tojson }}, "macs": [{"mac": {{ c.macAddress | tojson }}, "via": "api"}], "hostname": {{ (((c.name or '') | regex_replace('\\p{C}', ''))[:255] | trim or none) | tojson }}}
+            {%- endfor -%}
+            ]}
+        - id: ingest
+          type: core.discovery.ingest
+          with:
+            hosts: "{{ (((steps.hosts.output | from_json).devices) + ((steps.hosts.output | from_json).clients))[:4096] }}"
+            org_id: "{{ inputs.org_id or none }}"
+            site_id: "{{ inputs.site_id or none }}"
+            source: unifi
+            create_missing: "{{ inputs.create_missing | default('review') }}"
+        - id: done
+          type: transform
+          output:
+            site: "{{ site.name }}"
+            found: "{{ steps.ingest.output.found }}"
+            new: "{{ steps.ingest.output.new }}"
+            links: "{{ steps.ingest.output.links }}"
+            scan: "{{ steps.ingest.output.scanId }}"
+  outputs:
+    sites: "{{ steps.sites.output }}"

@@ -540,6 +540,7 @@ Huxley's integration packs, in the community registry:
 - **ConnectWise Automate** (`cwautomate`): see [ConnectWise Automate](cwautomate.md).
 - **ConnectWise Manage** (`cwmanage`), for ConnectWise PSA's tickets, companies, contacts, configurations and time entries, with events when they change: see [ConnectWise Manage](cwmanage.md).
 - **ImmyBot** (`immybot`): see [ImmyBot](immybot.md).
+- **UniFi Network** (`unifi`) and **Cisco Meraki Dashboard** (`meraki`): sites, networks, devices and clients, imported into network discovery (see [Imports](discovery.md#imports)).
 - **QuickBooks Online** and **Xero**: see [QuickBooks Online](quickbooks.md) and [Xero](xero.md).
 
 ### Connect Microsoft Graph

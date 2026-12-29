@@ -623,6 +623,18 @@ const SOURCES: &[Source] = &[
                 "workflows/missing-devices.yaml",
                 include_str!("../builtin/network-discovery/workflows/missing-devices.yaml"),
             ),
+            (
+                "workflows/import-dhcp-leases.yaml",
+                include_str!("../builtin/network-discovery/workflows/import-dhcp-leases.yaml"),
+            ),
+            (
+                "scripts/huxley-dhcp-leases.yaml",
+                include_str!("../builtin/network-discovery/scripts/huxley-dhcp-leases.yaml"),
+            ),
+            (
+                "scripts/huxley-dhcp-leases.ps1",
+                include_str!("../builtin/network-discovery/scripts/huxley-dhcp-leases.ps1"),
+            ),
         ],
     },
     Source {

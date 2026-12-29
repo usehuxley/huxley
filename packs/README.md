@@ -11,6 +11,8 @@ The integration packs Huxley publishes to the community registry, [packs.usehuxl
 | `immybot/` | `huxley/immybot`: ImmyBot |
 | `quickbooks/` | `huxley/quickbooks`: QuickBooks Online accounting sync |
 | `xero/` | `huxley/xero`: Xero accounting sync |
+| `unifi/` | `huxley/unifi`: UniFi Network devices and clients into network discovery |
+| `meraki/` | `huxley/meraki`: Cisco Meraki devices and clients into network discovery |
 
 They're here, not in the registry repository, so the engine tests that run their specs and workflows (`crates/huxley-engine/tests/`, `crates/huxley-integrations/tests/packs.rs`) change with them. [usehuxley/huxley-packs](https://github.com/usehuxley/huxley-packs) builds and publishes them from the Huxley commit in its `.huxley-rev`.
 

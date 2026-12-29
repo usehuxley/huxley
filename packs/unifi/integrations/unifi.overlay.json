@@ -1,0 +1,13 @@
+{
+  "actions": {
+    "listSites": {
+      "pagination": { "style": "offset", "param": "offset", "limit_param": "limit", "page_size": 200, "total": "totalCount", "items": "data" }
+    },
+    "listDevices": {
+      "pagination": { "style": "offset", "param": "offset", "limit_param": "limit", "page_size": 200, "total": "totalCount", "items": "data" }
+    },
+    "listClients": {
+      "pagination": { "style": "offset", "param": "offset", "limit_param": "limit", "page_size": 200, "total": "totalCount", "items": "data" }
+    }
+  }
+}

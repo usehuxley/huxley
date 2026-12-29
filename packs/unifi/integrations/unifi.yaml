@@ -1,0 +1,162 @@
+openapi: 3.0.3
+info:
+  title: UniFi Network
+  version: v1
+  description: >-
+    Sites, devices and clients of a UniFi Network application, through its
+    official API (UniFi Network 9.0 and later). Make an API key in UniFi
+    (Settings → Control Plane → Integrations → Create API Key) and set the
+    console to its address, e.g. unifi.example.com or 203.0.113.10:443
+    (Huxley must be able to reach it, with a certificate it can check). The
+    key reads everything on that console: keep a connection per client.
+servers:
+  - url: https://{console}/proxy/network/integration
+    variables:
+      console:
+        default: ""
+        description: Your UniFi console's host name (and port, if not 443), e.g. unifi.example.com
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-KEY
+      description: An API key from UniFi (Settings → Control Plane → Integrations).
+  parameters:
+    siteId: { name: siteId, in: path, required: true, description: The site's ID, schema: { type: string, format: uuid } }
+    deviceId: { name: deviceId, in: path, required: true, description: The device's ID, schema: { type: string, format: uuid } }
+    offset: { name: offset, in: query, description: How many to skip, schema: { type: integer, minimum: 0 } }
+    limit: { name: limit, in: query, description: How many a page (at most 200), schema: { type: integer, minimum: 0, maximum: 200 } }
+    filter: { name: filter, in: query, description: "A filter, e.g. name.like('office*')", schema: { type: string } }
+  schemas:
+    Site:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        internalReference: { type: string, description: "The site's name in the controller's URLs, e.g. default" }
+        name: { type: string }
+    Device:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        macAddress: { type: string }
+        ipAddress: { type: string }
+        name: { type: string }
+        model: { type: string, description: "e.g. USW-24-PoE, U6-Pro, UDM-Pro" }
+        state: { type: string, description: "ONLINE, OFFLINE, UPDATING, …" }
+        supported: { type: boolean }
+        firmwareVersion: { type: string }
+        firmwareUpdatable: { type: boolean }
+        features: { type: array, items: { type: string, description: "switching, accessPoint or gateway" } }
+        interfaces: { type: array, items: { type: string, description: ports or radios } }
+    DeviceDetails:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        macAddress: { type: string }
+        ipAddress: { type: string }
+        name: { type: string }
+        model: { type: string }
+        state: { type: string }
+        firmwareVersion: { type: string }
+        uplink:
+          type: object
+          description: The device this one connects up to.
+          properties:
+            deviceId: { type: string, format: uuid }
+    Client:
+      type: object
+      properties:
+        type: { type: string, description: "WIRED, WIRELESS, VPN or TELEPORT" }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        connectedAt: { type: string, format: date-time }
+        ipAddress: { type: string }
+        macAddress: { type: string }
+        uplinkDeviceId: { type: string, format: uuid, description: The device it's connected to }
+    Page:
+      type: object
+      properties:
+        offset: { type: integer }
+        limit: { type: integer }
+        count: { type: integer }
+        totalCount: { type: integer }
+security: [{ apiKey: [] }]
+paths:
+  /v1/sites:
+    get:
+      operationId: listSites
+      summary: List sites
+      tags: [Sites]
+      parameters:
+        - { $ref: "#/components/parameters/offset" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/filter" }
+      responses:
+        "200":
+          description: A page of sites
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Page" }
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Site" } }
+  /v1/sites/{siteId}/devices:
+    get:
+      operationId: listDevices
+      summary: List a site's devices
+      description: The site's adopted devices.
+      tags: [Devices]
+      parameters:
+        - { $ref: "#/components/parameters/siteId" }
+        - { $ref: "#/components/parameters/offset" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/filter" }
+      responses:
+        "200":
+          description: A page of devices
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Page" }
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Device" } }
+  /v1/sites/{siteId}/devices/{deviceId}:
+    get:
+      operationId: getDevice
+      summary: Get a device
+      description: A device's details, with the device it connects up to.
+      tags: [Devices]
+      parameters:
+        - { $ref: "#/components/parameters/siteId" }
+        - { $ref: "#/components/parameters/deviceId" }
+      responses:
+        "200":
+          description: The device
+          content: { application/json: { schema: { $ref: "#/components/schemas/DeviceDetails" } } }
+  /v1/sites/{siteId}/clients:
+    get:
+      operationId: listClients
+      summary: List a site's clients
+      description: The clients connected to the site now.
+      tags: [Clients]
+      parameters:
+        - { $ref: "#/components/parameters/siteId" }
+        - { $ref: "#/components/parameters/offset" }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/filter" }
+      responses:
+        "200":
+          description: A page of clients
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Page" }
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Client" } }

@@ -1,0 +1,10 @@
+apiVersion: usehuxley.io/v1
+kind: Pack
+key: huxley/unifi
+name: UniFi
+version: 1.0.0
+publisher: Huxley
+description: "UniFi Network: import a site's devices (gateways, switches, access points) and clients into network discovery, with how the devices connect."
+contents:
+  integrations: [unifi]
+  workflows: [unifi-import-devices]
