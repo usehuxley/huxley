@@ -282,6 +282,117 @@ test.describe('network discovery', () => {
 		await expect(page.getByText('Profile deleted. Its scans are kept.')).toBeVisible();
 		await expect(page.getByText('No profiles yet')).toBeVisible();
 	});
+
+	test('a profile picks its SNMP credentials from the vault, in order', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		// The vault is optional: on for this test.
+		const on = await api.put('/api/v1/modules/vault', { data: { enabled: true } });
+		expect(on.status(), await on.text()).toBe(200);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const made = await api.post('/api/v1/orgs', {
+			data: {
+				parentId: orgs.find((o) => o.parentId === null)!.id,
+				kind: 'client',
+				name: `SNMP ${stamp}`
+			}
+		});
+		const { id: client } = (await made.json()) as { id: string };
+		// Two SNMP credentials of the client's, and a login the picker leaves out.
+		const item = async (data: Record<string, unknown>) => {
+			const res = await api.post('/api/v1/vault/items', { data: { orgId: client, ...data } });
+			expect(res.status(), await res.text()).toBe(201);
+			return ((await res.json()) as { id: string }).id;
+		};
+		const printers = await item({
+			name: `Printers ${stamp}`,
+			kind: 'snmp',
+			snmp: { version: 'v2c', community: `c-${stamp}` }
+		});
+		const switches = await item({
+			name: `Switches ${stamp}`,
+			kind: 'snmp',
+			username: 'huxley',
+			snmp: { version: 'v3', authKey: `auth-${stamp}`, privKey: `priv-${stamp}` }
+		});
+		await item({ name: `Login ${stamp}`, kind: 'login', secret: 'pw' });
+		await signIn(page);
+
+		await gotoHydrated(page, '/assets/discovery?tab=profiles');
+		await page.getByRole('button', { name: 'New Profile' }).click();
+		const editor = page.getByRole('dialog', { name: 'New Discovery Profile' });
+		await editor.getByLabel('Client').selectOption({ label: `SNMP ${stamp}` });
+		await editor.getByLabel('Name', { exact: true }).fill(`Core ${stamp}`);
+		await editor.getByLabel('Ranges').fill('192.168.70.0/24');
+		// The picker shows only once SNMP is ticked.
+		await expect(editor.getByText('SNMP Credentials')).toHaveCount(0);
+		await editor.getByLabel('SNMP (with credentials from the vault)').check();
+		const toAdd = editor.getByRole('list', { name: 'SNMP credentials to add' });
+		await expect(toAdd.getByRole('button', { name: `Add Printers ${stamp} (v2c)` })).toBeVisible();
+		await expect(toAdd.getByRole('button', { name: `Add Switches ${stamp} (v3)` })).toBeVisible();
+		await expect(toAdd).not.toContainText(`Login ${stamp}`);
+
+		// Without one, SNMP is refused and says why.
+		await editor.getByRole('button', { name: 'Save Profile' }).click();
+		await expect(page.getByText(/at least one SNMP credential/).last()).toBeVisible();
+
+		// Picked in order, then the second moved up.
+		await toAdd.getByRole('button', { name: `Add Printers ${stamp} (v2c)` }).click();
+		await toAdd.getByRole('button', { name: `Add Switches ${stamp} (v3)` }).click();
+		const order = editor.getByRole('list', { name: 'SNMP credentials in order' });
+		await expect(order.getByRole('listitem')).toHaveText([/1\.\s*Printers/, /2\.\s*Switches/]);
+		await expect(toAdd).toHaveCount(0);
+		await order.getByRole('button', { name: `Move Switches ${stamp} up` }).click();
+		await expect(order.getByRole('listitem')).toHaveText([/1\.\s*Switches/, /2\.\s*Printers/]);
+		await editor.getByRole('button', { name: 'Save Profile' }).click();
+		await expect(page.getByText(`Core ${stamp} saved.`)).toBeVisible();
+		const listed = (await (await api.get(`/api/v1/discovery/profiles?orgId=${client}`)).json()) as {
+			name: string;
+			snmpItems: string[];
+			methods: string[];
+		}[];
+		const saved = listed.find((p) => p.name === `Core ${stamp}`)!;
+		expect(saved.snmpItems).toEqual([switches, printers]);
+		expect(saved.methods).toContain('snmp');
+
+		// Editing keeps the order; one is removed.
+		const profile = page
+			.getByRole('list', { name: 'Discovery profiles' })
+			.getByRole('listitem', { name: `Core ${stamp}` });
+		await profile.getByRole('button', { name: 'Edit' }).click();
+		const edit = page.getByRole('dialog', { name: `Edit Core ${stamp}` });
+		const kept = edit.getByRole('list', { name: 'SNMP credentials in order' });
+		await expect(kept.getByRole('listitem')).toHaveText([/1\.\s*Switches/, /2\.\s*Printers/]);
+		await kept
+			.getByRole('listitem')
+			.filter({ hasText: `Printers ${stamp}` })
+			.getByRole('button', { name: 'Remove' })
+			.click();
+		await expect(kept.getByRole('listitem')).toHaveCount(1);
+		await expect(
+			edit
+				.getByRole('list', { name: 'SNMP credentials to add' })
+				.getByRole('button', { name: `Add Printers ${stamp} (v2c)` })
+		).toBeVisible();
+		await edit.getByRole('button', { name: 'Save Profile' }).click();
+		await expect(edit).toBeHidden();
+		await expect
+			.poll(async () => {
+				const after = (await (
+					await api.get(`/api/v1/discovery/profiles?orgId=${client}`)
+				).json()) as { name: string; snmpItems: string[] }[];
+				return after.find((p) => p.name === `Core ${stamp}`)!.snmpItems;
+			})
+			.toEqual([switches]);
+		await api.dispose();
+	});
 });
 
 test.describe('network topology', () => {

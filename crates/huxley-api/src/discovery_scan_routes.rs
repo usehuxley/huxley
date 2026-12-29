@@ -6,9 +6,9 @@
 //! - `discovery:read`: see its scans, profiles, collectors and opt-in.
 //!
 //! A profile's SNMP credentials (slice D5) are vault items of kind `snmp`
-//! of the client or its provider. Adding one to a profile needs
-//! `vault:reveal` where it is: each scan reveals it (audited) to seal it
-//! to the collector.
+//! of the client or its provider. Adding one to a profile, or naming one
+//! in a direct scan, needs `vault:reveal` where it is: each scan reveals
+//! it (audited) to seal it to the collector.
 //!
 //! A profile's collectors are always its own organization's agent
 //! devices, so nobody at a client can point a scan at a device of the
@@ -82,6 +82,9 @@ fn agents_on(state: &AppState) -> ApiResult<()> {
 /// organization). The device scans only the parts of `ranges` its own
 /// config allows, and reports the rest as refused. Once it has finished,
 /// `discovery.scan_finished` is raised and the results are reconciled.
+/// The `snmp` method needs `snmpItems`, with the same checks as a
+/// profile's: SNMP vault items of the device's organization or its
+/// provider, each needing `vault:reveal` where it is.
 #[utoipa::path(post, path = "/api/v1/discovery/scans", tag = "discovery", request_body = NewScan,
     responses((status = 201, body = ScanView), (status = 404, body = ApiError, content_type = "application/problem+json"),
               (status = 422, body = ApiError, content_type = "application/problem+json")))]
@@ -103,6 +106,9 @@ pub async fn create_discovery_scan(
     authed
         .require_at(&state, permissions::DISCOVERY_MANAGE, org)
         .await?;
+    // The same checks as a profile's: each is an SNMP item of the
+    // organization or its provider, and the caller may reveal it there.
+    may_use_snmp(&state, &authed, org, &body.snmp_items, &[]).await?;
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;

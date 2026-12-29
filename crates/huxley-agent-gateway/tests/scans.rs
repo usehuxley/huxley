@@ -7,7 +7,7 @@ use huxley_agent_gateway::ca;
 use huxley_agent_gateway::registry::{self, DeviceIdentity, NewToken};
 use huxley_agent_gateway::scans::{self, Chunk, DiscoveryReport, ScanReport};
 use huxley_core::{RequestContext, Via};
-use huxley_db::testing::{TestPools, ensure_root, pools};
+use huxley_db::testing::{TestPools, ensure_root, pools, unique};
 use huxley_db::{OrgScope, begin_scoped};
 use serde_json::json;
 use sqlx::Executor as _;
@@ -27,6 +27,37 @@ fn gateway_pool() -> sqlx::PgPool {
         })
         .connect_lazy(&url)
         .expect("valid URL")
+}
+
+/// A client of its own for each test run: discovery's opt-in and off
+/// switch are kept per organization, so a shared one (the root) would
+/// carry them over from earlier runs and other tests on a reused database.
+async fn client(pools: &TestPools) -> Uuid {
+    let root = ensure_root(pools).await;
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let msp = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        root,
+        huxley_orgs::OrgKind::Provider,
+        &unique("Scan MSP"),
+    )
+    .await
+    .unwrap()
+    .id;
+    let client = huxley_orgs::create(
+        &mut tx,
+        &ctx,
+        msp,
+        huxley_orgs::OrgKind::Client,
+        &unique("Scan client"),
+    )
+    .await
+    .unwrap()
+    .id;
+    tx.commit().await.unwrap();
+    client
 }
 
 async fn device(pools: &TestPools, org: Uuid) -> DeviceIdentity {
@@ -190,7 +221,7 @@ impl Gw {
 #[allow(clippy::too_many_lines)] // one scan's whole life, in order
 async fn results_arrive_in_pieces_and_the_scan_is_announced_once() {
     let Some(pools) = pools().await else { return };
-    let org = ensure_root(&pools).await;
+    let org = client(&pools).await;
     let gw = Gw {
         db: gateway_pool(),
         device: device(&pools, org).await,
@@ -379,7 +410,7 @@ async fn results_arrive_in_pieces_and_the_scan_is_announced_once() {
 #[tokio::test]
 async fn the_gateway_role_can_only_add_results() {
     let Some(pools) = pools().await else { return };
-    let org = ensure_root(&pools).await;
+    let org = client(&pools).await;
     let gw = Gw {
         db: gateway_pool(),
         device: device(&pools, org).await,

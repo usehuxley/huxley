@@ -11,25 +11,26 @@
 # iproute2, util-linux and python3, and for SNMP snmpsim (`pip install
 # snmpsim cryptography`; set SNMPSIM to its snmpsim-command-responder if
 # it isn't on the PATH, and HUXLEY_DISCOVERY_LAB_SNMP_REQUIRED=1 to fail
-# without it). CI runs it (ci.yml). The LAN, 10.157.0.0/24 on a bridge in
-# the scanner's namespace:
+# without it). CI runs it (ci.yml). The LAN, 10.157.0.0/24 and fd57::/64
+# on a bridge in the scanner's namespace:
 #
-#   10.157.0.1    the scanner (ICMP allowed for its group)
+#   10.157.0.1    the scanner (ICMP allowed for its group), and fd57::1
 #   10.157.0.10   a web server (python's http.server on 80: "SimpleHTTP",
 #                 titled "Directory listing for /")
 #   10.157.0.11   a TCP listener on 22
 #   10.157.0.12   answers ping and ARP only
 #   10.157.0.13   a switch over SNMP v2c and v3 (snmpsim, lab-switch.snmprec)
 #   10.157.0.14   the same switch over SNMP v3 only (SHA-256, AES-128)
+#   fd57::13      the same switch over IPv6 only (no IPv4 address)
 #   10.157.0.20   mDNS, SSDP and NetBIOS services (discovery-lab-services.py)
 #   10.157.0.200  a web server and the same services, outside the job's
 #                 networks
 #
-# The job covers 10.157.0.0/25, so 10.157.0.200 must not be found (its
-# multicast answers reach the scanner, and are dropped), and the scanner's
-# own address isn't a host. Its SNMP credentials, in order: a wrong
-# community, the right one, and the v3 user, so .13 answers the second and
-# .14 the third.
+# The job covers 10.157.0.0/25 and fd57::/120, so 10.157.0.200 must not be
+# found (its multicast answers reach the scanner, and are dropped), and the
+# scanner's own addresses aren't hosts. Its SNMP credentials, in order: a wrong
+# community, the right one, and the v3 user, so .13 and fd57::13 answer the
+# second and .14 the third.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -53,19 +54,21 @@ fi
 
 binary="$2"
 net=10.157.0
+net6=fd57:
 children=()
 trap 'kill "${children[@]}" 2>/dev/null || true' EXIT
 
 ip link set lo up
 ip link add br0 type bridge mcast_snooping 0
 ip addr add "$net.1/24" dev br0
+ip addr add "$net6:1/64" dev br0 nodad
 ip link set br0 up
 # Group 0 is the only one mapped in this user namespace: the scanner's.
 sysctl -qw net.ipv4.ping_group_range="0 0"
 
 # A host: a namespace of its own (kept by a sleeping process), on the
 # bridge. Prints the process id to run things in it with nsenter.
-host() { # name last-octet
+host() { # name last-octet (or none: IPv6 only)
     unshare --net sleep infinity &
     local pid=$!
     children+=("$pid")
@@ -73,10 +76,14 @@ host() { # name last-octet
     ip link add "p-$1" type veth peer name "v-$1"
     ip link set "v-$1" netns "$pid"
     ip link set "p-$1" master br0 up
-    nsenter -t "$pid" -n ip addr add "$net.$2/24" dev "v-$1"
+    [ "$2" = none ] || nsenter -t "$pid" -n ip addr add "$net.$2/24" dev "v-$1"
     nsenter -t "$pid" -n ip link set "v-$1" up
     nsenter -t "$pid" -n ip link set lo up
     pids[$1]=$pid
+}
+# An IPv6 address for a host, on the same bridge.
+host6() { # name last-group
+    nsenter -t "${pids[$1]}" -n ip addr add "$net6:$2/64" dev "v-$1" nodad
 }
 declare -A pids
 host web 10
@@ -88,6 +95,10 @@ snmp_expect=""
 if [ -n "${SNMPSIM_BIN:-}" ]; then
     host snmp 13
     host snmp3 14
+    # The same switch over IPv6 only, in a namespace with no IPv4 address,
+    # so only the IPv6 sweep can find it.
+    host snmp6 none
+    host6 snmp6 13
     data=$(mktemp -d)
     cp scripts/discovery-lab/lab-switch.snmprec "$data/"
     v3=(--v3-user=huxley --v3-auth-key=lab-auth-key --v3-auth-proto=SHA256
@@ -106,6 +117,7 @@ sys.exit(main())' --data-dir="$data" --cache-dir="$data" "${v3[@]}" \
         children+=("$!")
     }
     snmpsim "${pids[snmp]}" --agent-udpv4-endpoint=10.157.0.13:161
+    snmpsim "${pids[snmp6]}" "--agent-udpv6-endpoint=[$net6:13]:161"
     snmpsim "${pids[snmp3]}" --agent-udpv4-endpoint=10.157.0.14:161 --v3-only
     export HUXLEY_DISCOVERY_LAB_SNMP='[
       ["snmp-1", {"version": "v2c", "community": "not-this-one"}],
@@ -114,6 +126,7 @@ sys.exit(main())' --data-dir="$data" --cache-dir="$data" "${v3[@]}" \
                   "authProtocol": "sha256", "authKey": "lab-auth-key",
                   "privProtocol": "aes128", "privKey": "lab-priv-key", "context": "lab-switch"}]]'
     snmp_expect=",$net.13~lab-switch,$net.13@snmp-2,$net.14~lab-switch,$net.14@snmp-3"
+    snmp_expect+=",[$net6:13]~lab-switch,[$net6:13]@snmp-2"
 fi
 
 empty=$(mktemp -d)
@@ -139,9 +152,9 @@ done
 # snmpsim takes a moment to load its data.
 sleep 3
 
-echo "== scanning $net.0/25 from $net.1"
-HUXLEY_DISCOVERY_LAB_NETS="$net.0/25" \
-HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10^Directory listing for /,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1$snmp_expect" \
+echo "== scanning $net.0/25 and $net6:/120 from $net.1 and $net6:1"
+HUXLEY_DISCOVERY_LAB_NETS="$net.0/25,$net6:/120" \
+HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10^Directory listing for /,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1,![$net6:1]$snmp_expect" \
     "$binary" scan::tests::lab --ignored --exact --nocapture --test-threads=1
 rmdir "$empty"
 [ -n "${data:-}" ] && rm -rf "$data"

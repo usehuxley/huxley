@@ -7398,6 +7398,9 @@ export interface paths {
 		 *     organization). The device scans only the parts of `ranges` its own
 		 *     config allows, and reports the rest as refused. Once it has finished,
 		 *     `discovery.scan_finished` is raised and the results are reconciled.
+		 *     The `snmp` method needs `snmpItems`, with the same checks as a
+		 *     profile's: SNMP vault items of the device's organization or its
+		 *     provider, each needing `vault:reveal` where it is.
 		 */
 		post: operations['create_discovery_scan'];
 		delete?: never;
@@ -32365,6 +32368,12 @@ export interface components {
 			 * @description Default 25.
 			 */
 			ratePps?: number | null;
+			/**
+			 * @description For the `snmp` method without a profile: up to 4 SNMP vault items
+			 *     (kind `snmp`) of the device's organization or its provider, tried
+			 *     in order. A profile's scan uses the profile's instead.
+			 */
+			snmpItems?: string[];
 			/** @description Default: the usual 14 (remote access, web, file sharing, printing). */
 			tcpPorts?: number[];
 		};

@@ -13,7 +13,8 @@
 //! piece is in, `discovery.scan_finished` is raised (once), and the
 //! `huxley/network-discovery` pack reconciles it.
 //!
-//! A profile's SNMP credentials (slice D5) are revealed for each scan
+//! A scan's SNMP credentials (slice D5: its profile's, or a direct
+//! scan's own `snmpItems`) are revealed for each scan
 //! (each reveal logged and audited by the vault, never the value), sealed
 //! to the collector's own key and bound to the scan, and kept sealed until
 //! the device takes the job ([`snmp_secrets`]). The job names their slots
@@ -157,6 +158,11 @@ pub struct NewScan {
     pub max_duration_secs: Option<u32>,
     #[serde(default)]
     pub profile_id: Option<Uuid>,
+    /// For the `snmp` method without a profile: up to 4 SNMP vault items
+    /// (kind `snmp`) of the device's organization or its provider, tried
+    /// in order. A profile's scan uses the profile's instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snmp_items: Vec<Uuid>,
 }
 
 /// A scan, as the API shows it.
@@ -409,15 +415,48 @@ async fn create_with(
     };
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let scan_id = huxley_core::new_id();
-    let snmp = if methods.contains(&Method::Snmp) {
-        let profile = new.profile_id.ok_or_else(|| {
-            invalid("SNMP needs a profile with SNMP credentials: scan a profile instead")
-        })?;
-        let items: Vec<Uuid> =
-            sqlx::query_scalar("SELECT unnest(snmp_items) FROM discovery_profiles WHERE id = $1")
+    let snmp_on = methods.contains(&Method::Snmp);
+    if !new.snmp_items.is_empty() {
+        if new.profile_id.is_some() {
+            return Err(invalid(
+                "a profile's scan uses the profile's SNMP credentials: leave snmpItems out",
+            ));
+        }
+        if !snmp_on {
+            return Err(invalid("SNMP credentials need the snmp method"));
+        }
+        if new.snmp_items.len() > scan::MAX_SNMP {
+            return Err(invalid(format!(
+                "a scan has at most {} SNMP credentials",
+                scan::MAX_SNMP
+            )));
+        }
+        if new
+            .snmp_items
+            .iter()
+            .enumerate()
+            .any(|(i, a)| new.snmp_items[..i].contains(a))
+        {
+            return Err(invalid("an SNMP credential is listed twice"));
+        }
+    }
+    let snmp = if snmp_on {
+        let items: Vec<Uuid> = match new.profile_id {
+            Some(profile) => {
+                sqlx::query_scalar(
+                    "SELECT unnest(snmp_items) FROM discovery_profiles WHERE id = $1",
+                )
                 .bind(profile)
                 .fetch_all(&mut *conn)
-                .await?;
+                .await?
+            }
+            None if new.snmp_items.is_empty() => {
+                return Err(invalid(
+                    "SNMP needs at least one SNMP credential from the vault: add one to snmpItems, or leave SNMP out",
+                ));
+            }
+            None => new.snmp_items.clone(),
+        };
         let reason = format!(
             "Network discovery scan {scan_id} by {}{}",
             device.hostname,
@@ -549,10 +588,11 @@ struct SnmpSealed {
     sealed: Sealed,
 }
 
-/// Reveals a profile's SNMP credentials (each reveal logged and audited
-/// with `reason`), checks each is an SNMP item of the scan's organization
-/// or its provider, and seals them to the collector's key, bound to the
-/// scan. Slots are `snmp-1` to `snmp-4`, in the profile's order. Also says
+/// Reveals a scan's SNMP credentials, its profile's or a direct scan's own
+/// (each reveal logged and audited with `reason`), checks each is an SNMP
+/// item of the scan's organization or its provider, and seals them to the
+/// collector's key, bound to the scan. Slots are `snmp-1` to `snmp-4`, in
+/// the order given. Also says
 /// which slot to try first where one answered before.
 async fn snmp_secrets(
     conn: &mut PgConnection,
@@ -563,7 +603,7 @@ async fn snmp_secrets(
 ) -> RegistryResult<SnmpSealed> {
     if items.is_empty() {
         return Err(invalid(
-            "the profile uses SNMP but has no SNMP credentials: add one from the vault",
+            "the scan uses SNMP but has no SNMP credentials: add one from the vault",
         ));
     }
     let provider = crate::policy::provider_of(&mut *conn, to.org_id).await.ok();
@@ -757,6 +797,7 @@ fn new_scan(
         rate_pps: u32::try_from(p.rate_pps).ok(),
         max_duration_secs: u32::try_from(p.max_duration_secs).ok(),
         profile_id: Some(profile_id),
+        snmp_items: Vec::new(),
     }
 }
 
