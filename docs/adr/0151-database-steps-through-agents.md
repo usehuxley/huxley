@@ -81,6 +81,7 @@ max_lifetime_secs = 900    # longest a tunnel lives
 - An entry is `name:port`, `ip:port` or `cidr:port`. A name entry matches only the same name requested (case-insensitive); the agent resolves it with the LAN's DNS. An IP or CIDR entry matches the request's literal address, or every address a requested name resolves to.
 - Resolved addresses that are loopback, link-local or the agent's own addresses are refused unless an entry names them as an IP literal, so a broad name entry can't reach services on the device itself.
 - No `[tunnels]` section means no tunnels: the agent doesn't open the control stream at all, and ignores any pushed allowlist.
+- On each gateway connection the agent opens the control stream only after the first heartbeat answer, which says whether Huxley has its tunnels switched on (sc-395). Before that it would refuse every open as switched off, and a step that found the new connection in `agent_tunnel_presence` would fail `disabled`.
 
 ### A pushed allowlist, signed by the org root (decided)
 
