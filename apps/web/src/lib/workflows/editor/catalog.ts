@@ -395,6 +395,14 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.team.leads',
+		label: 'Find someone’s team leads',
+		description: 'The leads of a person’s teams, as recipients.',
+		group: 'Data',
+		template: { with: { user_id: '' } },
+		fields: [{ path: 'with.user_id', label: 'Person', kind: 'expression', hint: 'A user’s ID' }]
+	},
+	{
 		type: 'core.contact.upsert',
 		label: 'Add or update a contact',
 		description: 'Update the contact with this email (or external id), or add them.',
@@ -1183,6 +1191,51 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.contract.get',
+		label: 'Get an agreement',
+		description: 'Read an agreement: its status, term, allowances and lines.',
+		group: 'Data',
+		module: 'contracts',
+		template: { with: { agreement_id: '' } },
+		fields: [
+			{
+				path: 'with.agreement_id',
+				label: 'Agreement',
+				kind: 'expression',
+				hint: 'The agreement’s ID'
+			}
+		]
+	},
+	{
+		type: 'core.contract.usage',
+		label: 'Agreement usage',
+		description: 'The time that fell under an agreement in a period, and its totals.',
+		group: 'Data',
+		module: 'contracts',
+		template: { with: { agreement_id: '' } },
+		fields: [
+			{
+				path: 'with.agreement_id',
+				label: 'Agreement',
+				kind: 'expression',
+				hint: 'The agreement’s ID'
+			},
+			{
+				path: 'with.from',
+				label: 'From',
+				kind: 'expression',
+				hint: 'YYYY-MM-DD (default: the start of this month)'
+			},
+			{ path: 'with.to', label: 'To', kind: 'expression', hint: 'YYYY-MM-DD (default: today)' },
+			{
+				path: 'with.approved_only',
+				label: 'Only approved time',
+				kind: 'expression',
+				hint: 'true or false'
+			}
+		]
+	},
+	{
 		type: 'core.kb.embed',
 		label: 'Embed articles',
 		description:
@@ -1395,6 +1448,57 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.billing.run',
+		label: 'Run billing',
+		description: 'Draft invoices for what’s billable in a period.',
+		group: 'Actions',
+		module: 'billing',
+		template: { with: {} },
+		fields: [
+			{
+				path: 'with.from',
+				label: 'From',
+				kind: 'expression',
+				hint: 'YYYY-MM-DD (default: the start of this month)'
+			},
+			{ path: 'with.to', label: 'To', kind: 'expression', hint: 'YYYY-MM-DD (default: today)' },
+			{
+				path: 'with.client_ids',
+				label: 'Only these clients',
+				kind: 'list',
+				hint: 'Organization IDs'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Provider',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
+		type: 'core.invoice.submit_for_review',
+		label: 'Submit an invoice for review',
+		description: 'Send a draft invoice to its review workflow.',
+		group: 'Actions',
+		module: 'billing',
+		template: { with: { invoice_id: '' } },
+		fields: [
+			{ path: 'with.invoice_id', label: 'Invoice', kind: 'expression', hint: 'The invoice’s ID' }
+		]
+	},
+	{
+		type: 'core.invoice.request_sync',
+		label: 'Send an invoice to accounting',
+		description: 'Sync an approved invoice to the accounting system.',
+		group: 'Actions',
+		module: 'billing',
+		template: { with: { invoice_id: '' } },
+		fields: [
+			{ path: 'with.invoice_id', label: 'Invoice', kind: 'expression', hint: 'The invoice’s ID' }
+		]
+	},
+	{
 		type: 'core.expense.read_receipt',
 		label: "Read an expense's receipt",
 		description:
@@ -1448,6 +1552,45 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.remote_number', label: 'Number there', kind: 'expression' },
 			{ path: 'with.remote_url', label: 'Link (https)', kind: 'expression' },
 			{ path: 'with.error', label: 'Why it failed', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.expense.request_sync',
+		label: 'Send an expense report to accounting',
+		description:
+			'Send an approved expense report to the accounting system as a bill to the person.',
+		group: 'Actions',
+		module: 'expenses',
+		template: { with: { report_id: '' } },
+		fields: [
+			{
+				path: 'with.report_id',
+				label: 'Report',
+				kind: 'expression',
+				hint: 'The expense report’s ID'
+			}
+		]
+	},
+	{
+		type: 'core.expense.import_card_transactions',
+		label: 'Import card charges',
+		description: 'Import company card transactions, for example from a bank integration.',
+		group: 'Actions',
+		module: 'expenses',
+		template: { with: { rows: [] } },
+		fields: [
+			{
+				path: 'with.rows',
+				label: 'Charges',
+				kind: 'json',
+				hint: 'A list of { posted_on, description, amount, merchant, currency, card_last4, external_id, user_id }'
+			},
+			{
+				path: 'with.org_id',
+				label: 'MSP',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
 		]
 	},
 	{

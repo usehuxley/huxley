@@ -156,6 +156,8 @@ A new rate takes over from its day; earlier mileage keeps the rate that applied 
 
 Expense approval and receipt reading run through built-in packs. The **Expense approval** pack's **Approve expense reports** workflow asks for the decision, and **Tell people how their expense report went** tells the person; change either in the workflow editor. Huxley installs both at the top organization, with their triggers on, when **Expenses** is turned on. If one has been taken away since, the **Expenses** page says it isn't set up (for example **Expense approval isn't set up**), and people who can install packs click **Install** there to put it back. Receipt reading uses your organization's AI provider (see [AI](ai.md)). See [Packs](packs.md#built-in-packs).
 
+To send approved reports to accounting without a click, add a workflow on `expense_report.approved` with the **Send an expense report to accounting** step (`core.expense.request_sync`, `report_id: {{ inputs.reportId }}`).
+
 To make someone an approver, make them a lead of the person's team (see [Workforce](workforce.md)).
 
 ### Permissions
@@ -175,6 +177,7 @@ To make someone an approver, make them a lead of the person's team (see [Workfor
 - Approval: `expense_report.submitted`, `expense_report.approved`, `expense_report.changes_requested`, `expense_report.rejected` (the decisions have the report's `reference`, `title`, `userId`, the approver as `by` and their `comment`). The `core.expense.report_decide` step records a decision.
 - Paying back: `expense_report.sync_requested` (for the sync packs), `expense_report.synced`, `expense_report.sync_failed`, `expense_report.reimbursed`. Sync packs report back with `core.expense.sync_result`.
 - Card charges: `card_transactions.imported` carries how many were imported and matched.
+- Steps: `core.expense.request_sync` sends an approved report to accounting (for example from `expense_report.approved`, to send them all without a click); `core.expense.import_card_transactions` imports card charges from a bank integration's workflow; `core.team.leads` finds a person's team leads, for a second approver or another fallback.
 
 ### API
 

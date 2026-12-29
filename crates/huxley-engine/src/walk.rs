@@ -573,6 +573,14 @@ impl<'a> Walker<'a> {
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
             | Step::MarketingProcessBounce(_)
+            | Step::ContractUsage(_)
+            | Step::ContractGet(_)
+            | Step::TeamLeads(_)
+            | Step::ExpenseImportCardTransactions(_)
+            | Step::ExpenseRequestSync(_)
+            | Step::BillingRun(_)
+            | Step::InvoiceSubmitForReview(_)
+            | Step::InvoiceRequestSync(_)
             | Step::StorefrontDraftQuote(_)
             | Step::SalesFollowUps(_)
             | Step::QuoteCreateDraft(_)
@@ -1265,6 +1273,14 @@ fn with_block(step: &Step) -> Json {
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
         Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
+        Step::ContractUsage(s) => serde_json::to_value(&s.usage),
+        Step::ContractGet(s) => serde_json::to_value(&s.agreement),
+        Step::TeamLeads(s) => serde_json::to_value(&s.user),
+        Step::ExpenseImportCardTransactions(s) => serde_json::to_value(&s.import),
+        Step::ExpenseRequestSync(s) => serde_json::to_value(&s.report),
+        Step::BillingRun(s) => serde_json::to_value(&s.run),
+        Step::InvoiceSubmitForReview(s) => serde_json::to_value(&s.invoice),
+        Step::InvoiceRequestSync(s) => serde_json::to_value(&s.invoice),
         Step::StorefrontDraftQuote(s) => serde_json::to_value(&s.request),
         Step::SalesFollowUps(s) => serde_json::to_value(&s.follow_ups),
         Step::QuoteCreateDraft(s) => serde_json::to_value(&s.quote),

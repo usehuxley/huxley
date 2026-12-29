@@ -493,3 +493,167 @@ async fn workflows_make_and_change_sales_records() {
         .unwrap_err();
     assert_eq!(err["kind"], "module_disabled", "{err}");
 }
+
+// ---- 6c: billing, expenses and agreements ----
+
+#[tokio::test]
+async fn finance_steps_work_from_a_client_run() {
+    let Some(h) = harness(
+        "hooks_finance",
+        &["crm", "servicedesk", "contracts", "billing", "expenses"],
+    )
+    .await
+    else {
+        return;
+    };
+    // An agreement at the client: announced, read, and its usage.
+    let today = time::OffsetDateTime::now_utc().date();
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&h.pools.app, &OrgScope::System).await.unwrap();
+    let input: huxley_contracts::agreements::AgreementInput = serde_json::from_value(json!({
+        "name": "Managed services", "kind": "time_materials", "status": "active",
+        "startsOn": (today - time::Duration::days(30)).to_string(),
+    }))
+    .unwrap();
+    let agreement = huxley_contracts::agreements::create(&mut tx, &ctx, h.client, &input)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (_, _, payload) = h.event("contract.created", agreement.id).await;
+    assert_eq!(payload["name"], "Managed services");
+    let got = h
+        .step(
+            h.client,
+            "core.contract.get",
+            json!({ "agreement_id": agreement.id }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(got["name"], "Managed services", "{got}");
+    let usage = h
+        .step(
+            h.client,
+            "core.contract.usage",
+            json!({ "agreement_id": agreement.id }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(usage["coveredMinutes"], 0, "{usage}");
+    let err = h
+        .step(
+            h.other,
+            "core.contract.get",
+            json!({ "agreement_id": agreement.id }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    // A draft invoice at the client: it can go for review, but not to
+    // accounting until it's approved.
+    let invoice = Uuid::now_v7();
+    sqlx::query("INSERT INTO billing_invoices (id, org_id) VALUES ($1, $2)")
+        .bind(invoice)
+        .bind(h.client)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO billing_invoice_lines (id, invoice_id, org_id, position, kind, description, quantity, unit_price) \
+         VALUES ($1, $2, $3, 0, 'time', 'Support', 2, 100)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(invoice)
+    .bind(h.client)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    h.step(
+        h.client,
+        "core.invoice.submit_for_review",
+        json!({ "invoice_id": invoice }),
+    )
+    .await
+    .unwrap();
+    let err = h
+        .step(
+            h.client,
+            "core.invoice.request_sync",
+            json!({ "invoice_id": invoice }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "conflict", "{err}");
+
+    // A billing run with nothing to bill: announced all the same.
+    let run = h
+        .step(h.client, "core.billing.run", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(run["invoices"], 0, "{run}");
+    let run_id: Uuid = run["id"].as_str().unwrap().parse().unwrap();
+    let (_, _, payload) = h.event("billing_run.completed", run_id).await;
+    assert_eq!(payload["invoices"], 0);
+
+    // Card charges, imported for the client's MSP… once.
+    let rows = json!({ "rows": [{ "posted_on": "2099-01-02", "description": "Taxi", "amount": "12.50",
+                                   "currency": "USD", "external_id": "bank-1" }] });
+    let imported = h
+        .step(
+            h.client,
+            "core.expense.import_card_transactions",
+            rows.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(imported["imported"], 1, "{imported}");
+    let again = h
+        .step(h.client, "core.expense.import_card_transactions", rows)
+        .await
+        .unwrap();
+    assert_eq!(again["skipped"], 1, "{again}");
+
+    // Team leads, not the person.
+    let (ann, lead) = (Uuid::now_v7(), Uuid::now_v7());
+    for (id, name) in [(ann, "Ann"), (lead, "Lee")] {
+        sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, $3)")
+            .bind(id)
+            .bind(format!("{}@example.com", id.simple()))
+            .bind(name)
+            .execute(&h.pools.owner)
+            .await
+            .unwrap();
+    }
+    let team = Uuid::now_v7();
+    sqlx::query("INSERT INTO teams (id, name) VALUES ($1, $2)")
+        .bind(team)
+        .bind(unique("Field"))
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO team_members (team_id, user_id, lead) VALUES ($1, $2, true), ($1, $3, true)",
+    )
+    .bind(team)
+    .bind(ann)
+    .bind(lead)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let leads = h
+        .step(h.client, "core.team.leads", json!({ "user_id": ann }))
+        .await
+        .unwrap();
+    assert_eq!(
+        leads["recipients"],
+        json!([format!("user:{lead}")]),
+        "{leads}"
+    );
+
+    h.module("billing", false).await;
+    let err = h
+        .step(h.client, "core.billing.run", json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "module_disabled", "{err}");
+}
