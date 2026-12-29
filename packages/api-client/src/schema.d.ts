@@ -13659,6 +13659,42 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/platform/backup/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Queues a test restore of the newest backup now (Test Restore Now); a
+		 *     scheduler process starts it within seconds.
+		 */
+		post: operations['run_backup_test'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/platform/backup/tests': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations['list_backup_tests'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/platform/email': {
 		parameters: {
 			query?: never;
@@ -23821,12 +23857,21 @@ export interface components {
 			recipients?: string[];
 			/** @description Five-field cron, such as `0 2 * * *` (02:00 every day). */
 			schedule: string;
+			/**
+			 * @description Restore the newest backup into a scratch database on
+			 *     `test_schedule`, to check it can be (sc-328). Backups are then
+			 *     encrypted to a key Huxley holds too ([`test_restore`]).
+			 */
+			testRestores?: boolean;
+			/** @description Five-field cron for test restores, in `timezone`. */
+			testSchedule?: string;
 			/** @description IANA time zone the schedule is in. */
 			timezone: string;
 		};
 		/** @description Settings and where backups stand. */
 		BackupState: {
 			active?: components['schemas']['BackupRun'] | null;
+			activeTest?: components['schemas']['BackupTestRun'] | null;
 			/**
 			 * @description Where backups can go: the root organization's storage integrations
 			 *     and their connections.
@@ -23834,14 +23879,55 @@ export interface components {
 			choices: components['schemas']['BackupDestination'][];
 			lastFailure?: components['schemas']['BackupRun'] | null;
 			lastSuccess?: components['schemas']['BackupRun'] | null;
+			lastTest?: components['schemas']['BackupTestRun'] | null;
 			/**
 			 * Format: date-time
 			 * @description When the schedule next backs up (none: off).
 			 */
 			nextRunAt?: string | null;
 			settings: components['schemas']['BackupSettings'];
+			/**
+			 * Format: date-time
+			 * @description When the next test restore is (none: off).
+			 */
+			testNextRunAt?: string | null;
 			/** Format: date-time */
 			updatedAt: string;
+		};
+		/** @description A test restore. */
+		BackupTestRun: {
+			/**
+			 * Format: uuid
+			 * @description The backup restored.
+			 */
+			backupId?: string | null;
+			/** @description The destination it was downloaded from. */
+			destination?: string | null;
+			/**
+			 * Format: int32
+			 * @description Earlier backups an incremental one's files were read from.
+			 */
+			earlier?: number | null;
+			error?: string | null;
+			fileName?: string | null;
+			/** Format: int32 */
+			files?: number | null;
+			/** Format: date-time */
+			finishedAt?: string | null;
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			queuedAt: string;
+			/** Format: int64 */
+			rows?: number | null;
+			/** Format: date-time */
+			startedAt?: string | null;
+			/** @description `queued`, `running`, `succeeded` or `failed`. */
+			status: string;
+			/** Format: int32 */
+			tables?: number | null;
+			/** @description `schedule` or `manual`. */
+			trigger: string;
 		};
 		/** @description A backup's upload to one destination. */
 		BackupUpload: {
@@ -69108,6 +69194,63 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['BackupRun'][];
+				};
+			};
+		};
+	};
+	run_backup_test: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupTestRun'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_backup_tests: {
+		parameters: {
+			query?: {
+				/** @description At most this many (default 50). */
+				limit?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BackupTestRun'][];
 				};
 			};
 		};

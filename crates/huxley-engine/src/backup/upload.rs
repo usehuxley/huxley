@@ -54,6 +54,39 @@ async fn send_retried<'a>(
     }
 }
 
+/// Downloads `key` from `bucket`: its bytes as they arrive, down a channel
+/// (a read that fails sends its error last).
+pub(super) async fn download(
+    egress: &Egress,
+    target: &Target,
+    bucket: &str,
+    key: &str,
+) -> Result<mpsc::Receiver<Result<Bytes, String>>, String> {
+    let what = format!("{bucket}/{key}");
+    let mut response = send_retried(egress, target, &what, || {
+        Call::new(Method::GET, bucket, Some(key))
+    })
+    .await?;
+    let (tx, rx) = mpsc::channel(8);
+    tokio::spawn(async move {
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    if tx.send(Ok(chunk)).await.is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("downloading {what}: {e}"))).await;
+                    return;
+                }
+            }
+        }
+    });
+    Ok(rx)
+}
+
 fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
     let start = text.find(open)? + open.len();
     let end = text[start..].find(close)? + start;
