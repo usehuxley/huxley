@@ -8,6 +8,7 @@
 	import { enhance } from '$app/forms';
 	import type { components } from '@usehuxley/api-client';
 	import { Badge, Button, Field, Input, Select } from '@usehuxley/ui';
+	import CaBundleField from './CaBundleField.svelte';
 	import RoutePicker from './RoutePicker.svelte';
 	import {
 		describeAuth,
@@ -15,6 +16,8 @@
 		fieldsFor,
 		httpTunnel,
 		profileOf,
+		TLS_CA_ONLY_SETTING,
+		TLS_CA_SETTING,
 		unverifiedTunnel,
 		VIA_SETTING
 	} from './connections.ts';
@@ -136,6 +139,17 @@
 							placeholder={isSet(field.name) && sameScheme ? '••••••••' : ''}
 						/>
 					</Field>
+				{:else if field.name === TLS_CA_SETTING}
+					<CaBundleField
+						id="edit-{field.name}"
+						label={field.label}
+						hint={field.hint}
+						value={sameScheme ? settingText(field.name) : ''}
+						allowOnly={fields.some((f) => f.name === TLS_CA_ONLY_SETTING)}
+						only={sameScheme && settingText(TLS_CA_ONLY_SETTING) === 'true'}
+					/>
+				{:else if field.name === TLS_CA_ONLY_SETTING}
+					<!-- In the CA Certificate field. -->
 				{:else if field.name === VIA_SETTING}
 					<Field label={field.label} for="edit-{field.name}" hint={field.hint}>
 						<RoutePicker

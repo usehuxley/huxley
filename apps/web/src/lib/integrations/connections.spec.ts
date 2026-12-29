@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	certificateCount,
 	connectionFromForm,
+	customCa,
 	fieldsFor,
 	httpTunnel,
 	profileOf,
@@ -136,12 +138,16 @@ describe('connections', () => {
 		expect(fieldsFor({ type: 'bearer' }, graphql).map((f) => f.name)).toEqual([
 			'token',
 			'via',
-			'allow_http_over_tunnel'
+			'allow_http_over_tunnel',
+			'tls_ca',
+			'tls_ca_only'
 		]);
-		// With no authentication, only the route.
+		// With no authentication, only the route and the CA.
 		expect(fieldsFor(undefined, graphql).map((f) => f.name)).toEqual([
 			'via',
-			'allow_http_over_tunnel'
+			'allow_http_over_tunnel',
+			'tls_ca',
+			'tls_ca_only'
 		]);
 		// Not for OpenAPI integrations.
 		expect(fieldsFor({ type: 'bearer' }, profileOf({})).map((f) => f.name)).toEqual(['token']);
@@ -153,6 +159,18 @@ describe('connections', () => {
 		expect(connectionFromForm(form, { type: 'bearer' }, graphql).settings).toEqual({
 			via: 'agent:d1'
 		});
+		// A private CA (sc-418), and only it.
+		const pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+		form.set('field.tls_ca', `  ${pem}\n`);
+		form.set('field.tls_ca_only', 'true');
+		expect(connectionFromForm(form, { type: 'bearer' }, graphql).settings).toEqual({
+			via: 'agent:d1',
+			tls_ca: pem,
+			tls_ca_only: 'true'
+		});
+		expect(certificateCount(`${pem}\n${pem}`)).toBe(2);
+		expect(certificateCount('')).toBe(0);
+		expect(customCa({ tls_ca: pem }) && !customCa({ tls_ca: '' }) && !customCa(null)).toBe(true);
 		expect(httpTunnel({ via: 'agent:d1', allow_http_over_tunnel: 'true' })).toBe(true);
 		expect(httpTunnel({ allow_http_over_tunnel: true })).toBe(false);
 	});

@@ -429,6 +429,34 @@ fn check_graphql_route(
             "true or false",
         ));
     }
+    let ca_field = format!("settings.{}", crate::graphql::TLS_CA_SETTING);
+    match input.settings.get(crate::graphql::TLS_CA_SETTING) {
+        None | Some(Json::Null) => {}
+        Some(Json::String(pem)) if pem.trim().is_empty() => {}
+        Some(Json::String(pem)) => {
+            crate::database::check_ca(pem.trim()).map_err(|m| invalid(&ca_field, m))?;
+        }
+        Some(_) => return Err(invalid(&ca_field, "PEM certificates, as text")),
+    }
+    if let Some(value) = input.settings.get(crate::graphql::TLS_CA_ONLY_SETTING)
+        && !matches!(value, Json::Bool(_) | Json::Null)
+        && !value
+            .as_str()
+            .is_some_and(|v| matches!(v.trim(), "" | "true" | "false"))
+    {
+        return Err(invalid(
+            &format!("settings.{}", crate::graphql::TLS_CA_ONLY_SETTING),
+            "true or false",
+        ));
+    }
+    if opt_out_on(&settings, crate::graphql::TLS_CA_ONLY_SETTING)
+        && crate::graphql::tls_ca(&settings).is_none()
+    {
+        return Err(invalid(
+            &format!("settings.{}", crate::graphql::TLS_CA_ONLY_SETTING),
+            "trusting only the connection's CA needs a CA bundle: give one, or turn this off",
+        ));
+    }
     if via.is_some() {
         let url = input
             .base_url
@@ -461,7 +489,8 @@ fn opt_out_on(settings: &Json, setting: &str) -> bool {
 }
 
 /// Audits each tunnel opt-out that changes between `before` and `after`
-/// (`connection.tunnel_opt_out_set`, with `allowed` true or false).
+/// (`connection.tunnel_opt_out_set`, with `allowed` true or false), and
+/// the connection's own CA ([`audit_ca`]).
 async fn audit_opt_outs(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -490,6 +519,57 @@ async fn audit_opt_outs(
         .await
         .map_err(db)?;
     }
+    audit_ca(conn, ctx, org_id, id, before, after).await
+}
+
+/// A connection's own CA bundle and whether it's the only one trusted, as
+/// the audit log shows it: whether one is set, how many certificates, and
+/// its SHA-256 (never the bundle).
+fn ca_state(settings: &Json) -> (Option<String>, bool) {
+    let pem = settings
+        .get(crate::database::TLS_CA_SETTING)
+        .and_then(Json::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned);
+    (
+        pem,
+        opt_out_on(settings, crate::graphql::TLS_CA_ONLY_SETTING),
+    )
+}
+
+/// Audits a change to the connection's own CA (sc-418): set, replaced or
+/// removed, or "only this CA" turned on or off (`connection.tls_ca_set`).
+async fn audit_ca(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    id: Uuid,
+    before: &Json,
+    after: &Json,
+) -> ConnectionResult<()> {
+    let (was, now) = (ca_state(before), ca_state(after));
+    if was == now {
+        return Ok(());
+    }
+    let (pem, only) = now;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("connection.tls_ca_set")
+            .org(org_id)
+            .target("connection", id)
+            .details(json!({
+                "set": pem.is_some(),
+                "only": only,
+                "certificates": pem.as_deref().and_then(|p| crate::database::check_ca(p).ok()),
+                "sha256": pem.as_deref().map(crate::database::ca_fingerprint),
+                "previousSha256": was.0.as_deref().map(crate::database::ca_fingerprint),
+                "via": after.get(crate::database::VIA_SETTING).cloned().unwrap_or(Json::Null),
+            })),
+    )
+    .await
+    .map_err(db)?;
     Ok(())
 }
 

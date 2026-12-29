@@ -28,8 +28,10 @@ zeroize.workspace = true
 time.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
+x509-parser.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 proptest.workspace = true
 huxley-crypto = { workspace = true, features = ["testing"] }
 huxley-db = { workspace = true, features = ["testing"] }
