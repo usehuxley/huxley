@@ -48,7 +48,9 @@ struct Facts<'a> {
     scopes: &'a [String],
     tenancy: Option<Tenancy>,
     storage: Option<CredentialStorage>,
-    status: NodeStatus,
+    /// Set when the record says (an agent device's status); otherwise a
+    /// new node is active and an existing one keeps its status.
+    status: Option<NodeStatus>,
     last_used_at: Option<OffsetDateTime>,
     asset_id: Option<Uuid>,
     vendor_id: Option<Uuid>,
@@ -70,7 +72,7 @@ impl<'a> Facts<'a> {
             scopes: &[],
             tenancy: None,
             storage: None,
-            status: NodeStatus::Active,
+            status: None,
             last_used_at: None,
             asset_id: None,
             vendor_id: None,
@@ -102,7 +104,7 @@ impl Run<'_> {
             "INSERT INTO grc_access_nodes (id, org_id, source, source_ref, kind, name, auth_mechanism, privilege, \
                 granted_scopes, tenancy, credential_storage, status, last_used_at, asset_id, vendor_id, criticality, \
                 description, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12, 'active'), $13, $14, $15, $16, $17, $18) \
              ON CONFLICT (org_id, source, coalesce(source_ref, '00000000-0000-0000-0000-000000000000'::uuid)) \
                 WHERE source <> 'manual' \
              DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, \
@@ -112,7 +114,7 @@ impl Run<'_> {
                 granted_scopes = EXCLUDED.granted_scopes, \
                 tenancy = coalesce(EXCLUDED.tenancy, grc_access_nodes.tenancy), \
                 credential_storage = coalesce(EXCLUDED.credential_storage, grc_access_nodes.credential_storage), \
-                status = EXCLUDED.status, last_used_at = EXCLUDED.last_used_at, \
+                status = coalesce($12, grc_access_nodes.status), last_used_at = EXCLUDED.last_used_at, \
                 asset_id = coalesce(EXCLUDED.asset_id, grc_access_nodes.asset_id), \
                 vendor_id = coalesce(EXCLUDED.vendor_id, grc_access_nodes.vendor_id), updated_at = now() \
              RETURNING id, (xmax = 0)",
@@ -253,7 +255,6 @@ type ConnectionRow = (
     String,
     Uuid,
     bool,
-    String,
     Option<String>,
     Option<String>,
     Option<OffsetDateTime>,
@@ -286,7 +287,7 @@ pub async fn run(
 
     // Connections the organization owns, and shared ones from above.
     let connections: Vec<ConnectionRow> = sqlx::query_as(
-        "SELECT c.id, c.name, c.org_id, c.shared, c.status::text, c.auth_scheme, c.tenant_name, c.last_used_at, \
+        "SELECT c.id, c.name, c.org_id, c.shared, c.auth_scheme, c.tenant_name, c.last_used_at, \
                 i.id, i.name, v.definition -> 'authSchemes' \
            FROM connections c JOIN organizations o ON o.id = c.org_id \
            JOIN integrations i ON i.id = c.integration_id \
@@ -302,7 +303,6 @@ pub async fn run(
         name,
         owner,
         shared,
-        status,
         auth_scheme,
         tenant,
         last_used,
@@ -327,11 +327,6 @@ pub async fn run(
         } else {
             CredentialStorage::HuxleyConnection
         });
-        f.status = if status == "ready" {
-            NodeStatus::Active
-        } else {
-            NodeStatus::Disabled
-        };
         f.last_used_at = last_used;
         let desc = tenant.map(|t| format!("Works in the {t} tenant."));
         f.description = desc.as_deref();
@@ -375,11 +370,12 @@ pub async fn run(
         } else {
             CredentialStorage::LocalDevice
         });
-        f.status = if status == "active" {
+        // Pending and quarantined devices get no tasks.
+        f.status = Some(if status == "active" {
             NodeStatus::Active
         } else {
             NodeStatus::Disabled
-        };
+        });
         f.last_used_at = seen;
         f.asset_id = asset;
         let agent = run.node(f).await?;

@@ -99,7 +99,7 @@ Paths from a low-privilege node (privilege `none`, `read` or unset) to a node it
 - Each **vendor** in the organization's vendor-risk register: an `app` node with the vendor's criticality.
 - Each **CMDB asset** of type `saas_tenant` (a `tenant` node) or `application` (an `app` node).
 
-Re-importing refreshes what Huxley knows (name, auth mechanism, scopes, storage, status, last used) and keeps what people set (owner, MFA, classification, criticality, notes). Imported nodes whose source is gone are marked disabled, not deleted. People add everything else (identities, enterprise apps, data stores, federation) by hand.
+Re-importing refreshes what Huxley knows (name, auth mechanism, scopes, storage, tenancy, last used, an agent's ceiling and status) and keeps what people set (owner, MFA, classification, criticality, notes, and the status of anything but an agent). A connection that needs signing in again stays active: it still holds its secret. Imported nodes whose source is gone are marked disabled, not deleted. People add everything else (identities, enterprise apps, data stores, federation) by hand.
 
 ### Permissions and where it's shown
 

@@ -564,6 +564,31 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
         StatusCode::OK,
     )
     .await;
+    // Someone keeps the vendor out of the analysis; the import leaves it so.
+    let vendor = nodes.iter().find(|n| n["source"] == "vendor").unwrap();
+    let vendor_id = vendor["id"].as_str().unwrap().to_owned();
+    let mut body = vendor.clone();
+    for k in [
+        "id",
+        "ownerName",
+        "source",
+        "sourceRef",
+        "updatedAt",
+        "score",
+        "hub",
+        "lastUsedAt",
+    ] {
+        body.as_object_mut().unwrap().remove(k);
+    }
+    body["status"] = json!("disabled");
+    s.ok(
+        &s.tech,
+        "PUT",
+        &format!("/api/v1/grc/access-nodes/{vendor_id}"),
+        Some(body),
+        StatusCode::OK,
+    )
+    .await;
     s.exec("DELETE FROM connections WHERE id = $1", &[own])
         .await;
     let sum = s
@@ -591,6 +616,16 @@ async fn the_import_seeds_connections_agents_and_vendors_and_can_run_again() {
     assert_eq!(detail["node"]["dataClassification"], "restricted");
     // The ceiling is Huxley's to know.
     assert_eq!(detail["node"]["privilege"], "admin");
+    let detail = s
+        .ok(
+            &s.tech,
+            "GET",
+            &format!("/api/v1/grc/access-nodes/{vendor_id}"),
+            None,
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(detail["node"]["status"], "disabled");
 
     // Only risk managers import.
     let viewer = login(&s.app, &user(&s.pools, Some(("viewer", s.client))).await).await;
