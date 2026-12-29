@@ -62,6 +62,7 @@ const SPACE_OF: Record<string, string> = {
 	Standards: 'Advisory',
 	Programs: 'Advisory',
 	Risks: 'Advisory',
+	'Access Map': 'Advisory',
 	Questionnaires: 'Advisory',
 	Policies: 'Advisory',
 	'Vendor Risk': 'Advisory',

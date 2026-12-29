@@ -10,7 +10,7 @@ Compliance tracks how well an organization meets the frameworks it follows, such
 - To see compliance pages you need **view compliance** (`grc:read`). To start programs and record how controls are done you need **assess** (`grc:assess`). To keep the risk register you need **manage risks** (`risk:manage`). Technicians have all three.
 - Installing frameworks, keeping the control set and risk categories needs **manage compliance** (`grc:manage`), which administrators have.
 
-The pages are in the **Advisory** space on the rail, under **Compliance**: **Compliance Overview**, **Programs**, **Risks**, **Questionnaires**, **Policies**, **Vendor Risk**, **Policies to Read**, **Frameworks** and **Controls**.
+The pages are in the **Advisory** space on the rail, under **Compliance**: **Compliance Overview**, **Programs**, **Risks**, **Access Map**, **Questionnaires**, **Policies**, **Vendor Risk**, **Policies to Read**, **Frameworks** and **Controls**.
 
 ## Words used on this page
 
@@ -227,6 +227,40 @@ A risk can name a vendor (**About a vendor**); the vendor's **Risk** tab shows i
 
 Reading vendor risk needs `grc:read` and `vendor:read`; keeping it needs `risk:manage`.
 
+## Map access and blast radius {#access-map}
+
+**Advisory → Access Map** maps the SaaS connections, enterprise apps, identities and endpoint agents an organization depends on, what each can reach, and what a compromise of one would take with it. Choose the **Organization** at the top: your MSP or a client. Each organization has its own map.
+
+### Fill the map
+
+- Click **Import From Huxley** to add what Huxley already knows: Huxley itself (it holds every connection's credentials), each **connection** the organization uses (its own and ones shared from your MSP), the API each one reaches, each **Huxley Agent** device and the device it runs on, the vendors in its [vendor-risk register](#vendor-risk), and its **SaaS tenant** and **application** assets. The auth mechanism, OAuth scopes, credential storage, tenancy and last use come from the connection; an agent's privilege comes from its ceiling and whether its key is in a TPM. Run it again at any time: it refreshes what Huxley knows, keeps what you set (owner, MFA, classification, criticality, notes), and disables nodes whose record is gone.
+- Click **Add a Node** for anything else: identities (admins, service accounts), enterprise apps (SAML or OIDC sign-in), OAuth apps a client has consented to, tenants, systems and data stores.
+- Click **Add an Edge** (or **Add an Edge** on a node) to say how one node reaches another:
+
+| Edge | Means | A compromise of the first node… |
+|---|---|---|
+| **Can act as** | It can impersonate or sign in as the other | controls the other |
+| **Has scope on** | It holds a grant on the other, at a privilege | controls the other at **Admin** or **Owner**; with **Read** or **Write** it reaches the other's data but goes no further |
+| **Stores credential for** | It holds the other's credential | controls the other |
+| **Runs on** | An agent or app runs on a system | reaches the system at the edge's privilege (an agent allowed to run scripts: **Admin**); and whoever controls the system controls what runs on it |
+| **Federates sign-in to** | An identity provider signs users in to the other | controls the other |
+
+### What each node records
+
+**Auth Mechanism** (OAuth delegated or app-only, API key, basic, bearer token, service account, SAML or OIDC enterprise app, agent certificate, certificate, SSH key, password), **Privilege** (read, write, admin, owner), **Granted Scopes** and **Used Scopes** (granted but unused scopes count as over-privilege), **Tenancy Boundary** (single client, multi-tenant, MSP-wide), **Credential Storage** (Huxley vault, Huxley connection, vendor, local device, hardware-backed), **Credential Lifetime**, **Rotate Every** and **Last Rotated**, **Credential Expires**, **MFA / Conditional Access**, **Admin consent**, **Data Classification Reached** (public, internal, confidential, restricted), **Criticality**, **Exposed to the internet**, **Owner** and **Vendor**. Leave what you don't know as **Not recorded**: unknowns add to the score. Set **Status** to **Disabled** to keep a node out of the analysis.
+
+### Read the scores and the analysis
+
+- **Nodes** lists every node, highest risk first, with its auth, privilege, tenancy, credential storage, **Out** (its out-degree) and how much it **Reaches**. A node's **Risk Score** (0 to 100: Low, Medium, High, Critical) lists each reason with its points, such as **Static secret (API key) +15** or **Reaches every client (MSP-wide) +20**. Edges have scores too.
+- **Hubs** ranks nodes by out-degree analysis: what a compromise of each one alone reaches and controls, weighted by the value of what's reached (criticality, data classification and privilege). The top of the list is where one compromise does the most damage: MSP-wide partner connections, identity providers and Huxley itself are typical.
+- **Escalation Paths** lists ways from a node with little or no privilege to control of an admin or owner, most privilege gained first, with each step.
+- A node's page shows **If It's Compromised**: a graph of what it reaches, left to right, and each reached node with its path and whether it's controlled or only readable or writable.
+- **Simulate a Compromise** takes any set of nodes as compromised at once, for example "this laptop and the PSA key", and shows the same.
+
+Paths through sealed credentials (Huxley's vault and connections, hardware-backed keys) and identities behind MFA count as more effort, and the cheapest path is shown. Huxley alone can only read an agent's inventory: running code on a device needs your approvers' signatures, so Huxley's node doesn't reach the device.
+
+Reading the map needs `grc:read` at the organization; adding, changing and importing needs `risk:manage`. Clients don't see it in the portal.
+
 ## For administrators
 
 ### Install or import frameworks
@@ -287,9 +321,9 @@ The emails need email set up (**Settings → Email**) and the portal's address. 
 
 | Permission | Where | Allows |
 |---|---|---|
-| `grc:read` | Organization | See frameworks, controls, programs, risks, policies and questionnaires there |
+| `grc:read` | Organization | See frameworks, controls, programs, risks, the access map, policies and questionnaires there |
 | `grc:assess` | Organization | Start programs, decide applicability, record how controls are done, keep evidence, run assessments |
-| `risk:manage` | Organization | Keep the risk register and vendor risk, and ask clients to accept risks |
+| `risk:manage` | Organization | Keep the risk register, vendor risk and the access map, and ask clients to accept risks |
 | `grc:manage` | Instance | Install and import frameworks, keep the control set and its mappings, risk categories and matrices, approve and publish policies |
 
 Technicians have `grc:read`, `grc:assess` and `risk:manage`; read-only users have `grc:read`.
@@ -367,4 +401,4 @@ Every change is audited.
 
 ### API
 
-The API is under `/api/v1/grc` (the `compliance` tag in the [API reference](https://docs.usehuxley.io/api/reference/)). Risk matrices are at `/api/v1/grc/risk-matrices`; risk categories at `/api/v1/picklists/risk-categories`.
+The API is under `/api/v1/grc` (the `compliance` tag in the [API reference](https://docs.usehuxley.io/api/reference/)). The access map is at `/api/v1/grc/access-map` (with `/simulate` and `/import`), `/api/v1/grc/access-nodes` and `/api/v1/grc/access-edges` (ADR-160). Risk matrices are at `/api/v1/grc/risk-matrices`; risk categories at `/api/v1/picklists/risk-categories`.
