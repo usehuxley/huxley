@@ -25,13 +25,29 @@ export const actions: Actions = {
 			weekday: text('weekday'),
 			cron: text('cron')
 		});
+		// Destination rows: `destination-<n>-<field>`, in the form's order.
+		const rows = [
+			...new Set(
+				[...form.keys()]
+					.map((k) => /^destination-(\d+)-/.exec(k)?.[1])
+					.filter((n): n is string => n !== undefined)
+			)
+		];
+		const destinations = rows
+			.map((n) => ({
+				id: text(`destination-${n}-id`) || null,
+				integrationId: text(`destination-${n}-integrationId`),
+				connectionId: text(`destination-${n}-connectionId`),
+				bucket: text(`destination-${n}-bucket`) || null,
+				prefix: text(`destination-${n}-prefix`)
+			}))
+			.filter((d) => d.integrationId);
+		const fullEvery = Number(text('fullEvery') || '7');
 		const { data, error, response } = await api(event).PUT('/api/v1/platform/backup', {
 			body: {
 				enabled: form.has('enabled'),
-				integrationId: text('integrationId') || null,
-				connectionId: text('connectionId') || null,
-				bucket: text('bucket') || null,
-				prefix: text('prefix'),
+				destinations,
+				fullEvery,
 				recipients: text('recipients')
 					.split('\n')
 					.map((l) => l.trim())

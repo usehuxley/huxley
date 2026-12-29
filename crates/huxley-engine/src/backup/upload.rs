@@ -133,6 +133,9 @@ pub async fn upload(
         Ok(())
     }
     .await;
+    // Stop taking the archive now, so it isn't held up for this one (other
+    // destinations go on).
+    drop(chunks);
     if let Err(e) = result {
         if let Some(Upload::S3 { id, .. }) = &upload {
             let mut call = Call::new(Method::DELETE, bucket, Some(key));
@@ -286,9 +289,65 @@ async fn complete(
     Ok(())
 }
 
+/// Sends everything `rx` gives on to each of `outs` (sc-328: one backup,
+/// several destinations), until `rx` ends or every one of `outs` has
+/// stopped; one that stops (its upload failed) doesn't stop the others.
+/// Returns how many were still taking it at the end.
+pub async fn tee(
+    mut rx: mpsc::Receiver<Result<Bytes, String>>,
+    outs: Vec<mpsc::Sender<Result<Bytes, String>>>,
+) -> usize {
+    let mut outs: Vec<Option<mpsc::Sender<Result<Bytes, String>>>> =
+        outs.into_iter().map(Some).collect();
+    while let Some(item) = rx.recv().await {
+        for out in &mut outs {
+            if let Some(tx) = out
+                && tx.send(item.clone()).await.is_err()
+            {
+                *out = None;
+            }
+        }
+        if outs.iter().all(Option::is_none) {
+            return 0;
+        }
+    }
+    outs.iter().filter(|o| o.is_some()).count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_stopped_destination_doesnt_stop_the_others() {
+        let (tx, rx) = mpsc::channel(1);
+        let (a_tx, mut a_rx) = mpsc::channel(1);
+        let (b_tx, b_rx) = mpsc::channel(1);
+        let teeing = tokio::spawn(tee(rx, vec![a_tx, b_tx]));
+        // B stops at once, as a failed upload does.
+        drop(b_rx);
+        let feeding = tokio::spawn(async move {
+            for i in 0..5u8 {
+                tx.send(Ok(Bytes::from(vec![i]))).await.unwrap();
+            }
+        });
+        let mut got = Vec::new();
+        while let Some(chunk) = a_rx.recv().await {
+            got.extend_from_slice(&chunk.unwrap());
+        }
+        feeding.await.unwrap();
+        assert_eq!(got, [0, 1, 2, 3, 4]);
+        assert_eq!(teeing.await.unwrap(), 1);
+
+        // When all stop, so does the tee, and the writer hears it.
+        let (tx, rx) = mpsc::channel(1);
+        let (a_tx, a_rx) = mpsc::channel(1);
+        drop(a_rx);
+        let teeing = tokio::spawn(tee(rx, vec![a_tx]));
+        tx.send(Ok(Bytes::from_static(b"x"))).await.unwrap();
+        assert_eq!(teeing.await.unwrap(), 0);
+        assert!(tx.send(Ok(Bytes::new())).await.is_err());
+    }
 
     #[test]
     fn upload_ids_are_read() {

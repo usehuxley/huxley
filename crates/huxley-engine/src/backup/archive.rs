@@ -3,7 +3,10 @@
 //! `age -d -i key.txt huxley-backup-….tar.gz.age | tar tz` lists it: the
 //! manifest (`huxley-backup.json`) first, then each table's rows in
 //! PostgreSQL's `COPY` text format (`db/<schema>.<table>/<part>.copy`),
-//! then the stored files (`files/<key>`), then `end.json`.
+//! then the stored files (`files/<key>`), then (format 2) the index of
+//! every stored file and the backup holding it (`index/<n>.jsonl`), then
+//! `end.json`. An incremental backup (sc-328) has only the files that
+//! changed; its index names the earlier backups that have the rest.
 //!
 //! Writing and reading are synchronous (`tar`, `flate2` and `age` are) and
 //! run on a blocking thread; the async side sends [`Piece`]s in and gets
@@ -23,8 +26,11 @@ use tokio::sync::mpsc;
 pub const MANIFEST: &str = "huxley-backup.json";
 /// The summary's path: the last entry.
 pub const END: &str = "end.json";
-/// The archive format this version writes and reads.
-pub const FORMAT: u32 = 1;
+/// The archive format this version writes. Format 1 (no index: every
+/// backup full) still reads.
+pub const FORMAT: u32 = 2;
+/// The oldest format this version reads.
+pub const OLDEST_FORMAT: u32 = 1;
 /// How much encrypted output is sent on at a time.
 const OUT_CHUNK: usize = 1024 * 1024;
 /// How much of an entry is read at a time when restoring.
@@ -60,6 +66,13 @@ pub struct Manifest {
     pub files: bool,
     /// Where files were kept (for people: `local filesystem at …`).
     pub storage: String,
+    /// This backup's file name (format 2), which its index uses for the
+    /// files it holds.
+    #[serde(default)]
+    pub name: String,
+    /// `full`, or `incremental`: only changed files are in it (format 2).
+    #[serde(default)]
+    pub kind: super::incremental::Kind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -104,8 +117,12 @@ pub struct Sequence {
 pub struct Summary {
     pub tables: u32,
     pub rows: u64,
+    /// Files in this archive.
     pub files: u32,
     pub file_bytes: u64,
+    /// Files its index has that earlier backups hold (incremental).
+    #[serde(default)]
+    pub files_unchanged: u32,
 }
 
 /// An age public key, `age1…` (X25519) or `age1pq1…` (ML-KEM-768 with

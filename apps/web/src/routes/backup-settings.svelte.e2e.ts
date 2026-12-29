@@ -49,15 +49,22 @@ test('owners set up backups and back up now', async ({ page }) => {
 	});
 	expect(created.status()).toBe(201);
 	const state = (await (await api.get('/api/v1/platform/backup')).json()) as {
-		destinations: { name: string }[];
+		choices: { name: string }[];
 	};
-	expect(state.destinations.some((d) => d.name === 'E2E Backups')).toBe(true);
+	expect(state.choices.some((d) => d.name === 'E2E Backups')).toBe(true);
 
 	await signInPage(page, ownerEmail, ownerPassword);
 	await gotoHydrated(page, '/settings/backups');
 	await expect(page.getByRole('heading', { name: 'Backups', exact: true })).toBeVisible();
-	await page.getByLabel('Storage', { exact: true }).selectOption({ label: 'E2E Backups' });
-	await page.getByLabel('Folder', { exact: true }).fill('e2e/');
+	const first = page.getByRole('group', { name: 'Destination 1' });
+	await first.getByLabel('Storage', { exact: true }).selectOption({ label: 'E2E Backups' });
+	await first.getByLabel('Folder', { exact: true }).fill('e2e/');
+	// sc-328: a second destination, the same bucket's other folder.
+	await page.getByRole('button', { name: 'Add Destination' }).click();
+	const second = page.getByRole('group', { name: 'Destination 2' });
+	await second.getByLabel('Storage', { exact: true }).selectOption({ label: 'E2E Backups' });
+	await second.getByLabel('Folder', { exact: true }).fill('e2e-copy/');
+	await page.getByLabel('All Files Every').fill('3');
 
 	// A private key is refused.
 	await page.getByLabel('Public Keys').fill('AGE-SECRET-KEY-PQ-1QQQQ');
@@ -77,7 +84,13 @@ test('owners set up backups and back up now', async ({ page }) => {
 	await reloadHydrated(page);
 	await expect(page.getByLabel('Schedule', { exact: true })).toHaveValue('weekly');
 	await expect(page.getByLabel('Time', { exact: true })).toHaveValue('01:30');
-	await expect(page.getByLabel('Folder', { exact: true })).toHaveValue('e2e/');
+	await expect(
+		page.getByRole('group', { name: 'Destination 1' }).getByLabel('Folder', { exact: true })
+	).toHaveValue('e2e/');
+	await expect(
+		page.getByRole('group', { name: 'Destination 2' }).getByLabel('Folder', { exact: true })
+	).toHaveValue('e2e-copy/');
+	await expect(page.getByLabel('All Files Every')).toHaveValue('3');
 
 	await page.getByRole('button', { name: 'Back Up Now' }).click();
 	await expect(page.getByText(/Backup queued/)).toBeVisible();

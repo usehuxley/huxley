@@ -62696,13 +62696,42 @@
 					}
 				}
 			},
+			"BackupDestinationSetting": {
+				"type": "object",
+				"description": "One place backups go: a storage integration (ADR-142) of the root\norganization, one of its own connections, a bucket and a folder.",
+				"required": ["integrationId", "connectionId"],
+				"properties": {
+					"bucket": {
+						"type": ["string", "null"],
+						"description": "The bucket or container; none: the integration's default."
+					},
+					"connectionId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"id": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "Set once saved."
+					},
+					"integrationId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"prefix": {
+						"type": "string",
+						"description": "Key prefix, such as `huxley-backups/`."
+					}
+				}
+			},
 			"BackupRun": {
 				"type": "object",
 				"description": "A backup, queued, running or finished.",
-				"required": ["id", "trigger", "status", "queuedAt"],
+				"required": ["id", "trigger", "status", "queuedAt", "uploads"],
 				"properties": {
 					"bucket": {
-						"type": ["string", "null"]
+						"type": ["string", "null"],
+						"description": "The first destination's bucket and key."
 					},
 					"error": {
 						"type": ["string", "null"]
@@ -62711,9 +62740,19 @@
 						"type": ["integer", "null"],
 						"format": "int64"
 					},
+					"fileName": {
+						"type": ["string", "null"],
+						"description": "The backup's file name, the same at every destination."
+					},
 					"files": {
 						"type": ["integer", "null"],
-						"format": "int32"
+						"format": "int32",
+						"description": "Files in this backup."
+					},
+					"filesUnchanged": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Files unchanged since an earlier backup, which holds them."
 					},
 					"finishedAt": {
 						"type": ["string", "null"],
@@ -62723,13 +62762,17 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"kind": {
+						"type": ["string", "null"],
+						"description": "`full` (every stored file) or `incremental` (the files changed since\nthe backup before), once it's started."
+					},
 					"objectKey": {
 						"type": ["string", "null"]
 					},
 					"pruned": {
 						"type": ["integer", "null"],
 						"format": "int32",
-						"description": "Old backups deleted after this one."
+						"description": "Old backups deleted after this one, at every destination."
 					},
 					"queuedAt": {
 						"type": "string",
@@ -62746,7 +62789,7 @@
 					"sizeBytes": {
 						"type": ["integer", "null"],
 						"format": "int64",
-						"description": "Bytes uploaded (compressed and encrypted)."
+						"description": "Bytes uploaded (compressed and encrypted), to each destination."
 					},
 					"startedAt": {
 						"type": ["string", "null"],
@@ -62763,6 +62806,13 @@
 					"trigger": {
 						"type": "string",
 						"description": "`schedule` or `manual`."
+					},
+					"uploads": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/BackupUpload"
+						},
+						"description": "How the upload to each destination went."
 					}
 				}
 			},
@@ -62771,27 +62821,25 @@
 				"description": "Backup settings (Settings → Backups).",
 				"required": ["enabled", "includeFiles", "schedule", "timezone", "keepCount"],
 				"properties": {
-					"bucket": {
-						"type": ["string", "null"],
-						"description": "The bucket or container; none: the integration's default."
-					},
-					"connectionId": {
-						"type": ["string", "null"],
-						"format": "uuid",
-						"description": "Its connection: the root organization's own."
+					"destinations": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/BackupDestinationSetting"
+						},
+						"description": "Where backups go (sc-328: up to five): each backup is uploaded to\nevery one."
 					},
 					"enabled": {
 						"type": "boolean",
 						"description": "Back up on the schedule."
 					},
+					"fullEvery": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Every this many backups has every stored file; those between have\nonly the files changed since the backup before (1: always all)."
+					},
 					"includeFiles": {
 						"type": "boolean",
 						"description": "Back up stored files (attachments, receipts, inbound email, large\nworkflow data) too."
-					},
-					"integrationId": {
-						"type": ["string", "null"],
-						"format": "uuid",
-						"description": "The storage integration (ADR-142) backups go to, at the root\norganization."
 					},
 					"keepCount": {
 						"type": "integer",
@@ -62802,10 +62850,6 @@
 						"type": ["integer", "null"],
 						"format": "int32",
 						"description": "And none older than this many days (none: no age limit)."
-					},
-					"prefix": {
-						"type": "string",
-						"description": "Key prefix, such as `huxley-backups/`."
 					},
 					"recipients": {
 						"type": "array",
@@ -62827,7 +62871,7 @@
 			"BackupState": {
 				"type": "object",
 				"description": "Settings and where backups stand.",
-				"required": ["settings", "updatedAt", "destinations"],
+				"required": ["settings", "updatedAt", "choices"],
 				"properties": {
 					"active": {
 						"oneOf": [
@@ -62840,7 +62884,7 @@
 							}
 						]
 					},
-					"destinations": {
+					"choices": {
 						"type": "array",
 						"items": {
 							"$ref": "#/components/schemas/BackupDestination"
@@ -62878,6 +62922,42 @@
 					"updatedAt": {
 						"type": "string",
 						"format": "date-time"
+					}
+				}
+			},
+			"BackupUpload": {
+				"type": "object",
+				"description": "A backup's upload to one destination.",
+				"required": ["destinationId", "destination", "status"],
+				"properties": {
+					"bucket": {
+						"type": ["string", "null"]
+					},
+					"destination": {
+						"type": "string",
+						"description": "`Integration · Connection`."
+					},
+					"destinationId": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"error": {
+						"type": ["string", "null"]
+					},
+					"objectKey": {
+						"type": ["string", "null"]
+					},
+					"pruned": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"sizeBytes": {
+						"type": ["integer", "null"],
+						"format": "int64"
+					},
+					"status": {
+						"type": "string",
+						"description": "`succeeded` or `failed`."
 					}
 				}
 			},

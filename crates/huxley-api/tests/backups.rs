@@ -79,11 +79,38 @@ async fn call(
 
 fn settings(integration: &Value, connection: &Value, recipients: Value) -> Value {
     json!({
-        "enabled": true, "integrationId": integration, "connectionId": connection,
-        "bucket": "", "prefix": "/backups/huxley", "recipients": recipients,
-        "includeFiles": true, "schedule": "30  1 * * 0", "timezone": "Europe/Berlin",
+        "enabled": true,
+        "destinations": [{ "integrationId": integration, "connectionId": connection,
+                           "bucket": "", "prefix": "/backups/huxley" }],
+        "recipients": recipients,
+        "includeFiles": true, "fullEvery": 5, "schedule": "30  1 * * 0", "timezone": "Europe/Berlin",
         "keepCount": 7, "keepDays": 30
     })
+}
+
+async fn add_bucket(
+    app: &axum::Router,
+    owner: &str,
+    root: uuid::Uuid,
+    key: &str,
+    title: &str,
+) -> Value {
+    let (status, created) = call(
+        app,
+        owner,
+        "POST",
+        "/api/v1/integrations/storage",
+        Some(
+            json!({ "orgId": root, "key": key, "provider": "s3", "title": title,
+                     "url": "https://s3.eu-central-1.wasabisys.com", "region": "eu-central-1",
+                     "bucket": format!("{key}-bucket"),
+                     "credentials": { "type": "keys", "accessKeyId": "AKIA1",
+                                      "secretAccessKey": "secret" } }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    created
 }
 
 #[tokio::test]
@@ -102,7 +129,9 @@ async fn owners_set_up_backups_and_back_up_now() {
     assert_eq!(state["settings"]["enabled"], false);
     assert_eq!(state["settings"]["schedule"], "0 2 * * *");
     assert_eq!(state["settings"]["keepCount"], 14);
-    assert_eq!(state["destinations"], json!([]));
+    assert_eq!(state["choices"], json!([]));
+    assert_eq!(state["settings"]["destinations"], json!([]));
+    assert_eq!(state["settings"]["fullEvery"], 7);
     let (status, _) = call(&app, &owner, "POST", "/api/v1/platform/backup/run", None).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
@@ -124,13 +153,10 @@ async fn owners_set_up_backups_and_back_up_now() {
     let integration = &created["integration"]["id"];
     let connection = &created["connection"]["id"];
     let (_, state) = call(&app, &owner, "GET", "/api/v1/platform/backup", None).await;
-    assert_eq!(state["destinations"][0]["name"], "Backups");
-    assert_eq!(state["destinations"][0]["provider"], "s3");
-    assert_eq!(state["destinations"][0]["defaultBucket"], "acme-backups");
-    assert_eq!(
-        state["destinations"][0]["connections"][0]["id"],
-        *connection
-    );
+    assert_eq!(state["choices"][0]["name"], "Backups");
+    assert_eq!(state["choices"][0]["provider"], "s3");
+    assert_eq!(state["choices"][0]["defaultBucket"], "acme-backups");
+    assert_eq!(state["choices"][0]["connections"][0]["id"], *connection);
 
     let pq = age::pq::Identity::generate();
     let public = pq.to_public().to_string();
@@ -149,7 +175,19 @@ async fn owners_set_up_backups_and_back_up_now() {
         (json!({ "schedule": "every day" }), "/schedule"),
         (json!({ "timezone": "Mars/Olympus" }), "/timezone"),
         (json!({ "keepCount": 0 }), "/keepCount"),
-        (json!({ "integrationId": connection }), "/integrationId"),
+        (json!({ "fullEvery": 0 }), "/fullEvery"),
+        (
+            json!({ "destinations": [{ "integrationId": connection, "connectionId": connection }] }),
+            "/destinations/0/integrationId",
+        ),
+        (
+            json!({ "destinations": [
+                { "integrationId": integration, "connectionId": connection, "prefix": "a" },
+                { "integrationId": integration, "connectionId": connection, "prefix": "a/" },
+            ] }),
+            "/destinations/1/prefix",
+        ),
+        (json!({ "destinations": [] }), "/destinations"),
     ] {
         let mut body = settings(integration, connection, json!([public]));
         for (k, v) in change.as_object().unwrap() {
@@ -182,11 +220,36 @@ async fn owners_set_up_backups_and_back_up_now() {
     .await;
     assert_eq!(status, StatusCode::OK, "{state}");
     let s = &state["settings"];
-    assert_eq!(s["prefix"], "backups/huxley/");
-    assert!(s["bucket"].is_null());
+    assert_eq!(s["destinations"][0]["prefix"], "backups/huxley/");
+    assert!(s["destinations"][0]["bucket"].is_null());
+    assert!(s["destinations"][0]["id"].is_string());
+    assert_eq!(s["fullEvery"], 5);
     assert_eq!(s["recipients"], json!([public]));
     assert_eq!(s["schedule"], "30 1 * * 0");
     assert!(state["nextRunAt"].is_string());
+
+    // sc-328: a second destination; the first keeps its id.
+    let first_id = s["destinations"][0]["id"].clone();
+    let other = add_bucket(&app, &owner, root, "offsite", "Offsite").await;
+    let mut body = settings(integration, connection, json!([public]));
+    body["destinations"][0]["id"] = first_id.clone();
+    body["destinations"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "integrationId": other["integration"]["id"],
+                      "connectionId": other["connection"]["id"], "prefix": "huxley" }));
+    let (status, state) = call(&app, &owner, "PUT", "/api/v1/platform/backup", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{state}");
+    let d = &state["settings"]["destinations"];
+    assert_eq!(d.as_array().unwrap().len(), 2, "{state}");
+    assert_eq!(d[0]["id"], first_id);
+    assert_eq!(d[1]["prefix"], "huxley/");
+    let mut six = settings(integration, connection, json!([public]));
+    six["destinations"] = json!((0..6)
+        .map(|i| json!({ "integrationId": integration, "connectionId": connection, "prefix": format!("p{i}") }))
+        .collect::<Vec<_>>());
+    let (status, problem) = call(&app, &owner, "PUT", "/api/v1/platform/backup", Some(six)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
 
     // Back Up Now: one at a time.
     let (status, run) = call(&app, &owner, "POST", "/api/v1/platform/backup/run", None).await;
@@ -207,7 +270,14 @@ async fn owners_set_up_backups_and_back_up_now() {
     .fetch_all(&pools.owner)
     .await
     .unwrap();
-    assert_eq!(actions, ["backup.settings_changed", "backup.requested"]);
+    assert_eq!(
+        actions,
+        [
+            "backup.settings_changed",
+            "backup.settings_changed",
+            "backup.requested"
+        ]
+    );
 
     // Nobody else sees any of it.
     let staff = sign_in(pools, &app, false).await;

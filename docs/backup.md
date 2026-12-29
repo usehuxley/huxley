@@ -19,7 +19,7 @@ Keep the key-encryption key somewhere other than the database backups, for examp
 
 ## Built-in backups
 
-Huxley can back itself up on a schedule: the database and file storage, **encrypted on the server** to public keys you hold, then uploaded to an S3 (or S3-compatible) bucket or an Azure blob container. Restoring needs the matching private key, which Huxley never sees.
+Huxley can back itself up on a schedule: the database and file storage, **encrypted on the server** to public keys you hold, then uploaded to one or more S3 (or S3-compatible) buckets or Azure blob containers. Restoring needs the matching private key, which Huxley never sees.
 
 Built-in backups are a full, off-site copy any instance can have from the UI. They don't replace point-in-time recovery: with managed PostgreSQL, keep its automated backups on too.
 
@@ -35,25 +35,24 @@ Built-in backups are a full, off-site copy any instance can have from the UI. Th
 
    For age tools older than 1.3, make a classic key with `huxley backup keygen --classic` (`age1…`). A list of keys must be all post-quantum or all classic.
 
-2. **Add a storage integration** for the bucket, with a connection, to the root organization, if you haven't: **Integrations → Add Storage** (see [Integrations](integrations.md)). A bucket on your own network (MinIO, Azurite) needs `engine.egress.allow_private` or `private_hosts`, as for workflows.
+2. **Add a storage integration** for each bucket, with a connection, to the root organization, if you haven't: **Integrations → Add Storage** (see [Integrations](integrations.md)). A bucket on your own network (MinIO, Azurite) needs `engine.egress.allow_private` or `private_hosts`, as for workflows.
 
    Give the connection's key only what backups need: write, read, list and delete under the folder. Better still, use a bucket of its own with versioning or object lock, so a stolen key can't erase old backups.
 
 3. Go to **Settings → Backups** and fill in:
-   - **Storage** and **Connection**: the integration and connection.
-   - **Bucket**: empty for the integration's default.
-   - **Folder**: the key prefix, `huxley-backups/` unless you change it.
+   - **Destinations**: up to five. For each, **Storage** and **Connection** (the integration and connection), **Bucket** (empty for the integration's default) and **Folder** (the key prefix, `huxley-backups/` unless you change it). **Add Destination** adds another, for example a bucket in a second region or with another provider. Every backup is made once and uploaded to all of them at the same time.
    - **Public Keys**: one a line. Any one of the matching private keys can restore, so you can add a second key kept somewhere else.
    - **Include Stored Files**: attachments, receipts, inbound email, signed documents and large workflow data. Turn it off when file storage is a bucket with its own versioning or replication.
+   - **All Files Every**: how often a backup has every stored file (default every 7th backup). The backups between are **incremental**: they upload only the files that are new or changed since the backup before (the database is always backed up whole). Set it to 1 for every backup to have all files.
    - **Schedule**: **Daily** or **Weekly** at a time, or **Custom (Cron)**, in the **Time Zone** (default 02:00 UTC every day).
-   - **Keep Backups**: how many to keep (default 14). **Delete After (Days)**: also delete backups older than this. The newest is always kept.
+   - **Keep Backups**: how many to keep (default 14). **Delete After (Days)**: also delete backups older than this. The newest is always kept, and so is every backup a kept incremental one needs (the ones before it, back to the last one with all files), so you may see a few more than you asked for.
 4. Tick **Back Up on Schedule**, click **Save**, then **Back Up Now** to check it works. The backup starts within a minute; **Status** and **History** show how it went.
 
 You need the **`platform:backup:manage`** permission (owners have it).
 
 ### What's in a backup
 
-One file per backup, `huxley-backups/huxley-backup-20261224T020000Z.tar.gz.age`: a tar archive, gzipped, encrypted with age. With the private key you can look inside:
+One file per backup, `huxley-backups/huxley-backup-20261224T020000Z.tar.gz.age` (or `…Z-incremental.tar.gz.age` for an incremental one), the same file in every destination: a tar archive, gzipped, encrypted with age. With the private key you can look inside:
 
 ```sh
 age -d -i huxley-backup-key.txt huxley-backup-20261224T020000Z.tar.gz.age | tar tz
@@ -63,7 +62,7 @@ age -d -i huxley-backup-key.txt huxley-backup-20261224T020000Z.tar.gz.age | tar 
 |---|---|
 | Every table, from one consistent snapshot | The **key-encryption key** (`crypto.kek`, `secrets/kek`, or your key service) |
 | Dataset tables and their rows | `huxley.toml`, the environment, `.env`, Kubernetes Secrets |
-| Stored files (unless turned off) | PostgreSQL logins: the datasets console's and the agent gateway's |
+| Stored files (unless turned off): all of them, or the changed ones and an index of where the rest are | PostgreSQL logins: the datasets console's and the agent gateway's |
 | | The backups' private keys |
 
 Without the key-encryption key, connection credentials, vault entries and other encrypted fields restore but can't be read, ever. Keep it apart from the backups.
@@ -71,6 +70,7 @@ Without the key-encryption key, connection credentials, vault entries and other 
 ### When a backup fails
 
 - People with `platform:backup:manage` get a notification, **A system backup failed**, in the app and by email, with the reason.
+- With more than one destination, one that fails (a bucket gone, a key revoked) doesn't stop the others: the backup is still uploaded to them, but it counts as failed, and **History** shows which destination failed. The next backup then has all files again, so every destination has a whole chain.
 - The audit log records `backup.failed` (and `backup.succeeded`).
 - The events `backup.failed` and `backup.succeeded` can start a workflow, for example to post to Teams or open a ticket.
 - With metrics on, `huxley_backup_failures` and `huxley_backup_last_success_seconds` feed the alert rules `HuxleyBackupFailing` and `HuxleyBackupStale` (no successful backup for two days). See [Observability](observability.md).
@@ -91,6 +91,8 @@ Use the same Huxley version the backup came from, or a newer one. On the machine
    ```
 
    It migrates the database to the backup's version, loads every table in one transaction (checking every foreign key at the end), and writes the files. If anything fails, the rows are rolled back: fix the problem and run it again. `--no-files` restores only the database; `--replace` restores over a database that already has Huxley's tables (they're emptied first).
+
+   **Incremental backups:** restore the newest one. Its index names the earlier backups holding the files it didn't upload, and the restore reads them from the same folder (or bucket prefix) as the one you named, back to the last backup with all files: keep them together if you download them. It can't follow them from standard input (`-`): restore from a file or a bucket, or pass `--no-files`. A missing earlier backup fails the restore before any rows are kept.
 3. If this Huxley is newer than the backup, run `huxley migrate`.
 4. **Check it** with `huxley admin verify-restore`, recreate logins that live outside the database (step 7 of [Restore from a backup](#restore-from-a-backup)), and start Huxley.
 
