@@ -2,14 +2,11 @@
 
 A starting point for a repository of workflows written with `@usehuxley/sdk`. It holds the built-in timesheet reminders pack, rewritten with the SDK; a test checks they compile to exactly the pack's YAML.
 
-**Install the SDK.** Inside the Huxley repository, `pnpm install` links it (`workspace:*`). In a copy of this folder elsewhere, first delete the `@usehuxley/sdk` line from `package.json` (npm doesn't understand `workspace:*`), then pack the SDK from a checkout of the Huxley repository and install the file:
+**Install the SDK.** Inside the Huxley repository, `pnpm install` links it (`workspace:*`). In a copy of this folder elsewhere, replace the `@usehuxley/sdk` line in `package.json` with the npm release (npm doesn't understand `workspace:*`):
 
 ```sh
-pnpm --filter @usehuxley/sdk pack --pack-destination ~/huxley-sdk    # in the Huxley repository
-npm install --save-dev ~/huxley-sdk/usehuxley-sdk-0.1.0.tgz          # in your copy
+npm install --save-dev @usehuxley/sdk
 ```
-
-> **Not on npm yet.** `@usehuxley/sdk` hasn't been published. Once it is, `npm install --save-dev @usehuxley/sdk` replaces the two commands above.
 
 Then:
 

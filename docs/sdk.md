@@ -19,23 +19,13 @@ HWF `usehuxley.io/v1` is frozen: later changes only add to it (ADR-042). The SDK
 
 ## Install the SDK
 
-Once the SDK is published to npm, add it to your project:
+Add it to your project from npm:
 
 ```sh
 npm install --save-dev @usehuxley/sdk typescript
 ```
 
-**Until then, use it from the repository.** The package lives in the Huxley repository under [`packages/sdk`](https://github.com/usehuxley/huxley/tree/main/packages/sdk). Pack it from a checkout and install the file:
-
-```sh
-git clone https://github.com/usehuxley/huxley && cd huxley
-pnpm install
-pnpm --filter @usehuxley/sdk pack --pack-destination ~/huxley-sdk   # builds, then writes usehuxley-sdk-<version>.tgz
-cd ~/my-workflows
-npm install --save-dev ~/huxley-sdk/usehuxley-sdk-0.1.0.tgz typescript
-```
-
-That installs exactly what npm will serve, `huxley-sdk` command included. Inside the Huxley repository itself (as in [`examples/sdk`](#example-project)), depend on it as `"@usehuxley/sdk": "workspace:*"` instead.
+That installs the `huxley-sdk` command too. Inside the Huxley repository itself (as in [`examples/sdk`](#example-project)), depend on it as `"@usehuxley/sdk": "workspace:*"` instead, so it tracks the code next to it.
 
 ### Versions
 

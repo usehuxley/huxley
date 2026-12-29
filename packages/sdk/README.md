@@ -10,8 +10,6 @@ Node.js 24 or later runs your `*.workflow.ts` files directly, so there's no bund
 npm install --save-dev @usehuxley/sdk typescript
 ```
 
-> Not on npm yet? Until the first release, pack it from a checkout of the [Huxley repository](https://github.com/usehuxley/huxley): `pnpm install && pnpm --filter @usehuxley/sdk pack`, then `npm install --save-dev /path/to/usehuxley-sdk-0.1.0.tgz`.
-
 ## Write a workflow
 
 ```ts
