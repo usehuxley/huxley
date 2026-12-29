@@ -69172,7 +69172,7 @@
 					"connectionId": {
 						"type": ["string", "null"],
 						"format": "uuid",
-						"description": "Make one call through this connection and read the response (Try\nIt). Only for GET actions; needs `connection:manage` where the\nconnection is. Without it, the guess comes from the spec alone."
+						"description": "Make one call through this connection and read the response (Try\nIt). Only for read-only actions (a GET or a GraphQL query); needs\n`connection:manage` where the connection is. Without it, the guess\ncomes from the spec alone."
 					},
 					"inputs": {
 						"type": ["object", "null"],
