@@ -881,7 +881,19 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
             row
         }
     };
-    let run = |pools: &TestPools| {
+    // A task stops moving once it's rejected, succeeded, failed or timed out.
+    let finished = |id: Uuid| {
+        let task_status = &task_status;
+        async move {
+            Some(task_status(id).await).filter(|(s, ..)| {
+                !matches!(s.as_str(), "queued" | "delivered" | "accepted" | "running")
+            })
+        }
+    };
+    // Dispatches the script to the device. `tamper` alters the signed task
+    // in the same transaction, before the device can see it: once it's
+    // committed, the device may fetch the task at its next check-in.
+    let run = |pools: &TestPools, tamper: bool| {
         let (pools, crypto, ctx) = (pools.app.clone(), crypto.clone(), ctx.clone());
         async move {
             let mut tx = begin_scoped(&pools, &OrgScope::System).await.unwrap();
@@ -904,6 +916,10 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
             )
             .await
             .unwrap();
+            if tamper {
+                sqlx::query("UPDATE agent_tasks SET task = jsonb_set(task, '{source}', '\"Remove-Item C:\\\\ -Recurse\"') WHERE id = $1")
+                    .bind(tasks[0].id).execute(&mut *tx).await.unwrap();
+            }
             tx.commit().await.unwrap();
             tasks[0].id
         }
@@ -912,11 +928,10 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
     // A task the core accepts, and the exec process runs: its output and
     // exit code come back through the core, the network process and the
     // gateway.
-    let accepted = run(&pools).await;
-    let (_, _, stdout, exit_code) = wait_for("the task runs and succeeds", || async {
-        Some(task_status(accepted).await).filter(|(s, ..)| s == "succeeded")
-    })
-    .await;
+    let accepted = run(&pools, false).await;
+    let (status, reason, stdout, exit_code) =
+        wait_for("the task to finish", || finished(accepted)).await;
+    assert_eq!(status, "succeeded", "{reason:?}");
     assert_eq!(exit_code, Some(0));
     assert!(
         stdout
@@ -926,15 +941,10 @@ async fn a_dispatched_task_reaches_the_core_which_checks_it() {
 
     // A task altered after it was signed (as a compromised server or queue
     // might): the core refuses it, and says why.
-    let tampered = run(&pools).await;
-    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    sqlx::query("UPDATE agent_tasks SET task = jsonb_set(task, '{source}', '\"Remove-Item C:\\\\ -Recurse\"') WHERE id = $1")
-        .bind(tampered).execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let (_, reason, ..) = wait_for("the core refuses the altered task", || async {
-        Some(task_status(tampered).await).filter(|(s, ..)| s == "rejected")
-    })
-    .await;
+    let tampered = run(&pools, true).await;
+    let (status, reason, ..) =
+        wait_for("the core to answer the altered task", || finished(tampered)).await;
+    assert_eq!(status, "rejected", "the core refuses the altered task");
     assert!(
         reason.unwrap_or_default().contains("source"),
         "the reason names the source"
