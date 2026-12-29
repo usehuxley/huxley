@@ -275,7 +275,10 @@ impl Engine {
                     .await
                     .into()
             }
-            Step::GraphqlRequest(_) => match self.graphql_step(run_id, org_id, input).await {
+            Step::GraphqlRequest(_) => match self
+                .graphql_step(run_id, &record.step_id, org_id, input)
+                .await
+            {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
             },

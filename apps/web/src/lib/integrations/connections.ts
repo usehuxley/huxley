@@ -8,17 +8,19 @@ type AuthScheme = components['schemas']['AuthScheme'];
 
 /**
  * What a special integration says it is: an AI provider's `definition.ai`
- * (ADR-140), a storage integration's `definition.storage` (ADR-142) or a
- * database's `definition.database` (ADR-143).
+ * (ADR-140), a storage integration's `definition.storage` (ADR-142), a
+ * database's `definition.database` (ADR-143), or a GraphQL API (ADR-159).
  */
-type AiProfile = { provider?: string; engine?: string } | null | undefined;
+type AiProfile = { provider?: string; engine?: string; graphql?: boolean } | null | undefined;
 
 /** The profile of a definition, for the functions below. */
 export function profileOf(definition: {
 	ai?: { provider?: string } | null;
 	storage?: { provider?: string } | null;
 	database?: { engine?: string } | null;
+	sourceFormat?: string;
 }): AiProfile {
+	if (definition.sourceFormat === 'graphql') return { graphql: true };
 	return definition.ai ?? definition.storage ?? definition.database ?? null;
 }
 
@@ -35,19 +37,86 @@ const azureBlob = (ai: AiProfile) => ai?.provider === 'azure_blob';
 
 /** A database's connections hold its login, and may override its TLS. */
 const isDatabase = (profile: AiProfile) => Boolean(profile?.engine);
+/** A GraphQL API's connections may go through a Huxley Agent (ADR-162). */
+const isGraphql = (profile: AiProfile) => Boolean(profile?.graphql);
 
 /** A routed connection's opt-out of verified TLS (ADR-151). */
 export const UNVERIFIED_TLS_SETTING = 'allow_unverified_tls_over_tunnel';
+
+/** A routed GraphQL connection's opt-out of https (ADR-162). */
+export const HTTP_OVER_TUNNEL_SETTING = 'allow_http_over_tunnel';
+
+/** The connection's route setting (ADR-151, ADR-162). */
+export const VIA_SETTING = 'via';
+
+/** Whether a routed connection turns `setting` on. */
+function routedWith(settings: Record<string, unknown> | null | undefined, setting: string) {
+	if (!settings || typeof settings.via !== 'string' || !settings.via) return false;
+	const value = settings[setting];
+	return value === true || (typeof value === 'string' && value.trim().toLowerCase() === 'true');
+}
 
 /**
  * Whether a connection routes through a Huxley Agent with TLS that
  * doesn't verify the server: shown as a warning.
  */
 export function unverifiedTunnel(settings: Record<string, unknown> | null | undefined): boolean {
-	if (!settings || typeof settings.via !== 'string' || !settings.via) return false;
-	const value = settings[UNVERIFIED_TLS_SETTING];
-	return value === true || (typeof value === 'string' && value.trim().toLowerCase() === 'true');
+	return routedWith(settings, UNVERIFIED_TLS_SETTING);
 }
+
+/**
+ * Whether a GraphQL connection routes through a Huxley Agent over plain
+ * `http`/`ws`: shown as a warning.
+ */
+export function httpTunnel(settings: Record<string, unknown> | null | undefined): boolean {
+	return routedWith(settings, HTTP_OVER_TUNNEL_SETTING);
+}
+
+/** A device or site a connection can be routed through. */
+export interface RouteChoice {
+	value: string;
+	label: string;
+}
+
+/**
+ * The Route picker's options: directly, each device with tunnels, each
+ * site with agents. A saved route that isn't among them (a device the
+ * person can't see) stays as it is.
+ */
+export function routeOptions(
+	devices: { deviceId: string; hostname: string; connected?: boolean }[],
+	sites: { siteId: string; name: string }[],
+	current: string
+): RouteChoice[] {
+	const options: RouteChoice[] = [
+		{ value: '', label: 'Direct, from the Huxley server' },
+		...devices.map((d) => ({
+			value: `agent:${d.deviceId}`,
+			label: `Agent: ${d.hostname}${d.connected === false ? ' (not connected)' : ''}`
+		})),
+		...sites.map((s) => ({ value: `site:${s.siteId}`, label: `Site: ${s.name}` }))
+	];
+	if (current && !options.some((o) => o.value === current)) {
+		options.push({ value: current, label: current });
+	}
+	return options;
+}
+
+/** A GraphQL API connection's route through a Huxley Agent (ADR-162). */
+export const GRAPHQL_ROUTE_FIELDS: ConnectionField[] = [
+	{
+		name: VIA_SETTING,
+		label: 'Route',
+		secret: false,
+		hint: "Direct, or through a Huxley Agent on the client's network for an API Huxley can't reach. The URL is then the API as the agent reaches it, over https"
+	},
+	{
+		name: HTTP_OVER_TUNNEL_SETTING,
+		label: 'HTTP Over Tunnel',
+		secret: false,
+		hint: 'Optional: true lets a routed connection use http or ws, for a lab or legacy server. A compromised device on the path could then read the credentials'
+	}
+];
 
 /** Database connection settings beside the login (ADR-143). */
 export const DATABASE_TLS_FIELDS: ConnectionField[] = [
@@ -351,6 +420,9 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 		}
 		if (scheme.type === 'bearer') return [{ name: 'token', label: 'API Key', secret: true }];
 	}
+	if (isGraphql(ai)) {
+		return [...(scheme ? schemeFields(scheme) : []), ...GRAPHQL_ROUTE_FIELDS];
+	}
 	if (!scheme) return [];
 	if (scheme.type === 'basic' && isDatabase(ai)) {
 		const engine = ai?.engine ?? '';
@@ -380,6 +452,11 @@ export function fieldsFor(scheme: SchemeShape | undefined, ai?: AiProfile): Conn
 			{ name: 'token', label: 'SAS Token', secret: true, hint: 'The query string, starting sv=' }
 		];
 	}
+	return schemeFields(scheme);
+}
+
+/** A scheme's own fields: its kind's, then its extra headers' settings. */
+function schemeFields(scheme: SchemeShape): ConnectionField[] {
 	const fields = kindFields(scheme);
 	for (const name of new Set(Object.values(scheme.extraHeaders ?? {}))) {
 		if (!fields.some((f) => f.name === name)) {

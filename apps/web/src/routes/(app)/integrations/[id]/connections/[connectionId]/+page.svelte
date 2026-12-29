@@ -145,6 +145,7 @@
 				<ConnectionEditor
 					{connection}
 					definition={data.integration.definition}
+					routes={data.routes}
 					eventSecretField={endpoint?.secret === 'field' ? (endpoint.secretField ?? null) : null}
 					message={form && 'editMessage' in form ? (form.editMessage ?? null) : null}
 				/>

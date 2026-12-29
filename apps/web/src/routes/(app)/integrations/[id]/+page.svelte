@@ -17,9 +17,12 @@
 		describeNoAuth,
 		fieldsFor,
 		unverifiedTunnel,
+		httpTunnel,
+		VIA_SETTING,
 		profileOf
 	} from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
+	import RoutePicker from '#lib/integrations/RoutePicker.svelte';
 	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
 
@@ -525,6 +528,9 @@
 								{#if unverifiedTunnel(connection.settings)}
 									<Badge tone="warning">Unverified TLS Over Tunnel</Badge>
 								{/if}
+								{#if httpTunnel(connection.settings)}
+									<Badge tone="warning">HTTP Over Tunnel</Badge>
+								{/if}
 							</p>
 							<p class="font-mono text-xs text-fg-muted">
 								{connection.key} · {orgName.get(connection.orgId) ?? 'Unknown organization'}
@@ -657,12 +663,20 @@
 					<div class="flex flex-wrap items-end gap-3">
 						{#each schemeFields as field (field.name)}
 							<Field label={field.label} for="conn-{field.name}" hint={field.hint}>
-								<Input
-									id="conn-{field.name}"
-									name="field.{field.name}"
-									type={field.secret ? 'password' : 'text'}
-									autocomplete="off"
-								/>
+								{#if field.name === VIA_SETTING && !field.secret}
+									<RoutePicker
+										id="conn-{field.name}"
+										devices={data.routes.devices}
+										sites={data.routes.sites}
+									/>
+								{:else}
+									<Input
+										id="conn-{field.name}"
+										name="field.{field.name}"
+										type={field.secret ? 'password' : 'text'}
+										autocomplete="off"
+									/>
+								{/if}
 							</Field>
 						{/each}
 					</div>

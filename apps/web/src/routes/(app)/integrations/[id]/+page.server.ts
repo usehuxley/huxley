@@ -5,6 +5,7 @@ import { specFrom } from '#lib/integrations/spec.ts';
 import { paginationFromForm, samePagination } from '#lib/integrations/pagination.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
+import { routeChoices } from '#lib/server/route-choices.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 /** Asks the API for a pagination guess for action `key`. */
@@ -63,6 +64,8 @@ export const load: PageServerLoad = async (event) => {
 		: null;
 	return {
 		ai,
+		// A routed connection's devices and sites (ADR-151, ADR-162).
+		routes: await routeChoices(event, integration.data.definition),
 		mcpTools: mcp?.data ?? null,
 		mcpError: mcp && !mcp.data ? problemMessage(mcp.error, 'Could not read its tools.') : null,
 		signedIn: event.url.searchParams.get('signedIn'),

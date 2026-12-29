@@ -171,10 +171,7 @@ async fn connect(egress: &Egress, spec: &GraphqlRequest) -> Result<Socket, Json>
         url.set_scheme(scheme)
             .map_err(|()| error("definition", "invalid URL"))?;
     }
-    egress
-        .policy
-        .check_url(&url)
-        .map_err(|b| error("egress", b.0))?;
+    egress.check_url(&url).map_err(|b| error("egress", b.0))?;
     let client = egress
         .websocket_client()
         .map_err(|e| error("http", format!("the WebSocket client didn't start: {e}")))?;

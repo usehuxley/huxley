@@ -776,18 +776,66 @@ impl Engine {
             Ok(spec) => spec,
             Err(failure) => return Ok(Err(failure)),
         };
+        let egress = match self.action_egress(&target, &resolved, run_id, org_id).await {
+            Ok(egress) => egress,
+            Err(failure) => return Ok(Err(failure)),
+        };
         if let Some(limit) = target.rate_limit
             && let Err(at) = crate::rate::acquire(self.db(), target.connection_id, limit).await?
         {
             return Ok(Err(rate_limited(at)));
         }
-        Ok(self.send(&target, spec, input, mode).await)
+        Ok(self
+            .send(&egress, &target, spec, input, mode)
+            .await
+            .map_err(|f| egress.explain(f)))
+    }
+
+    /// The way out for an action's call: the server's own, or for a
+    /// GraphQL API connection with `via` (ADR-162) through its route. Any
+    /// other action on a routed connection is refused, never sent
+    /// directly: its URL names a server on the client's network.
+    async fn action_egress(
+        &self,
+        target: &Target,
+        resolved: &connections::Resolved,
+        run_id: Option<Uuid>,
+        org_id: Uuid,
+    ) -> Result<crate::egress::Egress, Json> {
+        let settings = Json::Object(resolved.settings.clone());
+        let via = huxley_integrations::database::Via::from_settings(&settings)
+            .map_err(|m| error("definition", format!("via: {m}")))?;
+        let Some(via) = via else {
+            return Ok(self.egress.clone());
+        };
+        if target.action.graphql.is_none() {
+            return Err(error(
+                "definition",
+                "this connection goes through a Huxley Agent, which only database and GraphQL API connections can",
+            ));
+        }
+        let url = reqwest::Url::parse(&resolved.base_url)
+            .map_err(|_| error("connection", format!("{:?} isn't a URL", resolved.base_url)))?;
+        let tag = crate::database::route::StepTag {
+            run_id,
+            step_id: None,
+        };
+        self.routed_egress(
+            via,
+            huxley_integrations::graphql::http_over_tunnel_allowed(&settings),
+            org_id,
+            target.connection_id,
+            &tag,
+            &url,
+        )
+        .await
     }
 
     /// Sends the request: one page; every page with `all_pages`; or, for
     /// an `each_page` fetch (the input has `page`), the page it points to.
     async fn send(
         &self,
+        egress: &crate::egress::Egress,
         target: &Target,
         spec: Json,
         input: &Json,
@@ -809,7 +857,7 @@ impl Engine {
                 let next: Option<crate::pages::Next> =
                     serde_json::from_value(input["page"]["next"].clone()).unwrap_or(None);
                 return crate::pages::one_page(
-                    &self.egress,
+                    egress,
                     spec,
                     &pagination,
                     next.as_ref(),
@@ -826,7 +874,7 @@ impl Engine {
                 .rate_limit
                 .map(|l| (self.db().clone(), target.connection_id, l));
             return crate::pages::all_pages(
-                &self.egress,
+                egress,
                 spec,
                 &pagination,
                 max_pages,
@@ -838,7 +886,7 @@ impl Engine {
         let response = if action.graphql.is_some() {
             // Boxed: two requests' worth of future.
             let response = Box::pin(crate::graphql::send(
-                &self.egress,
+                egress,
                 &spec,
                 target.persisted_queries,
             ))
@@ -847,7 +895,7 @@ impl Engine {
             crate::graphql::interpret(&response, false)?;
             response
         } else {
-            crate::http::request(&self.egress, &spec).await?
+            crate::http::request(egress, &spec).await?
         };
         if mode == Mode::Probe {
             return Ok(json!({

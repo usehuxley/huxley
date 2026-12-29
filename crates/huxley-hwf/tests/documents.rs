@@ -558,6 +558,20 @@ fn graphql_steps_name_an_api_or_a_url() {
     }
 }
 
+/// Routing through a Huxley Agent is a connection's setting (ADR-162):
+/// a step with its own URL can't ask for it, in `with` or on the step.
+#[test]
+fn steps_with_their_own_url_cant_route_through_an_agent() {
+    for step in [
+        "    - { id: a, type: graphql.request, with: { url: \"https://api.acme.local/graphql\", query: \"{ a }\", via: \"agent:0198c3a0-0000-7000-8000-000000000001\" } }\n",
+        "    - { id: a, type: graphql.request, via: \"agent:0198c3a0-0000-7000-8000-000000000001\", with: { url: \"https://api.acme.local/graphql\", query: \"{ a }\" } }\n",
+        "    - { id: a, type: http.request, with: { url: \"https://api.acme.local/\", via: \"site:0198c3a0-0000-7000-8000-000000000001\" } }\n",
+    ] {
+        let refused = parse_yaml(&with_steps(step)).unwrap_err().to_string();
+        assert!(refused.contains("unknown field `via`"), "{step}: {refused}");
+    }
+}
+
 #[test]
 fn graphql_subscriptions_are_bounded() {
     let ok = with_steps(

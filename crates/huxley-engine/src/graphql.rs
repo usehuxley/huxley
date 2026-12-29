@@ -14,6 +14,7 @@ use uuid::Uuid;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_integrations::graphql::{OperationDoc, OperationKind};
 
+use crate::database::route::{Route, StepTag};
 use crate::egress::Egress;
 use crate::mcp::{Endpoint, EndpointKind};
 use crate::walk::error;
@@ -205,6 +206,7 @@ impl Engine {
     pub(crate) async fn graphql_step(
         &self,
         run_id: Uuid,
+        step_id: &str,
         org_id: Uuid,
         input: &Json,
     ) -> EngineResult<Result<Json, Json>> {
@@ -235,7 +237,68 @@ impl Engine {
         let wire = crate::pages::Wire::Graphql {
             persisted: endpoint.persisted_queries,
         };
-        Ok(crate::pages::request_step(&self.egress, &input, wire).await)
+        let tag = StepTag {
+            run_id: Some(run_id),
+            step_id: Some(step_id.to_owned()),
+        };
+        let egress = match self.egress_for(&endpoint, &tag).await {
+            Ok(egress) => egress,
+            Err(failure) => return Ok(Err(failure)),
+        };
+        Ok(crate::pages::request_step(&egress, &input, wire)
+            .await
+            .map_err(|f| egress.explain(f)))
+    }
+
+    /// The way out for a call through `endpoint`: the server's own, under
+    /// its egress policy; or, for a connection with `via` (ADR-162), a
+    /// client of its own through tunnels along that route, for `tag`'s run
+    /// and step. A routed connection's URL must be `https` (or `wss`)
+    /// unless it opted out, checked here as well as when it was saved: the
+    /// integration's URL can change after.
+    pub(crate) async fn egress_for(
+        &self,
+        endpoint: &Endpoint,
+        tag: &StepTag,
+    ) -> Result<Egress, Json> {
+        let Some(via) = endpoint.via else {
+            return Ok(self.egress.clone());
+        };
+        self.routed_egress(
+            via,
+            endpoint.allow_http,
+            endpoint.for_org,
+            endpoint.connection_id,
+            tag,
+            &endpoint.url,
+        )
+        .await
+    }
+
+    /// [`Self::egress_for`] with the route's parts: for `for_org`'s call
+    /// to `url` through `connection_id`.
+    pub(crate) async fn routed_egress(
+        &self,
+        via: huxley_integrations::database::Via,
+        allow_http: bool,
+        for_org: Uuid,
+        connection_id: Uuid,
+        tag: &StepTag,
+        url: &reqwest::Url,
+    ) -> Result<Egress, Json> {
+        let settings = if allow_http {
+            json!({ huxley_integrations::graphql::ALLOW_HTTP_SETTING: true })
+        } else {
+            json!({})
+        };
+        huxley_integrations::graphql::check_routed_url(url.as_str(), &settings).map_err(|m| {
+            crate::database::route::route_error(huxley_agent_proto::tunnels::Code::BadRequest, m)
+        })?;
+        let route = Route::graphql(via, for_org, connection_id, tag, url);
+        let socks = self.socks(route).await?;
+        self.egress
+            .routed(std::sync::Arc::new(socks))
+            .map_err(|e| error("connection", format!("the tunnel's client: {e}")))
     }
 
     /// Tests a GraphQL API's connection (sc-375): sends `{ __typename }`
@@ -268,10 +331,14 @@ impl Engine {
             Ok(request) => request,
             Err(failure) => return Ok(Err(failure)),
         };
+        let egress = match self.egress_for(&endpoint, &StepTag::default()).await {
+            Ok(egress) => egress,
+            Err(failure) => return Ok(Err(failure)),
+        };
         let started = std::time::Instant::now();
-        let outcome = match send(&self.egress, &request, endpoint.persisted_queries).await {
+        let outcome = match send(&egress, &request, endpoint.persisted_queries).await {
             Ok(response) => interpret(&response, false),
-            Err(failure) => Err(failure),
+            Err(failure) => Err(egress.explain(failure)),
         };
         let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(
@@ -337,6 +404,7 @@ impl Engine {
             )));
         }
         let (api, connection) = target_of(&input);
+        let mut egress = self.egress.clone();
         let input = if let Some(api) = api {
             let endpoint = match self
                 .integration_endpoint(
@@ -352,6 +420,10 @@ impl Engine {
                 Ok(endpoint) => endpoint,
                 Err(failure) => return Ok(Err(failure)),
             };
+            egress = match self.egress_for(&endpoint, &StepTag::default()).await {
+                Ok(egress) => egress,
+                Err(failure) => return Ok(Err(failure)),
+            };
             match bind(&input, &endpoint) {
                 Ok(input) => input,
                 Err(failure) => return Ok(Err(failure)),
@@ -365,7 +437,9 @@ impl Engine {
             input
         };
         let started = std::time::Instant::now();
-        let outcome = request(&self.egress, &input, false).await;
+        let outcome = request(&egress, &input, false)
+            .await
+            .map_err(|f| egress.explain(f));
         let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(outcome.map(|mut output| {
             output["millis"] = json!(millis);
@@ -405,10 +479,14 @@ impl Engine {
             Ok(request) => request,
             Err(failure) => return Ok(Err(failure)),
         };
-        let limit = self.egress.max_response_bytes().max(MAX_SCHEMA_BYTES);
-        let response = match crate::http::request_up_to(&self.egress, &request, limit).await {
-            Ok(response) => response,
+        let egress = match self.egress_for(&endpoint, &StepTag::default()).await {
+            Ok(egress) => egress,
             Err(failure) => return Ok(Err(failure)),
+        };
+        let limit = egress.max_response_bytes().max(MAX_SCHEMA_BYTES);
+        let response = match crate::http::request_up_to(&egress, &request, limit).await {
+            Ok(response) => response,
+            Err(failure) => return Ok(Err(egress.explain(failure))),
         };
         let data = match interpret(&response, false) {
             Ok(output) => output["data"].clone(),
@@ -1187,6 +1265,8 @@ mod tests {
             org_id: Uuid::nil(),
             for_org: Uuid::nil(),
             persisted_queries: false,
+            via: None,
+            allow_http: false,
         }
     }
 

@@ -8,12 +8,15 @@
 	import { enhance } from '$app/forms';
 	import type { components } from '@usehuxley/api-client';
 	import { Badge, Button, Field, Input, Select } from '@usehuxley/ui';
+	import RoutePicker from './RoutePicker.svelte';
 	import {
 		describeAuth,
 		describeNoAuth,
 		fieldsFor,
+		httpTunnel,
 		profileOf,
-		unverifiedTunnel
+		unverifiedTunnel,
+		VIA_SETTING
 	} from './connections.ts';
 
 	type Connection = components['schemas']['ConnectionView'];
@@ -25,9 +28,20 @@
 		/** The secret field the integration's events are verified with, if any. */
 		eventSecretField?: string | null;
 		message?: string | null;
+		/** What the Route picker offers (ADR-151, ADR-162). */
+		routes?: {
+			devices: { deviceId: string; hostname: string; connected?: boolean }[];
+			sites: { siteId: string; name: string }[];
+		};
 	}
 
-	let { connection, definition, eventSecretField = null, message = null }: Props = $props();
+	let {
+		connection,
+		definition,
+		eventSecretField = null,
+		message = null,
+		routes = { devices: [], sites: [] }
+	}: Props = $props();
 
 	// The saved scheme, until the person picks another.
 	let schemeKey = $derived(connection.authScheme ?? '');
@@ -93,6 +107,13 @@
 			TLS Over Tunnel when the database can present a certificate Huxley can check.
 		</p>
 	{/if}
+	{#if httpTunnel(settings)}
+		<p class="text-sm text-warning" role="status">
+			This connection goes through a Huxley Agent over plain HTTP. A compromised device on the path
+			could read its credentials and the API's answers. Use an https URL and remove HTTP Over Tunnel
+			when the server can present a certificate Huxley can check.
+		</p>
+	{/if}
 	{#if !sameScheme && connection.secretFields.length}
 		<p class="text-sm text-warning" role="status">
 			Changing the authentication clears the stored secrets: enter the new ones below.
@@ -113,6 +134,15 @@
 							type="password"
 							autocomplete="new-password"
 							placeholder={isSet(field.name) && sameScheme ? '••••••••' : ''}
+						/>
+					</Field>
+				{:else if field.name === VIA_SETTING}
+					<Field label={field.label} for="edit-{field.name}" hint={field.hint}>
+						<RoutePicker
+							id="edit-{field.name}"
+							value={settingText(field.name)}
+							devices={routes.devices}
+							sites={routes.sites}
 						/>
 					</Field>
 				{:else}

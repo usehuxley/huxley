@@ -47,10 +47,7 @@ pub(crate) async fn request_up_to(
             }
         }
     }
-    egress
-        .policy
-        .check_url(&url)
-        .map_err(|b| error("egress", b.0))?;
+    egress.check_url(&url).map_err(|b| error("egress", b.0))?;
 
     let builder = build(egress, &spec, url)?;
     let response = builder.send().await.map_err(classify)?;
