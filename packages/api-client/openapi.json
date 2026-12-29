@@ -26658,7 +26658,7 @@
 		"/api/v1/integrations/graphql/schema": {
 			"get": {
 				"tags": ["integrations"],
-				"summary": "A GraphQL API's queries and mutations, introspected now through the\nconnection a workflow in the organization would use, each with a\ntemplate to start from. It calls the API with the connection's\ncredentials, so it needs `workflow:write` there, as a test run would.\nNever cached: what a schema shows can depend on the connection.",
+				"summary": "A GraphQL API's queries and mutations, introspected now through the\nconnection a workflow in the organization would use, each with a\ntemplate to start from, and its types' fields for autocomplete. It\ncalls the API with the connection's credentials, so it needs\n`workflow:write` there, as a test run would. What's read is kept in\nmemory for an hour for `cachedOnly`, for this organization and\nconnection only: what a schema shows can depend on both.",
 				"operationId": "read_graphql_schema",
 				"parameters": [
 					{
@@ -26688,6 +26688,15 @@
 						"schema": {
 							"type": "string"
 						}
+					},
+					{
+						"name": "cachedOnly",
+						"in": "query",
+						"description": "Don't call the API: the schema last read for this organization\nthrough that connection, if it's still kept (404 otherwise).",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
 					}
 				],
 				"responses": {
@@ -26700,11 +26709,48 @@
 							}
 						}
 					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
 					"422": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
 									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/graphql/test": {
+			"post": {
+				"tags": ["integrations"],
+				"summary": "Sends `{ __typename }` through the connection a workflow in the\norganization would use, as a GraphQL request step with `api` does\n(credentials, egress policy, persisted queries). It calls the API with\nthe connection's credentials, as a test run could, so it needs\n`workflow:write` or `connection:manage` there.",
+				"operationId": "test_graphql_api",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/GraphqlTestRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GraphqlTestResult"
 								}
 							}
 						}
@@ -27200,6 +27246,138 @@
 						}
 					},
 					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/{id}/graphql/operations": {
+			"put": {
+				"tags": ["integrations"],
+				"summary": "Makes a GraphQL API's queries and mutations its actions, one each, as\nan OpenAPI integration's endpoints are (`integration:manage`): its\nschema is read through a connection of the API's own organization, and\nthe operations are written into its document as the next version.\nWorkflows then call them with `integration.action`, with their\nvariables as inputs. `remove` takes them away again.",
+				"operationId": "set_graphql_operations",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/GraphqlOperationsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/IntegrationDetail"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/integrations/{id}/graphql/settings": {
+			"put": {
+				"tags": ["integrations"],
+				"summary": "Changes a GraphQL API's settings (`integration:manage`): its document\nis imported again with them, as the next version.",
+				"operationId": "set_graphql_settings",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/GraphqlSettingsRequest"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/IntegrationDetail"
+								}
+							}
+						}
+					},
+					"404": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
 						"content": {
 							"application/problem+json": {
 								"schema": {
@@ -54709,6 +54887,17 @@
 					"description": {
 						"type": ["string", "null"]
 					},
+					"graphql": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/GraphqlCall",
+								"description": "A GraphQL API's operation (sc-375): what's sent, as a POST to the\nAPI's URL, with the inputs as its variables. `None` for HTTP."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"group": {
 						"type": ["string", "null"],
 						"description": "The first tag, for grouping."
@@ -67513,6 +67702,17 @@
 						"type": ["object", "null"],
 						"description": "Its callbacks (ADR-129): from the spec's `x-huxley-events`, or the\noverlay's `events`."
 					},
+					"graphql": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/GraphqlProfile",
+								"description": "For a GraphQL API (`source_format: graphql`, ADR-159): how its\nrequests are sent."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"servers": {
 						"type": "array",
 						"items": {
@@ -73212,6 +73412,10 @@
 						"type": "string",
 						"format": "uuid"
 					},
+					"persistedQueries": {
+						"type": "boolean",
+						"description": "Send automatic persisted queries (a query's hash first)."
+					},
 					"url": {
 						"type": "string",
 						"description": "The API's endpoint, e.g. `https://api.example.com/graphql`."
@@ -73333,10 +73537,26 @@
 				],
 				"description": "How a new GraphQL API's connections authenticate (Add GraphQL API)."
 			},
+			"GraphqlCall": {
+				"type": "object",
+				"description": "What a GraphQL API's action sends (`Action::graphql`): the query, and\nwhich operation in it. The action's inputs are its variables.",
+				"required": ["kind", "query"],
+				"properties": {
+					"kind": {
+						"$ref": "#/components/schemas/GraphqlOperationKind"
+					},
+					"operationName": {
+						"type": ["string", "null"]
+					},
+					"query": {
+						"type": "string"
+					}
+				}
+			},
 			"GraphqlOperation": {
 				"type": "object",
 				"description": "One root field: a query or a mutation.",
-				"required": ["name", "args", "returns", "template", "variables"],
+				"required": ["name", "args", "returns", "template", "variables", "output"],
 				"properties": {
 					"args": {
 						"type": "array",
@@ -73349,6 +73569,14 @@
 					},
 					"name": {
 						"type": "string"
+					},
+					"output": {
+						"type": "object",
+						"description": "A JSON schema of the template's response, `{ data: { <name>: … } }`."
+					},
+					"paginate": {
+						"type": ["object", "null"],
+						"description": "For a Relay connection with an `after` argument: how to follow its\npages (`style: relay`)."
 					},
 					"returns": {
 						"type": "string",
@@ -73364,15 +73592,60 @@
 					}
 				}
 			},
+			"GraphqlOperationKind": {
+				"type": "string",
+				"description": "Whether an operation reads or changes things.",
+				"enum": ["query", "mutation"]
+			},
+			"GraphqlOperationsRequest": {
+				"type": "object",
+				"description": "Which operations become actions.",
+				"properties": {
+					"baseVersion": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version the change was made against: if the integration has\nmoved on since, nothing is applied (409)."
+					},
+					"connection": {
+						"type": ["string", "null"],
+						"description": "Read the schema through this connection (a key); default the\nnearest one the API's own organization can use."
+					},
+					"only": {
+						"type": ["array", "null"],
+						"items": {
+							"type": "string"
+						},
+						"description": "Only these: a query's name, or `mutation.<name>`. Default all (up\nto 2,000)."
+					},
+					"remove": {
+						"type": "boolean",
+						"description": "Take every action away instead."
+					}
+				},
+				"additionalProperties": false
+			},
+			"GraphqlProfile": {
+				"type": "object",
+				"description": "How a GraphQL API's requests are sent (`Definition::graphql`).",
+				"properties": {
+					"persistedQueries": {
+						"type": "boolean",
+						"description": "Automatic persisted queries (sc-375): each request first sends only\nthe query's SHA-256 hash, and the query itself only when the server\nhasn't seen it yet (Apollo's `persistedQuery` extension)."
+					}
+				}
+			},
 			"GraphqlSchema": {
 				"type": "object",
-				"description": "A schema's operations, for the editor.",
-				"required": ["connectionId", "queries", "mutations", "truncated"],
+				"description": "A schema's operations, for the editor, and its object types' fields\nfor autocomplete.",
+				"required": ["connectionId", "queries", "mutations", "truncated", "types", "readAt"],
 				"properties": {
 					"connectionId": {
 						"type": "string",
 						"format": "uuid",
 						"description": "The connection it was read through."
+					},
+					"mutationType": {
+						"type": ["string", "null"]
 					},
 					"mutations": {
 						"type": "array",
@@ -73386,9 +73659,93 @@
 							"$ref": "#/components/schemas/GraphqlOperation"
 						}
 					},
+					"queryType": {
+						"type": ["string", "null"],
+						"description": "The root types' names."
+					},
+					"readAt": {
+						"type": "string",
+						"description": "When it was read from the API (RFC 3339)."
+					},
+					"subscriptionType": {
+						"type": ["string", "null"]
+					},
 					"truncated": {
 						"type": "boolean",
-						"description": "More operations than were kept."
+						"description": "More operations (or types) than were kept."
+					},
+					"types": {
+						"type": "object",
+						"description": "Each object and interface type's fields, by name, with their types\nin GraphQL notation (`{ Issue: { id: \"ID!\", labels: \"[Label]\" } }`):\nwhat a query's selection gives, for `output.data` autocomplete."
+					}
+				}
+			},
+			"GraphqlSettingsRequest": {
+				"type": "object",
+				"description": "A GraphQL API's settings.",
+				"required": ["persistedQueries"],
+				"properties": {
+					"baseVersion": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "The version the change was made against: if the integration has\nmoved on since, nothing is applied (409)."
+					},
+					"persistedQueries": {
+						"type": "boolean",
+						"description": "Send automatic persisted queries: a query's SHA-256 hash first,\nand the query itself only when the server hasn't seen it."
+					}
+				},
+				"additionalProperties": false
+			},
+			"GraphqlTestRequest": {
+				"type": "object",
+				"description": "Which connection to test.",
+				"required": ["orgId", "api"],
+				"properties": {
+					"api": {
+						"type": "string",
+						"description": "The GraphQL API's integration key."
+					},
+					"connection": {
+						"type": ["string", "null"],
+						"description": "A connection key; default the nearest the organization can use."
+					},
+					"orgId": {
+						"type": "string",
+						"format": "uuid",
+						"description": "The organization whose workflows would call it."
+					}
+				},
+				"additionalProperties": false
+			},
+			"GraphqlTestResult": {
+				"type": "object",
+				"description": "How a test went.",
+				"required": ["ok"],
+				"properties": {
+					"connectionId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The connection it went through."
+					},
+					"kind": {
+						"type": ["string", "null"],
+						"description": "Why not: the error's kind (`egress`, `auth`, `graphql`, …) and\nmessage."
+					},
+					"message": {
+						"type": ["string", "null"]
+					},
+					"millis": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"minimum": 0
+					},
+					"ok": {
+						"type": "boolean"
+					},
+					"typename": {
+						"type": ["string", "null"],
+						"description": "The query type's name the API answered with, e.g. `Query`."
 					}
 				}
 			},

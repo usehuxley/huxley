@@ -345,6 +345,36 @@ pub struct CreatedRequest {
     pub token: String,
 }
 
+/// Raises `secret_request.created` for workflows (sc-333): what was asked
+/// for, never a way to answer it (the token) or the answer.
+async fn created(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    label: &str,
+    input: &NewRequest,
+    expires_at: OffsetDateTime,
+) -> LinkResult<()> {
+    outbox::emit(
+        conn,
+        DomainEvent {
+            event_type: "secret_request.created",
+            org_id: Some(input.org_id),
+            subject_type: "secret_request",
+            subject_id: id,
+            payload: json!({
+                "requestId": id, "label": label, "createdById": ctx.actor.id(),
+                "contactId": input.contact_id, "ticketId": input.ticket_id,
+                "vaultItemId": input.vault_item_id, "allowFile": input.allow_file,
+                "expiresAt": expires_at.format(&time::format_description::well_known::Rfc3339).ok(),
+                "link": format!("/secret-links/requests/{id}"),
+            }),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 /// Makes a request.
 ///
 /// # Errors
@@ -439,6 +469,7 @@ pub async fn create(
             })),
     )
     .await?;
+    created(&mut *conn, ctx, id, label, input, expires_at).await?;
     Ok(CreatedRequest {
         request: get(conn, id).await?,
         token,
@@ -931,6 +962,21 @@ pub async fn sweep(conn: &mut PgConnection, batch: i64) -> LinkResult<usize> {
                 .details(json!({ "reason": reason })),
         )
         .await?;
+        if reason == "time" {
+            outbox::emit(
+                &mut *conn,
+                DomainEvent {
+                    event_type: "secret_request.expired",
+                    org_id: Some(*org_id),
+                    subject_type: "secret_request",
+                    subject_id: *id,
+                    payload: json!({
+                        "requestId": id, "link": format!("/secret-links/requests/{id}"),
+                    }),
+                },
+            )
+            .await?;
+        }
     }
     Ok(ended.len())
 }

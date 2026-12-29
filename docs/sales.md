@@ -236,6 +236,8 @@ Leads and opportunities have an **Activity** card.
    - **Note**: anything worth keeping.
 3. Save it.
 
+Each morning, the **Sales notifications** pack's **Remind owners about sales follow-ups** workflow tells owners about their sent quotes that expire in a week, their tasks that fell due since yesterday, and their open deals whose close date was yesterday.
+
 Open tasks stay at the top until you click **Done** (**Reopen** brings one back). Meetings still to come are listed under **Coming up**. Click **Change** on one to move it, give it to someone else, or **Delete Meeting**.
 
 ### Meetings in calendars {#meetings-in-calendars}
@@ -339,5 +341,7 @@ When every line is delivered, the order is **Fulfilled**. Click **Close** to fin
 - Storefront: `sales.storefront.requested` (it reached sales), with `requestId`, `number`, `orgId`, `orgName`, `contactId`, `requesterName`, `opportunityId`, `opportunityName`, `ownerId`, `status`, `link` (the opportunity, in Huxley), `portalPath` (the request, in the portal), `lines` (`itemId`, `productId`, `name`, `quantity`, `note`), `customRequest`, `note`, `currency`, `amount` and `recurring`. The same fields come with `sales.storefront.approval_requested` (it waits for a client approver; plus `approvers`, the `contact:<id>` targets who may approve it), `sales.storefront.approval_decided` (plus `decision`, `decidedByContactId`, `decidedByName`, both empty when a workflow decided by itself, `decisionNote` and `requesterEmail`, unless they decided it themselves), `sales.storefront.request_changed` (plus `changedBy` and the opportunity's `ownerId`) and `sales.storefront.request_cancelled` (plus `cancelledBy` and `ownerId`).
 - Quote review: `quote.submitted_for_review`, `quote.approved`, `quote.changes_requested`, `quote.rejected` (the decisions have the quote's `reference`, `title`, `ownerId`, the reviewer as `by` and their `comment`).
 - Orders: `sales_order.created`, `sales_order.fulfilled`, `sales_order.closed`, `sales_order.cancelled`.
+
+**Workflow steps:** workflows can capture and change leads (`core.lead.create`, `core.lead.update`), open, change and move opportunities (`core.opportunity.create`, `core.opportunity.update`, `core.opportunity.move`), add tasks, calls, meetings and notes (`core.sales.activity.create`), read and draft quotes (`core.quote.get`, `core.quote.create_draft`), draft a storefront request's quote (`core.storefront.draft_quote`) and find the day's follow-ups (`core.sales.follow_ups`). See [Workflows](workflows.md#sales-and-projects).
 
 **Reporting data:** the `opportunities`, `quotes` and `sales_activities` sources are available for your own reports and dashboards. See [Reporting data](analytics.md).

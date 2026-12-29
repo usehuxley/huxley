@@ -6,6 +6,7 @@ use huxley_db::{OrgScope, begin_scoped};
 use huxley_reports::RecordKind;
 use huxley_sign::envelopes::{self, Envelope, Patch, RecipientInput, Role, Source};
 use huxley_sign::templates::{self, RoleFill, UseTemplate};
+use huxley_sign::trail::Origin;
 use huxley_sign::{SignError, sources};
 use serde_json::{Value as Json, json};
 use time::{Duration, OffsetDateTime};
@@ -591,6 +592,33 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         self.send_mail(voided.mail);
         Ok(json!(voided.envelope))
+    }
+
+    /// `core.sign.remind`: emails the current step's signers (or only
+    /// `recipient_id`) their link again, as Remind does; each is reminded
+    /// at most once an hour. Output: `{ reminded }`, how many were.
+    pub(crate) async fn sign_remind(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        let (env, _) = self.envelope_in(org_id, input).await?;
+        self.require_signing(env.org_id).await?;
+        let only = id(input, "recipient_id")?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let base = self
+            .portal_base(&mut tx, env.org_id)
+            .await
+            .map_err(internal)?;
+        let links = envelopes::links_for(&mut tx, env.org_id, base.as_deref())
+            .await
+            .map_err(map)?;
+        let ctx = RequestContext::system(Via::Workflow);
+        let mail = envelopes::remind(&mut tx, &Origin::staff(&ctx), env.id, &links, only)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(internal)?;
+        let reminded = mail.len();
+        self.send_mail(mail);
+        Ok(json!({ "reminded": reminded }))
     }
 
     /// `core.sign.get`: an envelope with its status and recipients.

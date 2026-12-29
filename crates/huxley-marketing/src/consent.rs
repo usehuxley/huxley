@@ -269,7 +269,22 @@ async fn write(
     .bind(source)
     .bind(note)
     .bind(ctx.actor.id())
-    .execute(conn)
+    .execute(&mut *conn)
+    .await?;
+    // For workflows (sc-333): e.g. take an opted-out contact off a
+    // sequence. Workflows can only opt people out, never in.
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "marketing.consent.changed",
+            org_id: Some(org_id),
+            subject_type: "contact",
+            subject_id: contact_id,
+            payload: json!({
+                "contactId": contact_id, "status": status, "source": source, "note": note,
+            }),
+        },
+    )
     .await?;
     Ok(())
 }
@@ -341,9 +356,37 @@ pub async fn suppress(
                 })),
         )
         .await?;
-        changed.push(contact_id);
+        changed.push((contact_id, org_id));
     }
-    Ok(changed)
+    // For workflows (sc-333), once for each organization whose contacts
+    // it opted out (or for the instance when none).
+    let mut orgs: Vec<Option<Uuid>> = changed.iter().map(|(_, o)| Some(*o)).collect();
+    orgs.sort_unstable();
+    orgs.dedup();
+    if orgs.is_empty() {
+        orgs.push(None);
+    }
+    for org in orgs {
+        let contact_ids: Vec<Uuid> = changed
+            .iter()
+            .filter(|(_, o)| Some(*o) == org)
+            .map(|(c, _)| *c)
+            .collect();
+        huxley_db::outbox::emit(
+            &mut *conn,
+            huxley_db::outbox::DomainEvent {
+                event_type: "marketing.address.suppressed",
+                org_id: org,
+                subject_type: "marketing_suppression",
+                subject_id: huxley_core::new_id(),
+                payload: json!({
+                    "email": email, "reason": reason, "source": source, "contactIds": contact_ids,
+                }),
+            },
+        )
+        .await?;
+    }
+    Ok(changed.into_iter().map(|(c, _)| c).collect())
 }
 
 /// Takes an address off the suppression list (the person subscribed

@@ -830,6 +830,8 @@ fn module_permissions(module: &str) -> Option<&'static [&'static str]> {
         "contracts" => &[permissions::AGREEMENT_READ],
         "projects" => &[permissions::PROJECT_READ],
         "knowledge" => &[permissions::KB_READ],
+        // sc-333: compliance requests.
+        "grc" => &[permissions::GRC_READ],
         _ => return None,
     })
 }

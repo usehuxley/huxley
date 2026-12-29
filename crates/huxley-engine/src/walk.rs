@@ -573,6 +573,52 @@ impl<'a> Walker<'a> {
             | Step::StoryUpdate(_)
             | Step::SalesOrderFromQuote(_)
             | Step::MarketingProcessBounce(_)
+            | Step::ProjectMilestone(_)
+            | Step::ProjectUpdate(_)
+            | Step::ProjectGet(_)
+            | Step::ProjectCreate(_)
+            | Step::AdvisoryRecommendationConvert(_)
+            | Step::AdvisoryReviewUpdate(_)
+            | Step::StoryComment(_)
+            | Step::StoryFind(_)
+            | Step::StoryGet(_)
+            | Step::StoryCreate(_)
+            | Step::SignRemind(_)
+            | Step::AgentQuarantineDevice(_)
+            | Step::AgentRevokeDevice(_)
+            | Step::SecretRequestCreate(_)
+            | Step::VendorUpsert(_)
+            | Step::VendorFind(_)
+            | Step::MarketingOptOut(_)
+            | Step::MarketingEmailRecipients(_)
+            | Step::MarketingScheduleEmail(_)
+            | Step::CampaignUpdateStatus(_)
+            | Step::CampaignCreate(_)
+            | Step::MarketingRemoveFromList(_)
+            | Step::MarketingAddToList(_)
+            | Step::ContractUsage(_)
+            | Step::ContractGet(_)
+            | Step::TeamLeads(_)
+            | Step::ExpenseImportCardTransactions(_)
+            | Step::ExpenseRequestSync(_)
+            | Step::BillingRun(_)
+            | Step::InvoiceSubmitForReview(_)
+            | Step::InvoiceRequestSync(_)
+            | Step::StorefrontDraftQuote(_)
+            | Step::SalesFollowUps(_)
+            | Step::QuoteCreateDraft(_)
+            | Step::QuoteGet(_)
+            | Step::SalesActivityCreate(_)
+            | Step::OpportunityMove(_)
+            | Step::OpportunityUpdate(_)
+            | Step::OpportunityCreate(_)
+            | Step::LeadUpdate(_)
+            | Step::LeadCreate(_)
+            | Step::GrcRequestAttestation(_)
+            | Step::GrcRequestRiskAcceptance(_)
+            | Step::GrcRequestSignoff(_)
+            | Step::GrcRequestEvidence(_)
+            | Step::ContactGet(_)
             | Step::AgentGetEvidence(_)
             | Step::TicketEmailReply(_)
             | Step::TicketCreate(_)
@@ -704,8 +750,14 @@ impl<'a> Walker<'a> {
                     StepStatus::Running,
                 );
                 record.input = Some(input);
-                // A secret link's text is the secret: sealed in the history.
-                record.tainted = tainted || matches!(step, Step::SecretLinkCreate(_));
+                // A secret link's text is the secret, and a secret
+                // request's link lets anyone answer it: sealed in the
+                // history.
+                record.tainted = tainted
+                    || matches!(
+                        step,
+                        Step::SecretLinkCreate(_) | Step::SecretRequestCreate(_)
+                    );
                 self.schedules.push(Schedule {
                     step_key: record.step_key.clone(),
                     run_at: None,
@@ -1143,7 +1195,6 @@ fn collect_strings<'v>(value: &'v Json, out: &mut Vec<&'v str>) {
     }
 }
 
-/// A step's `with:` block, for steps that hand it straight to their executor.
 /// A GraphQL request bound to a GraphQL API (sc-356): the executor puts
 /// in its URL and the connection's credentials, and takes these out.
 fn graphql_with(step: &huxley_hwf::GraphqlRequestStep, mut request: Json) -> Json {
@@ -1156,6 +1207,7 @@ fn graphql_with(step: &huxley_hwf::GraphqlRequestStep, mut request: Json) -> Jso
     request
 }
 
+/// A step's `with:` block, for steps that hand it straight to their executor.
 #[allow(clippy::too_many_lines)] // one line per step
 fn with_block(step: &Step) -> Json {
     let value = match step {
@@ -1250,6 +1302,52 @@ fn with_block(step: &Step) -> Json {
         Step::StoryUpdate(s) => serde_json::to_value(&s.story),
         Step::SalesOrderFromQuote(s) => serde_json::to_value(&s.order),
         Step::MarketingProcessBounce(s) => serde_json::to_value(&s.bounce),
+        Step::ProjectMilestone(s) => serde_json::to_value(&s.milestone),
+        Step::ProjectUpdate(s) => serde_json::to_value(&s.project),
+        Step::ProjectGet(s) => serde_json::to_value(&s.project),
+        Step::ProjectCreate(s) => serde_json::to_value(&s.project),
+        Step::AdvisoryRecommendationConvert(s) => serde_json::to_value(&s.convert),
+        Step::AdvisoryReviewUpdate(s) => serde_json::to_value(&s.review),
+        Step::StoryComment(s) => serde_json::to_value(&s.comment),
+        Step::StoryFind(s) => serde_json::to_value(&s.find),
+        Step::StoryGet(s) => serde_json::to_value(&s.story),
+        Step::StoryCreate(s) => serde_json::to_value(&s.story),
+        Step::SignRemind(s) => serde_json::to_value(&s.remind),
+        Step::AgentQuarantineDevice(s) => serde_json::to_value(&s.device),
+        Step::AgentRevokeDevice(s) => serde_json::to_value(&s.device),
+        Step::SecretRequestCreate(s) => serde_json::to_value(&s.request),
+        Step::VendorUpsert(s) => serde_json::to_value(&s.vendor),
+        Step::VendorFind(s) => serde_json::to_value(&s.find),
+        Step::MarketingOptOut(s) => serde_json::to_value(&s.contacts),
+        Step::MarketingEmailRecipients(s) => serde_json::to_value(&s.email),
+        Step::MarketingScheduleEmail(s) => serde_json::to_value(&s.email),
+        Step::CampaignUpdateStatus(s) => serde_json::to_value(&s.campaign),
+        Step::CampaignCreate(s) => serde_json::to_value(&s.campaign),
+        Step::MarketingRemoveFromList(s) => serde_json::to_value(&s.list),
+        Step::MarketingAddToList(s) => serde_json::to_value(&s.list),
+        Step::ContractUsage(s) => serde_json::to_value(&s.usage),
+        Step::ContractGet(s) => serde_json::to_value(&s.agreement),
+        Step::TeamLeads(s) => serde_json::to_value(&s.user),
+        Step::ExpenseImportCardTransactions(s) => serde_json::to_value(&s.import),
+        Step::ExpenseRequestSync(s) => serde_json::to_value(&s.report),
+        Step::BillingRun(s) => serde_json::to_value(&s.run),
+        Step::InvoiceSubmitForReview(s) => serde_json::to_value(&s.invoice),
+        Step::InvoiceRequestSync(s) => serde_json::to_value(&s.invoice),
+        Step::StorefrontDraftQuote(s) => serde_json::to_value(&s.request),
+        Step::SalesFollowUps(s) => serde_json::to_value(&s.follow_ups),
+        Step::QuoteCreateDraft(s) => serde_json::to_value(&s.quote),
+        Step::QuoteGet(s) => serde_json::to_value(&s.quote),
+        Step::SalesActivityCreate(s) => serde_json::to_value(&s.activity),
+        Step::OpportunityMove(s) => serde_json::to_value(&s.opportunity),
+        Step::OpportunityUpdate(s) => serde_json::to_value(&s.opportunity),
+        Step::OpportunityCreate(s) => serde_json::to_value(&s.opportunity),
+        Step::LeadUpdate(s) => serde_json::to_value(&s.lead),
+        Step::LeadCreate(s) => serde_json::to_value(&s.lead),
+        Step::GrcRequestAttestation(s) => serde_json::to_value(&s.request),
+        Step::GrcRequestRiskAcceptance(s) => serde_json::to_value(&s.request),
+        Step::GrcRequestSignoff(s) => serde_json::to_value(&s.request),
+        Step::GrcRequestEvidence(s) => serde_json::to_value(&s.request),
+        Step::ContactGet(s) => serde_json::to_value(&s.contact),
         Step::AgentGetEvidence(s) => serde_json::to_value(&s.evidence),
         Step::TicketEmailReply(s) => serde_json::to_value(&s.reply),
         Step::TicketCreate(s) => serde_json::to_value(&s.ticket),

@@ -404,7 +404,11 @@ pub async fn hold(
     get(conn, id).await
 }
 
-async fn emit(conn: &mut PgConnection, event: &'static str, i: &Invoice) -> BillingResult<()> {
+pub(crate) async fn emit(
+    conn: &mut PgConnection,
+    event: &'static str,
+    i: &Invoice,
+) -> BillingResult<()> {
     outbox::emit(
         conn,
         DomainEvent {
@@ -622,5 +626,7 @@ pub async fn credit(
     )
     .await?;
     crate::review::refresh(&mut *conn, memo).await?;
-    get(conn, memo).await
+    let memo = get(&mut *conn, memo).await?;
+    emit(conn, "invoice.created", &memo).await?;
+    Ok(memo)
 }

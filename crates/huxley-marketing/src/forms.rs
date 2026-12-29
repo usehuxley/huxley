@@ -648,6 +648,25 @@ async fn record(conn: &mut PgConnection, form: &Form, signup: Uuid) -> Marketing
             .details(json!({ "signup": signup, "contacts": contacts.len() })),
     )
     .await?;
+    // For workflows (sc-333): the form's own list, campaign and consent
+    // are recorded above; anything more (a lead, a welcome email) is a
+    // workflow's.
+    huxley_db::outbox::emit(
+        &mut *conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "marketing.signup.confirmed",
+            org_id: Some(form.org_id),
+            subject_type: "marketing_signup",
+            subject_id: signup,
+            payload: json!({
+                "signupId": signup, "formId": form.id, "formName": form.name,
+                "listId": form.list_id, "campaignId": form.campaign_id,
+                "contactIds": contacts, "email": email, "firstName": first_name,
+                "lastName": last_name, "company": company,
+            }),
+        },
+    )
+    .await?;
     Ok(())
 }
 

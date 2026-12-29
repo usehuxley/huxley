@@ -128,6 +128,9 @@ Workflows can also change agreements:
 
 - **Update an agreement** (`core.contract.update`) changes its status, end date, automatic renewal, renewal notice or notes, for example to mark it active once it's signed.
 - **Renew an agreement** (`core.contract.renew`) renews one whose term has ended, the same way automatic renewal does. To extend a term that's still running, change its end date instead.
+- **Get an agreement** (`core.contract.get`) and **Agreement usage** (`core.contract.usage`) read one and the time that fell under it in a period, for example to warn when a block of hours is nearly used up.
+
+A new agreement sends `contract.created` (`agreement_id`, `name`, `kind`, `status`, `starts_on`, `ends_on`, `auto_renew`).
 
 ## For administrators
 

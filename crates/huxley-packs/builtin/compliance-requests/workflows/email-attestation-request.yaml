@@ -1,0 +1,42 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: email-attestation-request
+  name: Email people asked to read a policy
+  description: >-
+    When people are asked to read a policy and confirm it, emails each
+    client contact asked a link to the portal, and tells each staff member
+    asked. Needs email set up, and the portal's address.
+spec:
+  triggers:
+    - id: requested
+      type: event
+      event: policy.attestation_requested
+  steps:
+    - id: email_contacts
+      type: foreach
+      items: "{{ inputs.contactIds or [] }}"
+      as: contact
+      steps:
+        - id: tell_contact
+          type: core.email
+          # One contact without an address doesn't stop the others.
+          continue_on_error: true
+          with:
+            to: "{{ 'contact:' ~ contact }}"
+            subject: "Please read and confirm: {{ inputs.title }}"
+            greeting: "Hello,"
+            text: >-
+              Your IT provider asks you to read version {{ inputs.version }} of “{{ inputs.title }}” and confirm
+              you've read it.
+            button: Read the Policy
+            link: "{{ inputs.portalLink }}"
+            footer: You're getting this because you were asked to read this policy.
+    - id: tell_staff
+      type: core.notify
+      if: "{{ (inputs.recipients or []) | length > 0 }}"
+      with:
+        to: "{{ inputs.recipients }}"
+        title: "Please read and confirm: {{ inputs.title }}"
+        message: Read version {{ inputs.version }} of the policy and confirm you've read it.
+        url: "{{ inputs.link }}"

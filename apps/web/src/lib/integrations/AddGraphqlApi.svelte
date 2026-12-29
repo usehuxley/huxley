@@ -94,6 +94,16 @@
 				<Input id="graphql-scopes" name="scopes" />
 			</Field>
 		{/if}
+		<label class="flex items-start gap-2 text-sm">
+			<input type="checkbox" name="persistedQueries" class="mt-1" />
+			<span>
+				<b>Persisted Queries</b>
+				<span class="block text-xs text-fg-muted">
+					Send each query's SHA-256 hash first, and the query only when the server hasn't seen it
+					(automatic persisted queries). Turn it on only if the server supports them.
+				</span>
+			</span>
+		</label>
 		<p class="text-[13px] text-fg-muted">
 			Next, add a connection on its page{auth === 'none' ? '' : ' with the credentials'}.
 		</p>

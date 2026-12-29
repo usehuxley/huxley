@@ -19,6 +19,23 @@ use crate::{CxError, CxResult};
 
 /// A drop of this many points from a week before is "declining".
 pub const DECLINE: i16 = 10;
+
+/// What counts as declining: a drop of `points` or more from `window_days`
+/// before. `core.health.compute` can change both (sc-333).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Decline {
+    pub points: i16,
+    pub window_days: i64,
+}
+
+impl Default for Decline {
+    fn default() -> Self {
+        Self {
+            points: DECLINE,
+            window_days: 7,
+        }
+    }
+}
 /// Factors under this are the reasons.
 const WEAK: f64 = 60.0;
 
@@ -492,6 +509,17 @@ pub async fn compute(
     org_id: Uuid,
     today: Date,
 ) -> CxResult<Computed> {
+    compute_with(conn, ctx, org_id, today, Decline::default()).await
+}
+
+/// [`compute`] with its own idea of declining.
+pub async fn compute_with(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org_id: Uuid,
+    today: Date,
+    rule: Decline,
+) -> CxResult<Computed> {
     let companies: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT o.id, o.name FROM organizations o \
           WHERE o.path <@ (SELECT path FROM organizations WHERE id = $1) AND o.kind = 'client' AND o.status = 'active'",
@@ -511,13 +539,13 @@ pub async fn compute(
               ORDER BY computed_on DESC LIMIT 1",
         )
         .bind(company)
-        .bind(today - Duration::days(7))
+        .bind(today - Duration::days(rule.window_days))
         .fetch_optional(&mut *conn)
         .await?
         .flatten();
         let drop = s
             .zip(previous)
-            .filter(|(now, before)| before - now >= DECLINE);
+            .filter(|(now, before)| before - now >= rule.points);
         // Already declining at the last computation (earlier today, or the
         // last day computed): the same decline, announced when it started.
         let ongoing: bool = sqlx::query_scalar(

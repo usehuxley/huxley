@@ -240,7 +240,7 @@ Workflows can follow up on these:
 | `review.delivered` | A review is delivered (with attendees, summary and action items) |
 | `action_item.overdue` | An action item passes its date |
 
-Steps: `core.advisory.record_check` (record a standards check) and `core.advisory.reviews_due` (find business reviews due).
+Steps: `core.advisory.record_check` (record a standards check), `core.advisory.reviews_due` (find business reviews due), `core.advisory.review.update` (change a review, for example its owner when the primary vCIO isn't the right one) and `core.advisory.recommendation.convert` (turn an approved recommendation into a ticket, project or opportunity).
 
 ### API
 

@@ -1215,7 +1215,10 @@ pub async fn request_acceptance(
         &mut *conn,
         "risk_acceptance.requested",
         &r,
-        json!({ "acceptanceId": id, "contactId": input.contact_id, "portalLink": "/compliance" }),
+        json!({
+            "acceptanceId": id, "contactId": input.contact_id, "statement": statement,
+            "expiresOn": input.expires_on.to_string(), "portalLink": "/compliance",
+        }),
     )
     .await?;
     acceptance(conn, id).await
