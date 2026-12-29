@@ -43776,7 +43776,7 @@
 						}
 					},
 					"409": {
-						"description": "You haven't revealed the answer",
+						"description": "You haven't revealed the answer, or the request has ended and its answer is gone",
 						"content": {
 							"application/problem+json": {
 								"schema": {
