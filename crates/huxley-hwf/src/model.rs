@@ -902,6 +902,36 @@ pub enum Step {
     /// Ask people to read a published policy and confirm it (the `grc` module).
     #[serde(rename = "core.grc.request_attestation")]
     GrcRequestAttestation(GrcRequestAttestationStep),
+    /// Capture a sales lead (the `sales` module).
+    #[serde(rename = "core.lead.create")]
+    LeadCreate(LeadCreateStep),
+    /// Change a sales lead (the `sales` module).
+    #[serde(rename = "core.lead.update")]
+    LeadUpdate(LeadUpdateStep),
+    /// Open a sales opportunity (the `sales` module).
+    #[serde(rename = "core.opportunity.create")]
+    OpportunityCreate(OpportunityCreateStep),
+    /// Change a sales opportunity's details (the `sales` module).
+    #[serde(rename = "core.opportunity.update")]
+    OpportunityUpdate(OpportunityUpdateStep),
+    /// Move a sales opportunity to another stage (the `sales` module).
+    #[serde(rename = "core.opportunity.move")]
+    OpportunityMove(OpportunityMoveStep),
+    /// Add a sales task, call, meeting or note (the `sales` module).
+    #[serde(rename = "core.sales.activity.create")]
+    SalesActivityCreate(SalesActivityCreateStep),
+    /// Read a quote, with its lines and totals (the `sales` module).
+    #[serde(rename = "core.quote.get")]
+    QuoteGet(QuoteGetStep),
+    /// Draft a quote (the `sales` module).
+    #[serde(rename = "core.quote.create_draft")]
+    QuoteCreateDraft(QuoteCreateDraftStep),
+    /// Find the sales follow-ups due today (the `sales` module).
+    #[serde(rename = "core.sales.follow_ups")]
+    SalesFollowUps(SalesFollowUpsStep),
+    /// Draft the quote for a storefront request (the `storefront` module).
+    #[serde(rename = "core.storefront.draft_quote")]
+    StorefrontDraftQuote(StorefrontDraftQuoteStep),
     /// Ask the organization's AI provider; the answer is text.
     #[serde(rename = "ai.prompt")]
     AiPrompt(AiPromptStep),
@@ -1872,6 +1902,56 @@ step!(GrcRequestAttestationStep {
     pub request: GrcRequestAttestation,
 });
 
+step!(LeadCreateStep {
+    #[serde(rename = "with")]
+    pub lead: LeadCreate,
+});
+
+step!(LeadUpdateStep {
+    #[serde(rename = "with")]
+    pub lead: LeadUpdate,
+});
+
+step!(OpportunityCreateStep {
+    #[serde(rename = "with")]
+    pub opportunity: OpportunityCreate,
+});
+
+step!(OpportunityUpdateStep {
+    #[serde(rename = "with")]
+    pub opportunity: OpportunityUpdate,
+});
+
+step!(OpportunityMoveStep {
+    #[serde(rename = "with")]
+    pub opportunity: OpportunityMove,
+});
+
+step!(SalesActivityCreateStep {
+    #[serde(rename = "with")]
+    pub activity: SalesActivityCreate,
+});
+
+step!(QuoteGetStep {
+    #[serde(rename = "with")]
+    pub quote: QuoteGet,
+});
+
+step!(QuoteCreateDraftStep {
+    #[serde(rename = "with")]
+    pub quote: QuoteCreateDraft,
+});
+
+step!(SalesFollowUpsStep {
+    #[serde(default, rename = "with")]
+    pub follow_ups: SalesFollowUps,
+});
+
+step!(StorefrontDraftQuoteStep {
+    #[serde(rename = "with")]
+    pub request: StorefrontDraftQuote,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -2128,6 +2208,16 @@ impl Step {
             StoryUpdate,
             SalesOrderFromQuote,
             MarketingProcessBounce,
+            StorefrontDraftQuote,
+            SalesFollowUps,
+            QuoteCreateDraft,
+            QuoteGet,
+            SalesActivityCreate,
+            OpportunityMove,
+            OpportunityUpdate,
+            OpportunityCreate,
+            LeadUpdate,
+            LeadCreate,
             GrcRequestAttestation,
             GrcRequestRiskAcceptance,
             GrcRequestSignoff,
@@ -2278,6 +2368,16 @@ impl Step {
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
             Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
+            Self::StorefrontDraftQuote(_) => "core.storefront.draft_quote",
+            Self::SalesFollowUps(_) => "core.sales.follow_ups",
+            Self::QuoteCreateDraft(_) => "core.quote.create_draft",
+            Self::QuoteGet(_) => "core.quote.get",
+            Self::SalesActivityCreate(_) => "core.sales.activity.create",
+            Self::OpportunityMove(_) => "core.opportunity.move",
+            Self::OpportunityUpdate(_) => "core.opportunity.update",
+            Self::OpportunityCreate(_) => "core.opportunity.create",
+            Self::LeadUpdate(_) => "core.lead.update",
+            Self::LeadCreate(_) => "core.lead.create",
             Self::GrcRequestAttestation(_) => "core.grc.request_attestation",
             Self::GrcRequestRiskAcceptance(_) => "core.grc.request_risk_acceptance",
             Self::GrcRequestSignoff(_) => "core.grc.request_signoff",
@@ -4610,6 +4710,276 @@ pub struct GrcRequestAttestation {
     pub user_ids: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_ids: Option<Value>,
+}
+
+/// A lead to capture (`core.lead.create`) at `org_id` (the run's
+/// organization or below; default the run's): `company_name`, and
+/// optionally `first_name`, `last_name`, `email`, `phone`, `source`,
+/// `notes`, `owner_id`, `campaign_id` and `status` (`new`, the default, or
+/// `working`). Raises `sales.lead.created`. Output: the lead.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LeadCreate {
+    pub company_name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+}
+
+/// Changes to a lead (`core.lead.update`), at the run's organization or
+/// below: `company_name`, `first_name`, `last_name`, `email`, `phone`,
+/// `source`, `notes`, `owner_id`, `campaign_id` and `status` (`new` or
+/// `working`); what's left out stays as it is. A converted lead can't
+/// change. Output: the lead.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LeadUpdate {
+    pub lead_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+}
+
+/// An opportunity to open (`core.opportunity.create`) for the client
+/// `org_id` (the run's organization or below; default the run's): a
+/// `name`, and optionally `description`, `stage_id` (default the first
+/// open stage), `amount` and `recurring` (monthly), `currency` (default
+/// USD), `probability` (overrides the stage's), `close_date`
+/// (`YYYY-MM-DD`), `forecast` (`pipeline`, `best_case`, `commit`,
+/// `omitted`), `owner_id`, `contact_id`, `source` and `campaign_id`.
+/// Output: the opportunity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpportunityCreate {
+    pub name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurring: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probability: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_date: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+}
+
+/// Changes to an opportunity (`core.opportunity.update`), at the run's
+/// organization or below: `name`, `description`, `amount`, `recurring`,
+/// `currency`, `probability`, `close_date`, `forecast`, `owner_id`,
+/// `contact_id`, `source` and `campaign_id`; what's left out stays as it
+/// is. Move it between stages with `core.opportunity.move`. Output: the
+/// opportunity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpportunityUpdate {
+    pub opportunity_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurring: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probability: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_date: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+}
+
+/// A stage to move an opportunity to (`core.opportunity.move`), at the
+/// run's organization or below: `stage_id`, or `stage` (its name). A won
+/// or lost stage closes it, optionally with a `reason_id` and
+/// `reason_note`. Raises `sales.opportunity.stage_changed` (and `won` or
+/// `lost`). Output: the opportunity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpportunityMove {
+    pub opportunity_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_note: Option<Value>,
+}
+
+/// A sales activity to add (`core.sales.activity.create`): `kind`
+/// (`task`, `call`, `meeting` or `note`) and `subject`, on a `lead_id`,
+/// `opportunity_id`, `quote_id` or `contact_id` at the run's organization
+/// or below; optionally `body`, `owner_id`, `due_at`, `starts_at`,
+/// `ends_at` (RFC 3339 times), `duration_minutes`, `outcome`, `location`
+/// and `done` (true for a call or meeting that happened). A meeting over
+/// one of its owner's ticket appointments is refused. Output: the
+/// activity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SalesActivityCreate {
+    pub kind: Value,
+    pub subject: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opportunity_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_minutes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<Value>,
+}
+
+/// A quote to read (`core.quote.get`): `quote_id`, at the run's
+/// organization or below. Output: the quote, with its `status`, lines and
+/// totals.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteGet {
+    pub quote_id: Value,
+}
+
+/// A draft quote (`core.quote.create_draft`) for the client `org_id` (the
+/// run's organization or below; default the opportunity's, else the
+/// run's): a `title`, and optionally `opportunity_id`, `currency`,
+/// `valid_until` (`YYYY-MM-DD`), `contact_id`, `owner_id`, `intro`,
+/// `terms` and `lines` (each with `product_id`, or a `name`; `quantity`,
+/// `unit_price`, `billing` (`one_time`, `monthly`, `quarterly`, `annual`),
+/// `description`, `discount_pct`, `optional`…). People review and send it.
+/// Raises `sales.quote.created`. Output: the quote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteCreateDraft {
+    pub title: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opportunity_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Value>,
+}
+
+/// What to follow up today (`core.sales.follow_ups`), in the run's
+/// organization and below. Run daily, each comes up once: sent quotes
+/// expiring in exactly `quotes_expiring_days` days (default 7), open
+/// tasks that fell due in the last day (`overdue_tasks`, default true),
+/// and open opportunities whose close date was yesterday (`past_close`,
+/// default true). Output: `{ follow_ups: [...], total }`, each with a
+/// `kind` (`quote_expiring`, `task_overdue`, `past_close`), `title`, `on`,
+/// `link` and the owner as a `recipient`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SalesFollowUps {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quotes_expiring_days: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overdue_tasks: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub past_close: Option<Value>,
+}
+
+/// A storefront request to quote (`core.storefront.draft_quote`):
+/// `request_id`, at the run's organization or below, once it's reached
+/// sales (not waiting for approval, rejected or cancelled). Its lines
+/// (products at their catalog price, the rest at the estimate) and
+/// anything not listed become a draft quote for the request's opportunity
+/// and requester. Output: the quote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorefrontDraftQuote {
+    pub request_id: Value,
 }
 
 /// An email to send (`core.email`).

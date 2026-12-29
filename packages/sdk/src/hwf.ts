@@ -4701,6 +4701,316 @@ export type Step =
 			 * otherwise run only once an approval step approves it.
 			 */
 			trust_ai?: boolean;
+			type: 'core.lead.create';
+			with: LeadCreate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.lead.update';
+			with: LeadUpdate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.opportunity.create';
+			with: OpportunityCreate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.opportunity.update';
+			with: OpportunityUpdate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.opportunity.move';
+			with: OpportunityMove;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.sales.activity.create';
+			with: SalesActivityCreate;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.quote.get';
+			with: QuoteGet;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.quote.create_draft';
+			with: QuoteCreateDraft;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.sales.follow_ups';
+			with?: SalesFollowUps;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
+			type: 'core.storefront.draft_quote';
+			with: StorefrontDraftQuote;
+	  }
+	| {
+			/**
+			 * Record the error as the step's output and carry on.
+			 */
+			continue_on_error?: boolean;
+			description?: string | null;
+			/**
+			 * Unique in the workflow: lowercase letters, digits, underscores.
+			 * Other steps read this step's output as `steps.<id>.output`.
+			 */
+			id: string;
+			/**
+			 * Skip the step unless this expression is true.
+			 */
+			if?: string | null;
+			name?: string | null;
+			retry?: RetryPolicy | null;
+			/**
+			 * Fail the attempt after this long, e.g. `30s`.
+			 */
+			timeout?: string | null;
+			/**
+			 * Act on AI output without a person's approval. Text the AI
+			 * read (an email, a ticket) can steer what it says, so a step
+			 * that acts on `ai.prompt` or `ai.extract` output must
+			 * otherwise run only once an approval step approves it.
+			 */
+			trust_ai?: boolean;
 			type: 'ai.prompt';
 			with: AiPrompt;
 	  }
@@ -7358,6 +7668,219 @@ export interface GrcRequestAttestation {
 	user_ids?: unknown;
 }
 /**
+ * A lead to capture (`core.lead.create`) at `org_id` (the run's
+ * organization or below; default the run's): `company_name`, and
+ * optionally `first_name`, `last_name`, `email`, `phone`, `source`,
+ * `notes`, `owner_id`, `campaign_id` and `status` (`new`, the default, or
+ * `working`). Raises `sales.lead.created`. Output: the lead.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "LeadCreate".
+ */
+export interface LeadCreate {
+	campaign_id?: unknown;
+	company_name: unknown;
+	email?: unknown;
+	first_name?: unknown;
+	last_name?: unknown;
+	notes?: unknown;
+	org_id?: unknown;
+	owner_id?: unknown;
+	phone?: unknown;
+	source?: unknown;
+	status?: unknown;
+}
+/**
+ * Changes to a lead (`core.lead.update`), at the run's organization or
+ * below: `company_name`, `first_name`, `last_name`, `email`, `phone`,
+ * `source`, `notes`, `owner_id`, `campaign_id` and `status` (`new` or
+ * `working`); what's left out stays as it is. A converted lead can't
+ * change. Output: the lead.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "LeadUpdate".
+ */
+export interface LeadUpdate {
+	campaign_id?: unknown;
+	company_name?: unknown;
+	email?: unknown;
+	first_name?: unknown;
+	last_name?: unknown;
+	lead_id: unknown;
+	notes?: unknown;
+	owner_id?: unknown;
+	phone?: unknown;
+	source?: unknown;
+	status?: unknown;
+}
+/**
+ * An opportunity to open (`core.opportunity.create`) for the client
+ * `org_id` (the run's organization or below; default the run's): a
+ * `name`, and optionally `description`, `stage_id` (default the first
+ * open stage), `amount` and `recurring` (monthly), `currency` (default
+ * USD), `probability` (overrides the stage's), `close_date`
+ * (`YYYY-MM-DD`), `forecast` (`pipeline`, `best_case`, `commit`,
+ * `omitted`), `owner_id`, `contact_id`, `source` and `campaign_id`.
+ * Output: the opportunity.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "OpportunityCreate".
+ */
+export interface OpportunityCreate {
+	amount?: unknown;
+	campaign_id?: unknown;
+	close_date?: unknown;
+	contact_id?: unknown;
+	currency?: unknown;
+	description?: unknown;
+	forecast?: unknown;
+	name: unknown;
+	org_id?: unknown;
+	owner_id?: unknown;
+	probability?: unknown;
+	recurring?: unknown;
+	source?: unknown;
+	stage_id?: unknown;
+}
+/**
+ * Changes to an opportunity (`core.opportunity.update`), at the run's
+ * organization or below: `name`, `description`, `amount`, `recurring`,
+ * `currency`, `probability`, `close_date`, `forecast`, `owner_id`,
+ * `contact_id`, `source` and `campaign_id`; what's left out stays as it
+ * is. Move it between stages with `core.opportunity.move`. Output: the
+ * opportunity.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "OpportunityUpdate".
+ */
+export interface OpportunityUpdate {
+	amount?: unknown;
+	campaign_id?: unknown;
+	close_date?: unknown;
+	contact_id?: unknown;
+	currency?: unknown;
+	description?: unknown;
+	forecast?: unknown;
+	name?: unknown;
+	opportunity_id: unknown;
+	owner_id?: unknown;
+	probability?: unknown;
+	recurring?: unknown;
+	source?: unknown;
+}
+/**
+ * A stage to move an opportunity to (`core.opportunity.move`), at the
+ * run's organization or below: `stage_id`, or `stage` (its name). A won
+ * or lost stage closes it, optionally with a `reason_id` and
+ * `reason_note`. Raises `sales.opportunity.stage_changed` (and `won` or
+ * `lost`). Output: the opportunity.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "OpportunityMove".
+ */
+export interface OpportunityMove {
+	opportunity_id: unknown;
+	reason_id?: unknown;
+	reason_note?: unknown;
+	stage?: unknown;
+	stage_id?: unknown;
+}
+/**
+ * A sales activity to add (`core.sales.activity.create`): `kind`
+ * (`task`, `call`, `meeting` or `note`) and `subject`, on a `lead_id`,
+ * `opportunity_id`, `quote_id` or `contact_id` at the run's organization
+ * or below; optionally `body`, `owner_id`, `due_at`, `starts_at`,
+ * `ends_at` (RFC 3339 times), `duration_minutes`, `outcome`, `location`
+ * and `done` (true for a call or meeting that happened). A meeting over
+ * one of its owner's ticket appointments is refused. Output: the
+ * activity.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SalesActivityCreate".
+ */
+export interface SalesActivityCreate {
+	body?: unknown;
+	contact_id?: unknown;
+	done?: unknown;
+	due_at?: unknown;
+	duration_minutes?: unknown;
+	ends_at?: unknown;
+	kind: unknown;
+	lead_id?: unknown;
+	location?: unknown;
+	opportunity_id?: unknown;
+	outcome?: unknown;
+	owner_id?: unknown;
+	quote_id?: unknown;
+	starts_at?: unknown;
+	subject: unknown;
+}
+/**
+ * A quote to read (`core.quote.get`): `quote_id`, at the run's
+ * organization or below. Output: the quote, with its `status`, lines and
+ * totals.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "QuoteGet".
+ */
+export interface QuoteGet {
+	quote_id: unknown;
+}
+/**
+ * A draft quote (`core.quote.create_draft`) for the client `org_id` (the
+ * run's organization or below; default the opportunity's, else the
+ * run's): a `title`, and optionally `opportunity_id`, `currency`,
+ * `valid_until` (`YYYY-MM-DD`), `contact_id`, `owner_id`, `intro`,
+ * `terms` and `lines` (each with `product_id`, or a `name`; `quantity`,
+ * `unit_price`, `billing` (`one_time`, `monthly`, `quarterly`, `annual`),
+ * `description`, `discount_pct`, `optional`…). People review and send it.
+ * Raises `sales.quote.created`. Output: the quote.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "QuoteCreateDraft".
+ */
+export interface QuoteCreateDraft {
+	contact_id?: unknown;
+	currency?: unknown;
+	intro?: unknown;
+	lines?: unknown;
+	opportunity_id?: unknown;
+	org_id?: unknown;
+	owner_id?: unknown;
+	terms?: unknown;
+	title: unknown;
+	valid_until?: unknown;
+}
+/**
+ * What to follow up today (`core.sales.follow_ups`), in the run's
+ * organization and below. Run daily, each comes up once: sent quotes
+ * expiring in exactly `quotes_expiring_days` days (default 7), open
+ * tasks that fell due in the last day (`overdue_tasks`, default true),
+ * and open opportunities whose close date was yesterday (`past_close`,
+ * default true). Output: `{ follow_ups: [...], total }`, each with a
+ * `kind` (`quote_expiring`, `task_overdue`, `past_close`), `title`, `on`,
+ * `link` and the owner as a `recipient`.
+ */
+export interface SalesFollowUps {
+	overdue_tasks?: unknown;
+	past_close?: unknown;
+	quotes_expiring_days?: unknown;
+}
+/**
+ * A storefront request to quote (`core.storefront.draft_quote`):
+ * `request_id`, at the run's organization or below, once it's reached
+ * sales (not waiting for approval, rejected or cancelled). Its lines
+ * (products at their catalog price, the rest at the estimate) and
+ * anything not listed become a draft quote for the request's opportunity
+ * and requester. Output: the quote.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "StorefrontDraftQuote".
+ */
+export interface StorefrontDraftQuote {
+	request_id: unknown;
+}
+/**
  * A prompt (`ai.prompt`). Output: `{ text, model }`.
  *
  * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
@@ -7723,6 +8246,24 @@ export interface NpsSend1 {
  */
 export interface PurchaseOrderReorder1 {
 	org_id?: unknown;
+}
+/**
+ * What to follow up today (`core.sales.follow_ups`), in the run's
+ * organization and below. Run daily, each comes up once: sent quotes
+ * expiring in exactly `quotes_expiring_days` days (default 7), open
+ * tasks that fell due in the last day (`overdue_tasks`, default true),
+ * and open opportunities whose close date was yesterday (`past_close`,
+ * default true). Output: `{ follow_ups: [...], total }`, each with a
+ * `kind` (`quote_expiring`, `task_overdue`, `past_close`), `title`, `on`,
+ * `link` and the owner as a `recipient`.
+ *
+ * This interface was referenced by `HuxleyWorkflowFormatV1`'s JSON-Schema
+ * via the `definition` "SalesFollowUps".
+ */
+export interface SalesFollowUps1 {
+	overdue_tasks?: unknown;
+	past_close?: unknown;
+	quotes_expiring_days?: unknown;
 }
 /**
  * What a storage step lists (`storage.list`, ADR-142): objects in

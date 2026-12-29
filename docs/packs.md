@@ -135,7 +135,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Timesheet reminders (`huxley/timesheet-reminders`) | Reminds people about unsubmitted or incomplete timesheets |
 | Skill gaps (`huxley/skill-gaps`) | Weekly report on skill gaps and expiring certifications |
 | Quote review (`huxley/quote-review`) | Sends quotes submitted for review to their reviewers, and tells the owner the outcome |
-| Sales notifications (`huxley/sales-notifications`) | Tells people about sales tasks they're given, and a quote's owner when the client accepts or declines it |
+| Sales notifications (`huxley/sales-notifications`) | Tells people about sales tasks they're given, a quote's owner when the client accepts or declines it, and owners each morning about quotes about to expire, overdue tasks and deals past their close date |
 | Secret links (`huxley/secret-links`) | Tells whoever asked a client for a secret when it comes (never the secret) |
 | Signing (`huxley/signing`) | Tells an envelope's sender, or its quote's owner, account manager or administrators, how it ended |
 | Storefront (`huxley/storefront`) | Tells sales about storefront requests, asks client approvers to approve requests that wait for approval (approval step), and emails requesters the decision |
