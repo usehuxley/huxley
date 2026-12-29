@@ -21,6 +21,7 @@ hmac.workspace = true
 ipnet.workspace = true
 huxley-agent-crypto.workspace = true
 huxley-agent-gss.workspace = true
+huxley-agent-netwin.workspace = true
 huxley-agent-tpm-win.workspace = true
 huxley-agent-proto.workspace = true
 md4.workspace = true

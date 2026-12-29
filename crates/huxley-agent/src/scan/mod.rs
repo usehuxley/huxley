@@ -243,7 +243,7 @@ struct Seen {
     open: BTreeSet<u16>,
     /// Refused a connection: something's there.
     answered: bool,
-    server: Option<(u16, String)>,
+    page: Option<(u16, probe::Page)>,
     /// What it said about itself over mDNS, SSDP or `NetBIOS`.
     heard: services::Heard,
     snmp: Option<discovery::Snmp>,
@@ -565,10 +565,10 @@ async fn tcp_sweep(
                 match result {
                     probe::Port::Open => {
                         alive = true;
-                        let server = if http_head && probe::HTTP_PORTS.contains(port) {
+                        let page = if http_head && probe::HTTP_PORTS.contains(port) {
                             if let Some(stream) = stream {
                                 limiter.take().await;
-                                probe::http_server(stream, ip).await
+                                probe::http_page(stream, ip).await
                             } else {
                                 None
                             }
@@ -578,8 +578,10 @@ async fn tcp_sweep(
                         if let Ok(mut f) = found.lock() {
                             f.with(ip, |s| {
                                 s.open.insert(*port);
-                                if let Some(server) = server {
-                                    s.server.get_or_insert((*port, server));
+                                if let Some(page) = page
+                                    && (page.server.is_some() || page.title.is_some())
+                                {
+                                    s.page.get_or_insert((*port, page));
                                 }
                             });
                         }
@@ -689,13 +691,13 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
             rtt_ms: s.rtt_ms,
             open_tcp: s.open.iter().copied().take(64).collect(),
             http: s
-                .server
+                .page
                 .as_ref()
                 .filter(|_| http_head)
-                .map(|(port, server)| Http {
+                .map(|(port, page)| Http {
                     port: Some(*port),
-                    server: Some(server.clone()),
-                    title: None,
+                    server: page.server.clone(),
+                    title: page.title.clone(),
                 }),
             snmp: s.snmp.clone(),
         })
@@ -830,7 +832,13 @@ mod tests {
             ip("10.9.0.7"),
             Seen {
                 open: [443].into(),
-                server: Some((80, "nginx".into())),
+                page: Some((
+                    80,
+                    probe::Page {
+                        server: Some("nginx".into()),
+                        title: Some("Welcome".into()),
+                    },
+                )),
                 ..Seen::default()
             },
         );
@@ -842,10 +850,12 @@ mod tests {
             ["10.9.0.7", "192.168.10.1"]
         );
         assert!(!hosts[0].l2_adjacent);
-        assert!(hosts[0].http.is_none(), "no HEAD unless the job asked");
+        assert!(hosts[0].http.is_none(), "no GET unless the job asked");
         assert!(hosts[1].l2_adjacent);
         assert_eq!(hosts[1].macs[0].via, MacVia::Neighbour);
-        assert!(results(&seen, &attached, true)[0].http.is_some());
+        let http = results(&seen, &attached, true)[0].http.clone().unwrap();
+        assert_eq!(http.server.as_deref(), Some("nginx"));
+        assert_eq!(http.title.as_deref(), Some("Welcome"));
     }
 
     /// A job as the core would hand it over, with a stand-in network
@@ -926,7 +936,8 @@ mod tests {
     /// `HUXLEY_DISCOVERY_LAB_NETS` is the job's networks (comma-separated)
     /// and `HUXLEY_DISCOVERY_LAB_EXPECT` what must be found, as `ip` (any
     /// answer), `ip:port` (that port open), `ip/mac` (seen with a MAC) or
-    /// `ip=Server` (that HTTP Server header), `ip+mdns=_type._tcp`,
+    /// `ip=Server` (that HTTP Server header), `ip^Title` (that page
+    /// title), `ip+mdns=_type._tcp`,
     /// `ip+ssdp=Friendly` or `ip+netbios=NAME` (that service record); `!ip`
     /// must not be found.
     #[cfg(target_os = "linux")]
@@ -1009,7 +1020,9 @@ mod tests {
                 h.macs.iter().map(|m| m.mac.as_str()).collect::<Vec<_>>(),
                 h.l2_adjacent,
                 h.open_tcp,
-                h.http.as_ref().and_then(|x| x.server.as_deref()),
+                h.http
+                    .as_ref()
+                    .map(|x| (x.server.as_deref(), x.title.as_deref())),
                 h.mdns,
                 h.ssdp,
                 h.netbios,
@@ -1025,6 +1038,10 @@ mod tests {
         for want in expect.split(',').map(str::trim).filter(|w| !w.is_empty()) {
             if let Some(ip) = want.strip_prefix('!') {
                 assert!(find(ip).is_none(), "{ip} was found but must not be");
+            } else if let Some((ip, title)) = want.split_once('^') {
+                let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
+                let seen = host.http.as_ref().and_then(|x| x.title.as_deref());
+                assert_eq!(seen, Some(title), "{want}: {host:?}");
             } else if let Some((ip, record)) = want.split_once('+') {
                 let host = find(ip).unwrap_or_else(|| panic!("{ip} not found"));
                 let (kind, value) = record.split_once('=').unwrap();

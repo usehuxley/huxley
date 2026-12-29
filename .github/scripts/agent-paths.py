@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-ROOTS = ["huxley-agent", "huxley-agent-tpm-win", "huxley-agent-gss", "huxley-agent-macos"]
+ROOTS = ["huxley-agent", "huxley-agent-tpm-win", "huxley-agent-netwin", "huxley-agent-gss", "huxley-agent-macos"]
 WORKFLOW = os.path.join(os.path.dirname(__file__), "..", "workflows", "agent-platforms.yml")
 
 

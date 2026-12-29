@@ -15,7 +15,8 @@
 # the scanner's namespace:
 #
 #   10.157.0.1    the scanner (ICMP allowed for its group)
-#   10.157.0.10   a web server (python's http.server on 80: "SimpleHTTP")
+#   10.157.0.10   a web server (python's http.server on 80: "SimpleHTTP",
+#                 titled "Directory listing for /")
 #   10.157.0.11   a TCP listener on 22
 #   10.157.0.12   answers ping and ARP only
 #   10.157.0.13   a switch over SNMP v2c and v3 (snmpsim, lab-switch.snmprec)
@@ -140,7 +141,7 @@ sleep 3
 
 echo "== scanning $net.0/25 from $net.1"
 HUXLEY_DISCOVERY_LAB_NETS="$net.0/25" \
-HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1$snmp_expect" \
+HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10^Directory listing for /,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1$snmp_expect" \
     "$binary" scan::tests::lab --ignored --exact --nocapture --test-threads=1
 rmdir "$empty"
 [ -n "${data:-}" ] && rm -rf "$data"

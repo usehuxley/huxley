@@ -24,6 +24,7 @@ on:
       - "crates/huxley-crm/**"
       - "crates/huxley-crypto/**"
       - "crates/huxley-datasets/**"
+      - "crates/huxley-discovery/**"
       - "crates/huxley-db/**"
       - "crates/huxley-email/**"
       - "crates/huxley-entity/**"
@@ -89,12 +90,15 @@ jobs:
       # The endpoint agent builds and its own tests pass on each platform
       # (the gateway tests, which need PostgreSQL, run on Linux).
       - run: cargo build -p huxley-agent --locked
-      # On its own platform too: the Windows TPM crate's unsafe code (every
+      # On its own platform too: the Windows crates' unsafe code (every
       # block documented) is only compiled there.
-      - run: cargo clippy -p huxley-agent -p huxley-agent-tpm-win -p huxley-agent-gss -p huxley-agent-macos --locked -- -D warnings
+      - run: cargo clippy -p huxley-agent -p huxley-agent-tpm-win -p huxley-agent-netwin -p huxley-agent-gss -p huxley-agent-macos --locked -- -D warnings
+      - run: cargo clippy -p huxley-agent-netwin --all-targets --locked -- -D warnings
       - run: cargo clippy -p huxley-agent-macos --all-targets --locked -- -D warnings
       - run: cargo test -p huxley-agent --lib --locked
       - run: cargo test -p huxley-agent-tpm-win --locked
+      # ICMP, the neighbour tables and fail-fast connects (sc-379).
+      - run: cargo test -p huxley-agent-netwin --locked
       # GSSAPI loads at run time: macOS's GSS framework (sc-288).
       - run: cargo test -p huxley-agent-gss --locked
       # PAC files through CFNetwork, in the pac-eval child (sc-288).

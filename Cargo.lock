@@ -2933,6 +2933,7 @@ dependencies = [
  "huxley-agent-gateway",
  "huxley-agent-gss",
  "huxley-agent-macos",
+ "huxley-agent-netwin",
  "huxley-agent-proto",
  "huxley-agent-release",
  "huxley-agent-tpm-win",
@@ -3046,6 +3047,14 @@ version = "0.1.0"
 dependencies = [
  "core-foundation",
  "core-foundation-sys",
+]
+
+[[package]]
+name = "huxley-agent-netwin"
+version = "0.1.0"
+dependencies = [
+ "socket2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

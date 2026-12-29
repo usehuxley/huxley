@@ -87,6 +87,7 @@ huxley-templates = { path = "crates/huxley-templates" }
 huxley-pack-cli = { path = "crates/huxley-pack-cli" }
 huxley-agent-release = { path = "crates/huxley-agent-release" }
 huxley-agent-tpm-win = { path = "crates/huxley-agent-tpm-win" }
+huxley-agent-netwin = { path = "crates/huxley-agent-netwin" }
 huxley-agent-gss = { path = "crates/huxley-agent-gss" }
 huxley-agent-macos = { path = "crates/huxley-agent-macos" }
 huxley-packs = { path = "crates/huxley-packs" }

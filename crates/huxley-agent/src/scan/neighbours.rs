@@ -5,7 +5,8 @@
 //! - **Linux:** netlink (`RTM_GETADDR`, `RTM_GETNEIGH`), read by hand over
 //!   a plain socket; `/proc/net/arp` if netlink fails.
 //! - **macOS:** `ifconfig`, `arp -an` and `ndp -an`, parsed.
-//! - **Windows:** WMI's `MSFT_NetIPAddress` and `MSFT_NetNeighbor`.
+//! - **Windows:** IP Helper's `GetUnicastIpAddressTable` and
+//!   `GetIpNetTable2`, through `huxley-agent-netwin` (sc-379).
 //!
 //! The parsers take text or bytes and are tested on every platform.
 
@@ -165,43 +166,22 @@ fn own(address: IpAddr, prefix: u8) -> Option<Own> {
     })
 }
 
-/// A row of WMI's `MSFT_NetNeighbor`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename = "MSFT_NetNeighbor", rename_all = "PascalCase")]
-pub struct NetNeighborRow {
-    #[serde(rename = "IPAddress")]
-    pub ip_address: Option<String>,
-    pub link_layer_address: Option<String>,
-    /// 0 unreachable, 1 incomplete, 2 probe, 3 delay, 4 stale, 5 reachable,
-    /// 6 permanent.
-    pub state: Option<u8>,
-}
-
-/// A row of WMI's `MSFT_NetIPAddress`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename = "MSFT_NetIPAddress", rename_all = "PascalCase")]
-pub struct NetIpAddressRow {
-    #[serde(rename = "IPAddress")]
-    pub ip_address: Option<String>,
-    pub prefix_length: Option<u8>,
-}
-
-pub fn from_wmi_neighbours(rows: &[NetNeighborRow]) -> Vec<Neighbour> {
+/// IP Helper's neighbour rows that resolved: probe, delay, stale,
+/// reachable and permanent (not unreachable or incomplete).
+pub fn from_ip_helper_neighbours(rows: &[huxley_agent_netwin::Neighbour]) -> Vec<Neighbour> {
     rows.iter()
-        .filter(|r| r.state.is_some_and(|s| s >= 2))
+        .filter(|r| r.state >= 2)
         .filter_map(|r| {
             Some(Neighbour {
-                ip: ip(r.ip_address.as_deref()?)?,
-                mac: mac(r.link_layer_address.as_deref()?)?,
+                ip: r.ip,
+                mac: from_bytes(&r.mac)?,
             })
         })
         .collect()
 }
 
-pub fn from_wmi_addresses(rows: &[NetIpAddressRow]) -> Vec<Own> {
-    rows.iter()
-        .filter_map(|r| own(ip(r.ip_address.as_deref()?)?, r.prefix_length?))
-        .collect()
+pub fn from_ip_helper_addresses(rows: &[huxley_agent_netwin::Address]) -> Vec<Own> {
+    rows.iter().filter_map(|r| own(r.ip, r.prefix)).collect()
 }
 
 /// Netlink, by hand: just enough of `rtnetlink(7)` to dump addresses and
@@ -455,21 +435,14 @@ pub fn read() -> Tables {
 #[cfg(windows)]
 pub fn read() -> Tables {
     let mut t = Tables::default();
-    let conn = match wmi::WMIConnection::with_namespace_path(r"ROOT\StandardCimv2") {
-        Ok(c) => c,
-        Err(e) => {
-            t.notes.push(format!("couldn't open WMI: {e}"));
-            return t;
-        }
-    };
-    match conn.query::<NetIpAddressRow>() {
-        Ok(rows) => t.own = from_wmi_addresses(&rows),
+    match huxley_agent_netwin::addresses() {
+        Ok(rows) => t.own = from_ip_helper_addresses(&rows),
         Err(e) => t
             .notes
             .push(format!("couldn't read this device's addresses: {e}")),
     }
-    match conn.query::<NetNeighborRow>() {
-        Ok(rows) => t.neighbours = from_wmi_neighbours(&rows),
+    match huxley_agent_netwin::neighbours() {
+        Ok(rows) => t.neighbours = from_ip_helper_neighbours(&rows),
         Err(e) => t
             .notes
             .push(format!("couldn't read the neighbour table: {e}")),
@@ -557,23 +530,48 @@ mod tests {
     }
 
     #[test]
-    fn windows_wmi_rows() {
-        let neighbours: Vec<NetNeighborRow> =
-            serde_json::from_str(include_str!("fixtures/msft-netneighbor.json")).unwrap();
+    fn windows_ip_helper_rows() {
+        use huxley_agent_netwin::{Address, Neighbour as Row};
+        let row = |ip: &str, mac: &[u8], state| Row {
+            ip: ip.parse().unwrap(),
+            mac: mac.to_vec(),
+            state,
+        };
+        let rows = [
+            row("192.168.10.1", &[0, 0x11, 0x22, 0x33, 0x44, 0x55], 5),
+            // Incomplete, unresolved, broadcast and multicast: left out.
+            row("192.168.10.2", &[0, 0x11, 0x22, 0x33, 0x44, 0x56], 1),
+            row("192.168.10.3", &[], 4),
+            row("192.168.10.255", &[0xff; 6], 6),
+            row("224.0.0.251", &[1, 0, 0x5e, 0, 0, 0xfb], 6),
+            row("fe80::1", &[0, 0x11, 0x22, 0x33, 0x44, 0x57], 4),
+        ];
         assert_eq!(
-            from_wmi_neighbours(&neighbours),
-            [Neighbour {
-                ip: "192.168.10.1".parse().unwrap(),
-                mac: "00:11:22:33:44:55".into()
-            }]
+            from_ip_helper_neighbours(&rows),
+            [
+                Neighbour {
+                    ip: "192.168.10.1".parse().unwrap(),
+                    mac: "00:11:22:33:44:55".into()
+                },
+                Neighbour {
+                    ip: "fe80::1".parse().unwrap(),
+                    mac: "00:11:22:33:44:57".into()
+                },
+            ]
         );
-        let addresses: Vec<NetIpAddressRow> =
-            serde_json::from_str(include_str!("fixtures/msft-netipaddress.json")).unwrap();
+        let address = |ip: &str, prefix| Address {
+            ip: ip.parse().unwrap(),
+            prefix,
+        };
         assert_eq!(
-            from_wmi_addresses(&addresses)
-                .iter()
-                .map(|o| o.net.to_string())
-                .collect::<Vec<_>>(),
+            from_ip_helper_addresses(&[
+                address("192.168.10.20", 24),
+                address("127.0.0.1", 8),
+                address("fe80::1234", 64),
+            ])
+            .iter()
+            .map(|o| o.net.to_string())
+            .collect::<Vec<_>>(),
             ["192.168.10.0/24", "fe80::/64"]
         );
     }
@@ -639,8 +637,9 @@ mod tests {
         assert_eq!(netlink::request(netlink::RTM_GETADDR, 7).len(), 24);
     }
 
-    /// On Linux, the real tables read (whatever they hold here).
-    #[cfg(target_os = "linux")]
+    /// On Linux and Windows, the real tables read (whatever they hold
+    /// here).
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn this_devices_tables_read() {
         let t = read();
