@@ -31,6 +31,10 @@ const MAX_ERRORS: usize = 20;
 pub(crate) async fn request(egress: &Egress, input: &Json, persisted: bool) -> Result<Json, Json> {
     let spec: GraphqlRequest = serde_json::from_value(input.clone())
         .map_err(|e| error("definition", format!("invalid request: {e}")))?;
+    if spec.subscription.is_some() {
+        // Over a WebSocket (sc-375); persisted queries don't apply.
+        return crate::graphql_ws::subscribe(egress, &spec).await;
+    }
     let http = http_request(spec.clone())?;
     let response = send(egress, &http, persisted).await?;
     interpret(&response, spec.allow_errors)
@@ -91,6 +95,12 @@ pub(crate) async fn send(egress: &Egress, http: &Json, persisted: bool) -> Resul
 
 /// The `http.request` input that carries it.
 pub(crate) fn http_request(spec: GraphqlRequest) -> Result<Json, Json> {
+    if spec.subscription.is_some() {
+        return Err(error(
+            "definition",
+            "a subscription collects events: it has no pages",
+        ));
+    }
     if spec.query.trim().is_empty() {
         return Err(error("definition", "the query is empty"));
     }
@@ -246,6 +256,7 @@ impl Engine {
             operation_name: None,
             headers: endpoint.headers.iter().cloned().collect(),
             allow_errors: false,
+            subscription: None,
         }) {
             Ok(request) => request,
             Err(failure) => return Ok(Err(failure)),
@@ -298,6 +309,7 @@ impl Engine {
             operation_name: None,
             headers: endpoint.headers.iter().cloned().collect(),
             allow_errors: false,
+            subscription: None,
         }) {
             Ok(request) => request,
             Err(failure) => return Ok(Err(failure)),

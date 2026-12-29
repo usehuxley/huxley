@@ -276,6 +276,12 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.headers', label: 'Headers', kind: 'json', hint: 'An object' },
 			{ path: 'with.allow_errors', label: 'Keep going when it returns errors', kind: 'boolean' },
 			{
+				path: 'with.subscription',
+				label: 'Subscription',
+				kind: 'json',
+				hint: '{ "events": 1, "seconds": 30 } listens over a WebSocket until either; not with Follow pages'
+			},
+			{
 				path: 'paginate',
 				label: 'Follow pages',
 				kind: 'json',

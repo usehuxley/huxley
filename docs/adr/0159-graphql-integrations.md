@@ -80,3 +80,12 @@ A GraphQL API's document takes `operations`: a query or mutation each, with its 
 This replaces "Nothing is kept" above. A read schema now also lists each object and interface type's fields with their types (up to 30,000), and the root type names. The editor parses a step's query (aliases, inline and named fragments) and offers `steps.<id>.output.data.…` as deep as the query selects, stopping at lists, with each field's type. Without a schema it offers only the top-level fields.
 
 So that reopening a workflow completes without calling the API, the engine keeps what it read in memory for an hour, keyed by the **organization the read was for and the connection it went through**. That's at most 64 schemas, the oldest dropped first. It's never in the database and never used by runs. `cachedOnly=true` reads only that, with the same `workflow:write` check, and the editor asks it for the GraphQL steps in a document when it opens. Another organization's read never counts, even through the same shared connection, because per-client credentials or role-based schemas can show different things. The editor keys what it holds the same way.
+
+### Subscriptions, bounded
+
+A step can now run a subscription with `subscription: { events, seconds, init }` on `graphql.request`. It collects at most 1000 events, for at most 120 seconds, both well inside the step timeout. Then it stops, says why (`ended`), and returns the events' `data` as a list. A step that never ends would hold a run and a worker forever, with no output to hand on. Workflows that need a stream should be triggered by webhooks instead.
+
+- **Protocol.** It speaks only graphql-transport-ws, the protocol of the maintained `graphql-ws` library and what current servers such as Apollo Server, Hasura and GraphQL Yoga offer. The older subscriptions-transport-ws is unmaintained, so it's refused with a message saying so instead of half-working.
+- **Egress.** The handshake is an HTTP/1.1 upgrade sent by an HTTP/1.1-only copy of the engine's egress-guarded reqwest client: the same address check, guarded DNS, no proxy and no redirects. `tokio-tungstenite` (MIT, no default features, so it never connects or resolves anything itself) only frames the upgraded connection, with the message and frame size capped at the response limit.
+- **Credentials.** They go as handshake headers, as for queries. `init` covers servers that read them from `connection_init`.
+- **What doesn't apply.** Persisted queries, paging and actions. A subscription operation can't be an action.

@@ -245,11 +245,21 @@ export function graphqlOutputNames(
 			{ label: `${out}.truncated`, detail: 'Stopped at max_pages' }
 		];
 	}
-	const names: Suggestion[] = [
-		{ label: `${out}.data`, detail: 'The response’s data' },
-		{ label: `${out}.errors`, detail: 'Its errors (with allow_errors)' }
-	];
 	const request = step.with as Record<string, unknown> | undefined;
+	// A subscription (sc-375) collects events: each one's data.
+	const subscribed = !!request?.subscription && typeof request.subscription === 'object';
+	const data = subscribed ? `${out}.events[0]` : `${out}.data`;
+	const names: Suggestion[] = subscribed
+		? [
+				{ label: `${out}.events`, detail: 'Each event’s data' },
+				{ label: `${out}.count`, detail: 'Events collected' },
+				{ label: `${out}.ended`, detail: 'events, time or complete' },
+				{ label: `${out}.errors`, detail: 'Events’ errors (with allow_errors)' }
+			]
+		: [
+				{ label: `${out}.data`, detail: 'The response’s data' },
+				{ label: `${out}.errors`, detail: 'Its errors (with allow_errors)' }
+			];
 	const query = typeof request?.query === 'string' ? request.query : '';
 	const operationName =
 		typeof request?.operation_name === 'string' ? request.operation_name : undefined;
@@ -272,7 +282,7 @@ export function graphqlOutputNames(
 			visit(f.children, namedType(notation), label, level + 1);
 		}
 	};
-	visit(selection.fields, root ?? undefined, `${out}.data`, 1);
+	visit(selection.fields, root ?? undefined, data, 1);
 	return names;
 }
 

@@ -205,7 +205,27 @@ graphql:
       # output: a JSON schema of the response; paginate: as on a step
 ```
 
-Subscriptions can't be actions.
+Subscriptions can't be actions: use a subscription step (below).
+
+### Subscriptions
+
+A `graphql.request` step with `subscription` runs its query as a GraphQL subscription. It listens over a WebSocket and collects events until it has `events` (default 1, at most 1000) or `seconds` have passed (default 30, at most 120). Use it to wait for something to happen through a GraphQL API that announces it, such as a ticket being created or a job finishing:
+
+```yaml
+- id: wait
+  type: graphql.request
+  api: helpdesk
+  with:
+    query: "subscription($org: ID!) { ticketCreated(org: $org) { id subject } }"
+    variables: { org: "{{ inputs.org }}" }
+    subscription: { events: 1, seconds: 60 }
+```
+
+- **Output.** `{ events, count, ended, errors }`. `events` holds each event's `data`, so the first ticket here is `{{ steps.wait.output.events[0].ticketCreated }}`. `ended` says why it stopped: `events`, `time`, or `complete` when the server ended the subscription. When the time is up with fewer events, the step still succeeds with what it has, so check `count`.
+- **Errors.** The server refusing the subscription fails the step (`kind: graphql`). So does an event with `errors`, unless `allow_errors` is set.
+- **How it connects.** The step speaks graphql-transport-ws (the `graphql-ws` library's protocol) to the API's URL, or the step's own `url` (`ws://` and `wss://` work too). Servers that only speak the older subscriptions-transport-ws are refused with a message saying so.
+- **Credentials and egress.** The connection's credentials go in the WebSocket handshake's headers. For servers that read them from the first message instead, pass `init` (for example `init: { authToken: "{{ secrets.token }}" }`). The handshake goes through the same egress policy, address rules and size limit as any request.
+- **Limits.** Persisted queries don't apply, and the step can't also follow pages. A step that listens holds its run for up to `seconds`. For a stream of events that never ends, use a webhook or a scheduled workflow instead.
 
 ## Add a database
 

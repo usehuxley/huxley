@@ -42,6 +42,7 @@ mod geocode;
 pub use geocode::{geocode_next, run_geocoder};
 pub mod git_sync;
 mod graphql;
+mod graphql_ws;
 mod grc;
 mod hooks;
 mod http;

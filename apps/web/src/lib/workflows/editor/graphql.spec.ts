@@ -71,6 +71,29 @@ describe('GraphQL output names', () => {
 		...extra
 	});
 
+	it('are each event’s, for a subscription', () => {
+		const names = graphqlOutputNames(
+			'watch',
+			{
+				type: 'graphql.request',
+				api: 'helpdesk',
+				with: {
+					query: 'subscription { ticketCreated { id } }',
+					subscription: { events: 2 }
+				}
+			},
+			{
+				...schema,
+				subscriptionType: 'Subscription',
+				types: { ...schema.types, Subscription: { ticketCreated: 'Ticket!' } }
+			}
+		).map((n) => n.label);
+		expect(names).toContain('steps.watch.output.events');
+		expect(names).toContain('steps.watch.output.ended');
+		expect(names).toContain('steps.watch.output.events[0].ticketCreated.id');
+		expect(names).not.toContain('steps.watch.output.data');
+	});
+
 	it('follow the query, with types from the schema, stopping at lists', () => {
 		const names = graphqlOutputNames(
 			'get',
