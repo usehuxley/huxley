@@ -89,3 +89,9 @@ A step can now run a subscription with `subscription: { events, seconds, init }`
 - **Egress.** The handshake is an HTTP/1.1 upgrade sent by an HTTP/1.1-only copy of the engine's egress-guarded reqwest client: the same address check, guarded DNS, no proxy and no redirects. `tokio-tungstenite` (MIT, no default features, so it never connects or resolves anything itself) only frames the upgraded connection, with the message and frame size capped at the response limit.
 - **Credentials.** They go as handshake headers, as for queries. `init` covers servers that read them from `connection_init`.
 - **What doesn't apply.** Persisted queries, paging and actions. A subscription operation can't be an action.
+
+## Addendum (sc-392, 2026-12-29): clients' own connections
+
+A workflow in an MSP's organization runs for its clients, and a client with its own connection to the API is served through it, so its schema can differ from the one read through the MSP's connection. The editor now lists the organizations below the workflow's with their own connections (`clients` on `GET …/graphql/apis`, only those the person can see) and offers **Read Schema As** one of them. The schema is then read with `orgId` set to the client: the same `workflow:write` check, now in the client's organization, the connection found from the client up as a run would, and the server's cache kept under the client and that connection. Nothing about the cache's keys changes. The editor shows what was read for this session's autocomplete.
+
+The API's page tests a client's connection from the client's organization, as the client's workflows use it. **Make Actions from Operations** still reads only through the API's own organization's connections, for the reason above.

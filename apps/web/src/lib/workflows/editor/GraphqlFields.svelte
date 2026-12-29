@@ -55,6 +55,11 @@
 	// The API's operations, read on demand: it calls the API.
 	let schema = $state<Schema | null>(null);
 	let schemaFor = $state('');
+	// Whose view to read (sc-392): the workflow's organization, or a client
+	// below it with its own connection, as a run for that client would.
+	let readAs = $state('');
+	let clients = $derived(chosen?.clients ?? []);
+	let readFor = $derived(`${apiKey}/${connectionKey}/${readAs}`);
 	let reading = $state(false);
 	let readError = $state('');
 	let search = $state('');
@@ -63,7 +68,7 @@
 		reading = true;
 		readError = '';
 		const query = new URLSearchParams({
-			orgId: editor.orgId,
+			orgId: readAs || editor.orgId,
 			api: apiKey,
 			...(connectionKey ? { connection: connectionKey } : {})
 		}).toString();
@@ -71,8 +76,9 @@
 			const r = await fetch(`${resolve('/(app)/integrations/graphql/schema')}?${query}`);
 			const found = (await r.json()) as { schema: Schema | null; message: string | null };
 			schema = found.schema;
-			schemaFor = `${apiKey}/${connectionKey}`;
-			// For autocomplete of later steps' `output.data`.
+			schemaFor = readFor;
+			// For autocomplete of later steps' `output.data`; a client's view
+			// is what you asked for, in this editor only.
 			if (found.schema && editor.graphqlSchemas) {
 				editor.graphqlSchemas[graphqlSchemaKey(editor.orgId, apiKey, connectionKey || undefined)] =
 					found.schema;
@@ -84,7 +90,7 @@
 			reading = false;
 		}
 	}
-	let shown = $derived(schemaFor === `${apiKey}/${connectionKey}` ? schema : null);
+	let shown = $derived(schemaFor === readFor ? schema : null);
 	let matches = $derived.by(() => {
 		if (!shown) return [];
 		const q = search.trim().toLowerCase();
@@ -177,7 +183,28 @@
 			</p>
 		{/if}
 
-		{#if !editor.readonly && chosen && chosen.connections.length > 0}
+		{#if !editor.readonly && chosen && clients.length > 0}
+			<label for="{id}-read-as" class="text-sm font-medium text-fg">Read Schema As</label>
+			<select
+				id="{id}-read-as"
+				class={control}
+				value={readAs}
+				onchange={(e) => (readAs = e.currentTarget.value)}
+			>
+				<option value="">This organization</option>
+				{#each clients as c (c.orgId)}
+					<option value={c.orgId}>
+						{c.orgName} ({c.connections.map((x) => x.name).join(', ')})
+					</option>
+				{/each}
+			</select>
+			<p class="text-xs text-fg-muted">
+				A run for a client uses the client’s own connection, whose schema can differ. Pick one to
+				browse its view.
+			</p>
+		{/if}
+
+		{#if !editor.readonly && chosen && (chosen.connections.length > 0 || readAs)}
 			<div class="flex items-center gap-2">
 				<button
 					type="button"
