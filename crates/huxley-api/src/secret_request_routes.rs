@@ -420,6 +420,18 @@ async fn require_revealed(
     }
 }
 
+/// Why an ended request's answer can't be saved (409): it's deleted
+/// when a request ends.
+fn gone(reason: Option<&str>) -> ApiError {
+    ApiError::conflict(match reason {
+        Some("saved") => "It's already been saved to the vault.",
+        Some("time") => "Nothing came before the request ran out, so there's nothing to save.",
+        _ => {
+            "The answer is gone: it was deleted when the request ended. Send a new request to get it again."
+        }
+    })
+}
+
 /// Saves what the client sent to the vault, then deletes it from the
 /// request (which ends). Text becomes the item's secret; a file becomes
 /// the item's file (sc-344), sealed the same way. A request made for a
@@ -431,7 +443,7 @@ async fn require_revealed(
     request_body = SaveSecretRequest,
     responses((status = 200, body = SavedSecretRequest),
               (status = 404, body = ApiError, content_type = "application/problem+json"),
-              (status = 409, description = "You haven't revealed the answer", body = ApiError, content_type = "application/problem+json"),
+              (status = 409, description = "You haven't revealed the answer, or the request has ended and its answer is gone", body = ApiError, content_type = "application/problem+json"),
               (status = 422, description = "Nothing to save", body = ApiError, content_type = "application/problem+json")))]
 pub async fn save_secret_request(
     State(state): State<AppState>,
@@ -451,8 +463,10 @@ pub async fn save_secret_request(
         .await
         .map_err(db_err)?;
     let request = requests::get(&mut tx, id).await.map_err(map)?;
-    if request.state == "received" {
-        require_revealed(&mut tx, &ctx, id).await?;
+    match request.state.as_str() {
+        "received" => require_revealed(&mut tx, &ctx, id).await?,
+        "closed" => return Err(gone(request.closed_reason.as_deref())),
+        _ => {}
     }
     let plain = requests::take(&mut tx, &crypto, id).await.map_err(map)?;
     let text = plain.text.filter(|t| !t.is_empty());

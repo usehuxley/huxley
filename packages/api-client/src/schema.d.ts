@@ -73151,7 +73151,7 @@ export interface operations {
 					'application/problem+json': components['schemas']['ApiError'];
 				};
 			};
-			/** @description You haven't revealed the answer */
+			/** @description You haven't revealed the answer, or the request has ended and its answer is gone */
 			409: {
 				headers: {
 					[name: string]: unknown;

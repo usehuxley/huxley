@@ -692,6 +692,16 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
+    // The request keeps who revealed it (sc-380): audit retention pruning
+    // the reveal doesn't undo it.
+    let pruned = sqlx::query(
+        "DELETE FROM audit_events WHERE target_id = $1::uuid AND action = 'secret_request.revealed'",
+    )
+    .bind(&id)
+    .execute(&s.pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(pruned.rows_affected(), 2);
     // Revealed by them: the file goes to the vault.
     let (status, _, saved) = s
         .call(
@@ -835,6 +845,15 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
         )
         .await;
     assert_eq!(got["state"], "received", "kept 30 days by default");
+    let (status, _, _) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/reveal"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
     sqlx::query("UPDATE secret_link_settings SET keep_received_days = 2")
         .execute(&s.pools.owner)
         .await
@@ -859,6 +878,23 @@ async fn a_technician_requests_a_secret_and_saves_it_to_the_vault() {
     assert_eq!(
         (got["state"].as_str(), got["closedReason"].as_str()),
         (Some("closed"), Some("purged"))
+    );
+    // Revealed, but purged since: it's gone, and saying so.
+    let (status, _, refused) = s
+        .call(
+            Some(&tech),
+            "POST",
+            &format!("/api/v1/secret-requests/{id}/save"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert!(
+        refused["detail"]
+            .as_str()
+            .unwrap()
+            .contains("The answer is gone"),
+        "{refused}"
     );
 
     // Unanswered in time: the sweeper ends it, key and all.
