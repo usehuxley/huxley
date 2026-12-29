@@ -1,12 +1,13 @@
 # Huxley Agent: manual test plan
 
-Some agent behaviour can't be tested in CI. It needs a real Windows device with the services installed, an Active Directory domain, a proxy joined to one, a Kubernetes cluster, or a cloud account. This page lists those tests, so they can be run by hand before a release and after changes to the code they cover. Record each run (date, agent commit, OS build, result) in the release checklist.
+Some agent behaviour can't be tested in CI. It needs a real Windows device with the services installed, an Active Directory domain, a proxy joined to one, a Kubernetes cluster, a cloud account, or a real LAN. This page lists those tests, so they can be run by hand before a release and after changes to the code they cover. Record each run (date, agent commit, OS build, result) in the release checklist.
 
 What CI covers already:
 
 - **Windows pipes:** the `Agent (windows-2025)` job runs the pipe checks in `crates/huxley-agent/src/transport.rs`, with the server and the client in one process.
 - **Squid with Basic:** `through_a_real_squid_proxy` in the main Rust job.
 - **NTLM and Kerberos:** the **Agent proxy interop** workflow (`.github/workflows/agent-proxy-interop.yml`), which runs when the agent's crates change. It tests the agent's NTLMv2 against pyspnego's acceptor, and Kerberos through Squid with a throwaway MIT KDC, with a keytab and with a password.
+- **Network discovery (ADR-158):** the Linux lab (`scripts/discovery-lab.sh`, in the main Rust job) scans namespaces with a web server, SSH, SNMP, mDNS, SSDP and NetBIOS. On the `Agent (macos-15)` and `Agent (windows-2025)` jobs, the scan's parsers and loopback checks run (ICMP to 127.0.0.1, refused connects, the neighbour table read), and `cargo test -p huxley-agent-netwin` covers the Windows calls. Section 5 lists what needs a real LAN.
 - **Database tunnels (ADR-151):** `crates/huxley-engine/tests/database_tunnels.rs` (a real gateway and agent in front of the CI databases), the two-replica broker test in `crates/huxley-agent/tests/tunnel.rs`, and the Route setting in `apps/web/src/routes/database-routes.svelte.e2e.ts`. Section 4 lists what needs a cluster or a cloud account.
 
 ## 1. Windows pipe squatting (sc-288, sc-300)
@@ -133,6 +134,24 @@ Tunnels (ADR-151) are tested end to end in CI against local stand-ins: `crates/h
 | 4e | AWS DynamoDB, VPC interface endpoint | A `com.amazonaws.<region>.dynamodb` interface endpoint with private DNS | Works with the regional name |
 | 4f | Azure Cache for Redis, private endpoint | Cluster mode on | Works. `MOVED` to another shard opens a tunnel to that node's address, which the allowlist must cover (a CIDR entry) |
 | 4g | MongoDB replica set behind a site | 3 members on the client's LAN, listed in a `mongodb://a,b,c/?replicaSet=rs0` URL; a site with two agents | Finds, inserts and a primary step-down (`rs.stepDown()`) mid-run all work. With the first agent stopped, steps go through the second |
+
+## 5. Network discovery on real macOS and Windows devices (sc-379)
+
+CI's runners have no LAN to speak of, so the macOS and Windows neighbour-table code and Windows ICMP are only checked against loopback there. Run these on a real device on a LAN with a few known hosts (a router, a printer, a phone, a PC with a firewall that drops pings, and an address nobody uses).
+
+**Setup:** install the agent and enrol it. Give it `[discovery]` with the LAN, for example `huxley-agent setup --discovery-allow 192.168.10.0/24` (as an administrator or root), and switch discovery on in Huxley for the provider's policy and the client ([Scanning through an agent](discovery.md#scanning-through-an-agent)). In Huxley, start **Scan Now** on the device with every method and `httpHead`. Before each run, write down what the device itself sees: `arp -an` and `ndp -an` (macOS), `Get-NetNeighbor` and `Get-NetIPAddress` (Windows).
+
+| # | Device | How | Expect |
+| --- | --- | --- | --- |
+| 5a | macOS 14 or later | Scan as above | The scan's status lists `neighbours`, `nudge` and `icmp` as run. Every host in `arp -an` with a MAC on the scanned subnet is found with that MAC; IPv6 neighbours from `ndp -an` are found if the scan covers their prefix. The device's own address and the subnet's broadcast address aren't listed |
+| 5b | macOS | Turn Wi-Fi off and on, wait a minute, scan again | The neighbour table refills from the nudges: hosts that answer ARP appear with MACs, even ones that drop pings |
+| 5c | Windows 11 or Server 2022+ | Scan as above | `icmp` is run, not skipped, and the scan's log (Event Log, `HuxleyAgentScan`) has no "ICMP isn't available". Hosts that answer ping have a round-trip time. Every entry `Get-NetNeighbor -State Reachable,Stale,Permanent,Delay,Probe` shows on the subnet is found with its MAC |
+| 5d | Windows | `Set-NetFirewallRule` (or the router) blocks ICMP to one host that has an open port | That host is still found, from its open port or the neighbour table, without a round-trip time |
+| 5e | Windows | A PC with its firewall off and no service on the probed ports, so it refuses connections | The host is found within the probe timeout from the refusal alone (it answered), rather than looking silent |
+| 5f | Windows | Scan an address nobody uses on the subnet | Not found. The scan takes no longer than a scan without it, give or take the 1-second echo timeout |
+| 5g | Any | A router or printer with a web page on port 80 | The device's discovery record shows its `Server` header and page title. A web server that redirects to HTTPS or another host shows its redirect page's title (often none) and nothing from the redirect target |
+
+If a neighbour is missing, compare the raw table with what the scan read: on Windows, `Get-NetNeighbor` and the scan both use IP Helper (`GetIpNetTable2`), so a difference is a bug in the scan's filters; on macOS the scan parses `arp -an` and `ndp -an` output, so attach that output to the story.
 
 ## Reporting
 

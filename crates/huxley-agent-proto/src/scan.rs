@@ -345,7 +345,7 @@ pub struct DiscoveryJob {
     /// For `tcp`; none means [`DEFAULT_TCP_PORTS`].
     #[serde(default)]
     pub tcp_ports: Vec<u16>,
-    /// A `HEAD /` on open web ports, for the `Server` header and the page
+    /// A small `GET /` on open web ports, for the `Server` header and the page
     /// title.
     #[serde(default)]
     pub http_head: bool,

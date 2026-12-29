@@ -118,7 +118,7 @@ impl MacVia {
     }
 }
 
-/// From a `HEAD /` on a web port.
+/// From a `GET /` on a web port: its `Server` header and page title.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Http {

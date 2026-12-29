@@ -1,17 +1,19 @@
 //! ICMP echo without privilege (ADR-158): datagram ICMP sockets, which
 //! Linux allows to the groups in `net.ipv4.ping_group_range` and macOS to
-//! everyone. Where the system refuses one, ICMP is reported unavailable and
-//! the other methods go on. Windows needs `IcmpSendEcho2` (FFI) or a raw
-//! socket (administrators): not in this release.
+//! everyone, and on Windows `IcmpSendEcho2` (in `huxley-agent-netwin`,
+//! sc-379), which needs no privilege either. Where the system refuses,
+//! ICMP is reported unavailable and the other methods go on.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
+#[cfg(not(windows))]
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A tag in every echo's payload, so replies to other programs' pings
 /// aren't taken for ours.
-const TAG: &[u8; 8] = b"huxleyD3";
+const TAG: &[u8; 8] = huxley_agent_netwin::TAG;
 
 /// An echo request: type 8 (IPv4) or 128 (IPv6), code 0, our sequence and
 /// tag. The IPv4 checksum is filled in (the kernel does IPv6's).
@@ -54,12 +56,30 @@ pub fn reply_seq(v6: bool, packet: &[u8]) -> Option<u16> {
     Some(u16::from_be_bytes([p[6], p[7]]))
 }
 
+/// How the echoes go out: a datagram ICMP socket (Linux, macOS), or
+/// blocking `IcmpSendEcho2` calls on the blocking pool, at most
+/// [`WINDOWS_IN_FLIGHT`] at once (Windows).
+#[cfg(not(windows))]
+type Channel = Arc<tokio::net::UdpSocket>;
+#[cfg(windows)]
+type Channel = Arc<tokio::sync::Semaphore>;
+
+/// Echoes waiting for their reply at once, on Windows.
+#[cfg(windows)]
+const WINDOWS_IN_FLIGHT: usize = 64;
+/// How long each echo waits for its reply, on Windows (well inside
+/// [`Pinger::GRACE`]).
+#[cfg(windows)]
+const WINDOWS_TIMEOUT: Duration = Duration::from_secs(1);
+
 /// The sockets, when the system allows them.
 pub struct Pinger {
-    v4: Option<Arc<tokio::net::UdpSocket>>,
-    v6: Option<Arc<tokio::net::UdpSocket>>,
+    v4: Option<Channel>,
+    v6: Option<Channel>,
     /// Why ICMP isn't there, when it isn't.
     pub unavailable: Option<String>,
+    /// When each echo went out (Windows times its own).
+    #[cfg_attr(windows, allow(dead_code))]
     sent: Arc<Mutex<HashMap<(IpAddr, u16), Instant>>>,
     replies: Arc<Mutex<HashMap<IpAddr, u32>>>,
 }
@@ -75,7 +95,7 @@ impl std::fmt::Debug for Pinger {
 }
 
 #[cfg(unix)]
-fn open(v6: bool) -> std::io::Result<tokio::net::UdpSocket> {
+fn open(v6: bool) -> std::io::Result<Channel> {
     use socket2::{Domain, Protocol, Socket, Type};
     let (domain, protocol) = if v6 {
         (Domain::IPV6, Protocol::ICMPV6)
@@ -84,14 +104,22 @@ fn open(v6: bool) -> std::io::Result<tokio::net::UdpSocket> {
     };
     let socket = Socket::new(domain, Type::DGRAM, Some(protocol))?;
     socket.set_nonblocking(true)?;
-    tokio::net::UdpSocket::from_std(std::net::UdpSocket::from(socket))
+    Ok(Arc::new(tokio::net::UdpSocket::from_std(
+        std::net::UdpSocket::from(socket),
+    )?))
 }
 
-#[cfg(not(unix))]
-fn open(_v6: bool) -> std::io::Result<tokio::net::UdpSocket> {
+#[cfg(windows)]
+fn open(v6: bool) -> std::io::Result<Channel> {
+    huxley_agent_netwin::icmp_available(v6).map_err(std::io::Error::other)?;
+    Ok(Arc::new(tokio::sync::Semaphore::new(WINDOWS_IN_FLIGHT)))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn open(_v6: bool) -> std::io::Result<Channel> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        "unprivileged ICMP needs IcmpSendEcho2 on Windows, which this release doesn't use",
+        "unprivileged ICMP isn't supported on this platform",
     ))
 }
 
@@ -108,8 +136,8 @@ impl Pinger {
             Err(e) => Some(format!("ICMP isn't available: {e}")),
         };
         Self {
-            v4: v4.ok().map(Arc::new),
-            v6: v6.ok().map(Arc::new),
+            v4: v4.ok(),
+            v6: v6.ok(),
             unavailable,
             sent: Arc::default(),
             replies: Arc::default(),
@@ -120,7 +148,9 @@ impl Pinger {
         self.v4.is_some()
     }
 
-    /// Listens for replies until `stop`.
+    /// Listens for replies until `stop`. (On Windows each echo waits for
+    /// its own reply: nothing to listen to.)
+    #[cfg(not(windows))]
     pub fn listen(&self, stop: &tokio_util::sync::CancellationToken) {
         for (socket, v6) in [(self.v4.clone(), false), (self.v6.clone(), true)] {
             let Some(socket) = socket else { continue };
@@ -147,7 +177,11 @@ impl Pinger {
         }
     }
 
+    #[cfg(windows)]
+    pub fn listen(&self, _stop: &tokio_util::sync::CancellationToken) {}
+
     /// Sends one echo to `ip` (whose turn the caller has taken).
+    #[cfg(not(windows))]
     pub async fn send(&self, ip: IpAddr, seq: u16) -> bool {
         let (socket, v6) = match ip {
             IpAddr::V4(_) => (self.v4.as_ref(), false),
@@ -161,6 +195,30 @@ impl Pinger {
             .send_to(&echo(v6, seq), SocketAddr::new(ip, 0))
             .await
             .is_ok()
+    }
+
+    /// Sends one echo to `ip` (whose turn the caller has taken), once one
+    /// of the slots is free; its reply is waited for on the blocking pool.
+    #[cfg(windows)]
+    pub async fn send(&self, ip: IpAddr, _seq: u16) -> bool {
+        let slots = match ip {
+            IpAddr::V4(_) => self.v4.as_ref(),
+            IpAddr::V6(_) => self.v6.as_ref(),
+        };
+        let Some(slots) = slots else { return false };
+        let Ok(permit) = slots.clone().acquire_owned().await else {
+            return false;
+        };
+        let replies = self.replies.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            if let Ok(Some(ms)) = huxley_agent_netwin::ping(ip, WINDOWS_TIMEOUT)
+                && let Ok(mut r) = replies.lock()
+            {
+                r.entry(ip).or_insert(ms);
+            }
+        });
+        true
     }
 
     /// Who answered, with the round trip in milliseconds.
@@ -211,14 +269,19 @@ mod tests {
     }
 
     /// Pinging this host, where the system lets us (CI's Linux runners
-    /// cover every group; elsewhere it's skipped).
-    #[cfg(unix)]
+    /// cover every group, and Windows always does; elsewhere it's
+    /// skipped).
     #[tokio::test]
     async fn loopback_answers_where_icmp_is_allowed() {
         let pinger = Pinger::new();
         if !pinger.available() {
-            eprintln!("skipped: {:?}", pinger.unavailable);
-            return;
+            #[cfg(windows)]
+            panic!("{:?}", pinger.unavailable);
+            #[cfg(not(windows))]
+            {
+                eprintln!("skipped: {:?}", pinger.unavailable);
+                return;
+            }
         }
         let stop = tokio_util::sync::CancellationToken::new();
         pinger.listen(&stop);
