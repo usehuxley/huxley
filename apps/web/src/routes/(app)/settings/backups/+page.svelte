@@ -133,6 +133,8 @@
 									name="destination-{r.n}-integrationId"
 									class={select}
 									bind:value={r.integrationId}
+									onchange={() =>
+										(r.connectionId = choiceOf(r.integrationId)?.connections[0]?.id ?? '')}
 								>
 									<option value="">Choose…</option>
 									{#each b.choices as c (c.integrationId)}
