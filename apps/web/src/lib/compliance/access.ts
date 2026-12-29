@@ -195,3 +195,61 @@ export function layoutCompromise(
 		steps: [...steps.values()]
 	};
 }
+
+/** Most nodes the whole-map graph draws: the highest-scoring first. */
+export const GRAPH_LIMIT = 150;
+
+export type MapNode = Pick<AccessNode, 'id' | 'name' | 'kind' | 'status' | 'score'>;
+export type MapEdge = Pick<
+	AccessEdge,
+	'id' | 'fromNode' | 'toNode' | 'kind' | 'privilege' | 'score'
+>;
+
+/**
+ * A whole map laid out left to right: at most `limit` nodes (the first
+ * given, which come highest score first), each in the column of its
+ * distance from a node nothing reaches (or, in a cycle, from the
+ * highest-scoring one), stacked by score; and the edges between them.
+ */
+export function layoutMap(nodes: MapNode[], edges: MapEdge[], limit = GRAPH_LIMIT) {
+	const kept = nodes.slice(0, limit);
+	const ids = new Set(kept.map((n) => n.id));
+	const shown = edges.filter((e) => ids.has(e.fromNode) && ids.has(e.toNode));
+	const out = new Map<string, string[]>();
+	const reached = new Set<string>();
+	for (const e of shown) {
+		out.set(e.fromNode, [...(out.get(e.fromNode) ?? []), e.toNode]);
+		reached.add(e.toNode);
+	}
+	const column = new Map<string, number>();
+	const walk = (start: string) => {
+		column.set(start, 0);
+		const queue = [start];
+		while (queue.length > 0) {
+			const at = queue.shift() as string;
+			const c = column.get(at) ?? 0;
+			for (const to of out.get(at) ?? [])
+				if (!column.has(to)) {
+					column.set(to, c + 1);
+					queue.push(to);
+				}
+		}
+	};
+	for (const n of kept) if (!reached.has(n.id) && !column.has(n.id)) walk(n.id);
+	for (const n of kept) if (!column.has(n.id)) walk(n.id);
+	const columns = new Map<number, string[]>();
+	for (const n of kept) {
+		const c = column.get(n.id) ?? 0;
+		columns.set(c, [...(columns.get(c) ?? []), n.id]);
+	}
+	const position = new Map<string, { x: number; y: number }>();
+	for (const [c, list] of columns)
+		list.forEach((id, i) =>
+			position.set(id, { x: c * COLUMN, y: (i - (list.length - 1) / 2) * ROW })
+		);
+	return {
+		nodes: kept.map((n) => ({ node: n, position: position.get(n.id) ?? { x: 0, y: 0 } })),
+		edges: shown,
+		hidden: nodes.length - kept.length
+	};
+}

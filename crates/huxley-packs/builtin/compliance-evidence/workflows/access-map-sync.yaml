@@ -1,0 +1,20 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: access-map-sync
+  name: Refresh access maps from Huxley
+  description: >-
+    Every night at 2:00, runs the access map's Import From Huxley for each
+    organization whose access map has been started: new connections, agent
+    devices, vendors and SaaS assets are added, what Huxley knows is
+    refreshed, and nodes whose record is gone are disabled (and enabled
+    again when it comes back).
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 2 * * *"
+  steps:
+    - id: sync
+      type: core.grc.access_map_sync
+  outputs:
+    synced: "{{ steps.sync.output.synced }}"

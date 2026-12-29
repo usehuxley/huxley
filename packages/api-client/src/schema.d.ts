@@ -8504,6 +8504,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/grc/access-map/scoring': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** The instance's scoring weights: each factor's points, and its default. */
+		get: operations['get_access_scoring'];
+		/**
+		 * Keeps the instance's scoring weights (those left out get their
+		 *     defaults). Every map is rescored when next read.
+		 */
+		put: operations['update_access_scoring'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/grc/access-map/simulate': {
 		parameters: {
 			query?: never;
@@ -20597,7 +20618,21 @@ export interface components {
 			 * @description Imported nodes whose record is gone, now disabled.
 			 */
 			nodesDisabled: number;
+			/** @description Nodes an earlier import disabled whose record is back, enabled again. */
+			nodesEnabled: number;
 			nodesUpdated: number;
+		};
+		/** @description A risk raised from a node (`grc_risks.source = 'access_map'`). */
+		AccessLinkedRisk: {
+			/** Format: uuid */
+			id: string;
+			/**
+			 * Format: int32
+			 * @description The current score (residual when assessed, else inherent).
+			 */
+			score: number;
+			status: components['schemas']['RiskStatus'];
+			title: string;
 		};
 		/** @description An organization's access map, scored and analysed. */
 		AccessMap: {
@@ -20638,6 +20673,12 @@ export interface components {
 			criticality?: components['schemas']['AccessCriticality'] | null;
 			dataClassification?: components['schemas']['AccessDataClassification'] | null;
 			description?: string | null;
+			/**
+			 * @description Disabled by an import because its record was gone: the next import
+			 *     that finds the record enables it again. A node a person disabled
+			 *     stays disabled.
+			 */
+			disabledByImport: boolean;
 			grantedScopes: string[];
 			/** @description Its out-degree, in-degree and blast radius. */
 			hub: components['schemas']['AccessHub'];
@@ -20692,6 +20733,10 @@ export interface components {
 			names: components['schemas']['AccessNodeName'][];
 			node: components['schemas']['AccessNode'];
 			outgoing: components['schemas']['AccessEdge'][];
+			/** @description A risk register entry about it, to start from. */
+			riskDraft: components['schemas']['AccessRiskDraft'];
+			/** @description Risks in the register raised from it (Add a Risk). */
+			risks: components['schemas']['AccessLinkedRisk'][];
 			/** @description If it's compromised. */
 			simulation: components['schemas']['AccessSimulation'];
 		};
@@ -20790,6 +20835,19 @@ export interface components {
 			nodeId: string;
 			path: components['schemas']['AccessPathStep'][];
 		};
+		/**
+		 * @description A risk about a node, prefilled from its score, hub figures and
+		 *     escalation paths. Likelihood and impact are on a 1-to-5 scale, for the
+		 *     matrix's levels.
+		 */
+		AccessRiskDraft: {
+			description: string;
+			/** Format: int32 */
+			impact: number;
+			/** Format: int32 */
+			likelihood: number;
+			title: string;
+		};
 		/** @description A risk score, 0 to 100, and why. */
 		AccessScore: {
 			band: components['schemas']['AccessScoreBand'];
@@ -20809,6 +20867,21 @@ export interface components {
 			label: string;
 			/** Format: int32 */
 			points: number;
+		};
+		/** @description The instance's scoring weights (Compliance → Access Map → Scoring). */
+		AccessScoring: {
+			/** @description How many differ from the defaults. */
+			changed: number;
+			/** Format: date-time */
+			updatedAt?: string | null;
+			updatedByName?: string | null;
+			weights: components['schemas']['AccessWeight'][];
+		};
+		/** @description Weights to keep, by key: those left out get their defaults. */
+		AccessScoringInput: {
+			weights?: {
+				[key: string]: number;
+			};
 		};
 		/** @description What a compromise of some nodes reaches. */
 		AccessSimulation: {
@@ -20840,6 +20913,22 @@ export interface components {
 		 * @enum {string}
 		 */
 		AccessTenancy: 'single_client' | 'multi_tenant' | 'msp_wide';
+		/** @description One scoring weight, as shown and kept. */
+		AccessWeight: components['schemas']['AccessWeightInfo'] & {
+			/**
+			 * Format: int32
+			 * @description The points it gives here.
+			 */
+			points: number;
+		};
+		/** @description One scoring weight: its key, where it's shown, and its default. */
+		AccessWeightInfo: {
+			/** Format: int32 */
+			default: number;
+			group: string;
+			key: string;
+			label: string;
+		};
 		AccountTeamInput: {
 			/**
 			 * Format: uuid
@@ -36815,7 +36904,8 @@ export interface components {
 			value: number;
 		};
 		/** @enum {string} */
-		RiskSource: 'manual' | 'finding' | 'control_test' | 'recommendation' | 'incident';
+		RiskSource:
+			'manual' | 'finding' | 'control_test' | 'recommendation' | 'incident' | 'access_map';
 		/** @enum {string} */
 		RiskStatus: 'identified' | 'treating' | 'accepted' | 'closed';
 		Roadmap: {
@@ -58652,6 +58742,48 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['AccessImportSummary'];
+				};
+			};
+		};
+	};
+	get_access_scoring: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessScoring'];
+				};
+			};
+		};
+	};
+	update_access_scoring: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessScoringInput'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessScoring'];
 				};
 			};
 		};

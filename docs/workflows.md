@@ -406,6 +406,7 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Find risk reviews due** | `core.grc.risk_reviews` | Risks whose review is due, and client risk acceptances expiring or lapsed, once each, with each risk owner to tell. | Compliance |
 | **Find policy reviews due** | `core.grc.policy_reviews` | Published policies whose review is due, once each, with how many people have not read them and each owner to tell. | Compliance |
 | **Find vendor reviews due** | `core.grc.vendor_reviews` | Vendors whose review is due and vendor documents (SOC 2 reports, insurance certificates) about to expire, once each, with each owner to tell. | Compliance |
+| **Refresh access maps** | `core.grc.access_map_sync` | Run the access map’s Import From Huxley for one organization, or for every one at or below the run’s whose map has been started. | Compliance |
 | **Ask for evidence** | `core.grc.request_evidence` | Ask a client for evidence of a control, in their portal. | Compliance |
 | **Ask for a sign-off** | `core.grc.request_signoff` | Ask a client to sign off a program’s control matrix. | Compliance |
 | **Ask to accept a risk** | `core.grc.request_risk_acceptance` | Ask a client contact to accept a risk. | Compliance |
@@ -710,6 +711,7 @@ These need the [Service desk](servicedesk.md) module.
 | `core.grc.risk_reviews` | Risks whose review is due within `days`, and client risk acceptances expiring or lapsed, once each, with each risk owner to tell. |
 | `core.grc.policy_reviews` | Published policies whose review is due within `days`, once each, with how many people haven't read them and each owner to tell. |
 | `core.grc.vendor_reviews` | Vendors whose review is due, and vendor documents (SOC 2 reports, insurance certificates) expiring within `days`, once each, with each owner to tell. |
+| `core.grc.access_map_sync` | Runs the access map's Import From Huxley (ADR-160) for `org_id` (the run's organization or one below it), or, left out, for every organization at or below the run's whose map has been started and has Compliance on. Output: `organizations` (each with `orgId`, `orgName`, `nodesAdded`, `nodesUpdated`, `nodesDisabled`, `nodesEnabled`, `edgesAdded`, `edgesRemoved`) and `synced`, how many were refreshed. |
 | `core.grc.request_evidence` | Asks the client of `program_id` (at the run's organization or below) for evidence of `control_id`: `title`, and optionally `instructions`, `due_on` (`YYYY-MM-DD`) and `contact_id` (a contact of the program's company; left out, any client approver or admin answers). Raises `evidence.requested`. Output: the request. |
 | `core.grc.request_signoff` | Asks the client of `program_id` to sign off its control matrix in the portal. Raises `grc.signoff_requested`. Output: the sign-off status. |
 | `core.grc.request_risk_acceptance` | Asks `contact_id` (a contact of the risk's company) to accept `risk_id`: the `statement` they read, and `expires_on` (`YYYY-MM-DD`, in the future). One request per risk waits at a time. Raises `risk_acceptance.requested`. Output: the acceptance. |

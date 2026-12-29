@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::programs::date;
 use crate::{GrcError, GrcResult, required, text};
-use analysis::{Escalation, Graph, Hub, Score, Simulation};
+use analysis::{Escalation, Graph, Hub, Score, Simulation, WeightInfo, Weights};
 
 /// Most nodes and edges one organization's map holds.
 pub const MAX_NODES: i64 = 2_000;
@@ -212,6 +212,10 @@ pub struct AccessNode {
     pub vendor_id: Option<Uuid>,
     pub asset_id: Option<Uuid>,
     pub status: NodeStatus,
+    /// Disabled by an import because its record was gone: the next import
+    /// that finds the record enables it again. A node a person disabled
+    /// stays disabled.
+    pub disabled_by_import: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_used_at: Option<OffsetDateTime>,
     pub notes: Option<String>,
@@ -232,7 +236,7 @@ const NODE: &str = "SELECT n.id, n.org_id, n.kind, n.name, n.description, n.auth
         n.granted_scopes, n.used_scopes, n.tenancy, n.credential_storage, n.credential_lifetime_days, \
         n.rotation_days, n.last_rotated_on, n.credential_expires_on, n.mfa, n.admin_consent, \
         n.data_classification, n.criticality, n.internet_exposed, n.owner_id, u.display_name AS owner_name, \
-        n.vendor_id, n.asset_id, n.status, n.last_used_at, n.notes, n.source, n.source_ref, n.updated_at \
+        n.vendor_id, n.asset_id, n.status, n.disabled_by_import, n.last_used_at, n.notes, n.source, n.source_ref, n.updated_at \
      FROM grc_access_nodes n LEFT JOIN users u ON u.id = n.owner_id";
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
@@ -311,9 +315,10 @@ pub fn analyse(
     mut nodes: Vec<AccessNode>,
     mut edges: Vec<AccessEdge>,
     now: OffsetDateTime,
+    weights: &Weights,
 ) -> AccessMap {
     for n in &mut nodes {
-        n.score = analysis::score_node(n, now);
+        n.score = analysis::score_node(n, now, weights);
     }
     let (hubs, escalations) = {
         let g = Graph::new(&nodes, &edges);
@@ -323,7 +328,7 @@ pub fn analyse(
         nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
     for e in &mut edges {
         if let (Some(&a), Some(&b)) = (by_id.get(&e.from_node), by_id.get(&e.to_node)) {
-            e.score = analysis::score_edge(e, &nodes[a], &nodes[b], nodes[a].score.value);
+            e.score = analysis::score_edge(e, &nodes[a], &nodes[b], nodes[a].score.value, weights);
         }
     }
     for h in &hubs {
@@ -367,8 +372,9 @@ pub fn analyse(
 
 /// The organization's map, scored and analysed.
 pub async fn map(conn: &mut PgConnection, org: Uuid) -> GrcResult<AccessMap> {
+    let w = weights(&mut *conn).await?;
     let (nodes, edges) = load(conn, org).await?;
-    Ok(analyse(org, nodes, edges, OffsetDateTime::now_utc()))
+    Ok(analyse(org, nodes, edges, OffsetDateTime::now_utc(), &w))
 }
 
 /// One node with its edges, what its compromise reaches, and the
@@ -386,6 +392,35 @@ pub struct NodeDetail {
     pub escalations: Vec<Escalation>,
     /// Every node of the map (without scores' factors), to name the paths.
     pub names: Vec<NodeName>,
+    /// Risks in the register raised from it (Add a Risk).
+    pub risks: Vec<LinkedRisk>,
+    /// A risk register entry about it, to start from.
+    pub risk_draft: RiskDraft,
+}
+
+/// A risk raised from a node (`grc_risks.source = 'access_map'`).
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AccessLinkedRisk)]
+pub struct LinkedRisk {
+    pub id: Uuid,
+    pub title: String,
+    pub status: crate::risks::Status,
+    /// The current score (residual when assessed, else inherent).
+    pub score: i32,
+}
+
+/// A risk about a node, prefilled from its score, hub figures and
+/// escalation paths. Likelihood and impact are on a 1-to-5 scale, for the
+/// matrix's levels.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AccessRiskDraft)]
+pub struct RiskDraft {
+    pub title: String,
+    pub description: String,
+    pub likelihood: u8,
+    pub impact: u8,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -430,16 +465,35 @@ pub async fn edge_org_of(conn: &mut PgConnection, id: Uuid) -> GrcResult<Option<
 
 pub async fn detail(conn: &mut PgConnection, id: Uuid) -> GrcResult<NodeDetail> {
     let org = org_of(&mut *conn, id).await?.ok_or(GrcError::NotFound)?;
-    let (nodes, edges) = load(conn, org).await?;
+    let w = weights(&mut *conn).await?;
+    let (nodes, edges) = load(&mut *conn, org).await?;
     let simulation = Graph::new(&nodes, &edges).simulate(&[id]);
-    let m = analyse(org, nodes, edges, OffsetDateTime::now_utc());
+    let m = analyse(org, nodes, edges, OffsetDateTime::now_utc(), &w);
     let node = m
         .nodes
         .iter()
         .find(|n| n.id == id)
         .cloned()
         .ok_or(GrcError::NotFound)?;
+    let risks: Vec<LinkedRisk> = sqlx::query_as(
+        "SELECT id, title, status, coalesce(residual_likelihood * residual_impact, \
+                inherent_likelihood * inherent_impact)::int AS score \
+           FROM grc_risks WHERE source = 'access_map' AND source_ref = $1 \
+          ORDER BY created_at DESC, id",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let escalations: Vec<Escalation> = m
+        .escalations
+        .iter()
+        .filter(|e| e.from == id || e.path.iter().any(|s| s.to == id))
+        .cloned()
+        .collect();
+    let risk_draft = risk_draft(&node, &simulation, &escalations, &m.nodes);
     Ok(NodeDetail {
+        risks,
+        risk_draft,
         outgoing: m
             .edges
             .iter()
@@ -452,12 +506,7 @@ pub async fn detail(conn: &mut PgConnection, id: Uuid) -> GrcResult<NodeDetail> 
             .filter(|e| e.to_node == id)
             .cloned()
             .collect(),
-        escalations: m
-            .escalations
-            .iter()
-            .filter(|e| e.from == id || e.path.iter().any(|s| s.to == id))
-            .cloned()
-            .collect(),
+        escalations,
         names: names(&m.nodes),
         node,
         simulation,
@@ -650,13 +699,14 @@ async fn clean_node(conn: &mut PgConnection, input: &NodeInput) -> GrcResult<Cle
 }
 
 async fn node(conn: &mut PgConnection, id: Uuid) -> GrcResult<AccessNode> {
+    let w = weights(&mut *conn).await?;
     let n: AccessNode = sqlx::query_as(sqlx::AssertSqlSafe(format!("{NODE} WHERE n.id = $1")))
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(GrcError::NotFound)?;
     let mut n = n;
-    n.score = analysis::score_node(&n, OffsetDateTime::now_utc());
+    n.score = analysis::score_node(&n, OffsetDateTime::now_utc(), &w);
     Ok(n)
 }
 
@@ -744,7 +794,8 @@ pub async fn update_node(
             credential_lifetime_days = $11, rotation_days = $12, last_rotated_on = $13, \
             credential_expires_on = $14, mfa = $15, admin_consent = $16, data_classification = $17, \
             criticality = $18, internet_exposed = $19, owner_id = $20, vendor_id = $21, asset_id = $22, \
-            status = coalesce($23, status), notes = $24, updated_at = now() \
+            status = coalesce($23, status), notes = $24, updated_at = now(), \
+            disabled_by_import = disabled_by_import AND coalesce($23, status) = 'disabled' \
          WHERE id = $1",
     )
     .bind(id)
@@ -981,4 +1032,202 @@ pub async fn delete_edge(conn: &mut PgConnection, ctx: &RequestContext, id: Uuid
     )
     .await?;
     Ok(())
+}
+
+/// The instance's scoring weights: the defaults with its overrides.
+pub async fn weights(conn: &mut PgConnection) -> GrcResult<Weights> {
+    let stored: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT weights FROM grc_access_scoring")
+            .fetch_optional(conn)
+            .await?;
+    Ok(match stored {
+        Some(serde_json::Value::Object(m)) => Weights::with_overrides(&m),
+        _ => Weights::default(),
+    })
+}
+
+/// One scoring weight, as shown and kept.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AccessWeight)]
+pub struct Weight {
+    #[serde(flatten)]
+    pub info: WeightInfo,
+    /// The points it gives here.
+    pub points: u8,
+}
+
+/// The instance's scoring weights (Compliance → Access Map → Scoring).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AccessScoring)]
+pub struct Scoring {
+    pub weights: Vec<Weight>,
+    /// How many differ from the defaults.
+    pub changed: usize,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub updated_at: Option<OffsetDateTime>,
+    pub updated_by_name: Option<String>,
+}
+
+/// Weights to keep, by key: those left out get their defaults.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schema(as = AccessScoringInput)]
+pub struct ScoringInput {
+    #[serde(default)]
+    pub weights: std::collections::BTreeMap<String, u8>,
+}
+
+pub async fn scoring(conn: &mut PgConnection) -> GrcResult<Scoring> {
+    let w = weights(&mut *conn).await?;
+    let meta: Option<(OffsetDateTime, Option<String>)> = sqlx::query_as(
+        "SELECT s.updated_at, u.display_name FROM grc_access_scoring s \
+           LEFT JOIN users u ON u.id = s.updated_by WHERE s.updated_by IS NOT NULL",
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(Scoring {
+        weights: Weights::FIELDS
+            .iter()
+            .map(|f| Weight {
+                info: *f,
+                points: w.get(f.key).unwrap_or(f.default),
+            })
+            .collect(),
+        changed: w.overrides().len(),
+        updated_at: meta.as_ref().map(|m| m.0),
+        updated_by_name: meta.and_then(|m| m.1),
+    })
+}
+
+/// Keeps the instance's scoring weights. The caller has checked
+/// `grc:manage`.
+pub async fn save_scoring(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    input: &ScoringInput,
+) -> GrcResult<Scoring> {
+    let mut w = Weights::default();
+    for (key, points) in &input.weights {
+        if *points > 100 {
+            return Err(GrcError::invalid(
+                "weights",
+                format!("{key}: 0 to 100 points"),
+            ));
+        }
+        if !w.set(key, *points) {
+            return Err(GrcError::invalid(
+                "weights",
+                format!("{key} isn't a scoring weight"),
+            ));
+        }
+    }
+    let overrides = w.overrides();
+    sqlx::query(
+        "INSERT INTO grc_access_scoring (id, weights, updated_by, updated_at) VALUES (true, $1, $2, now()) \
+         ON CONFLICT (id) DO UPDATE SET weights = EXCLUDED.weights, updated_by = EXCLUDED.updated_by, \
+            updated_at = now()",
+    )
+    .bind(serde_json::Value::Object(overrides.clone()))
+    .bind(ctx.actor.id())
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("grc_access_scoring.updated").details(json!({ "overrides": overrides })),
+    )
+    .await?;
+    scoring(conn).await
+}
+
+/// A 1-to-5 level for `x` against rising thresholds.
+fn level(x: f64, thresholds: [f64; 4]) -> u8 {
+    1 + u8::try_from(thresholds.iter().filter(|t| x >= **t).count()).unwrap_or(4)
+}
+
+/// A risk about `node`, from what the analysis found (ADR-160 § Risks):
+/// its score's factors, what its compromise reaches, and the escalation
+/// paths it's on. Likelihood follows the score's band, impact what a
+/// compromise of it takes.
+#[must_use]
+pub fn risk_draft(
+    node: &AccessNode,
+    simulation: &Simulation,
+    escalations: &[Escalation],
+    nodes: &[AccessNode],
+) -> RiskDraft {
+    use std::fmt::Write as _;
+    let name = |id: Uuid| {
+        nodes
+            .iter()
+            .find(|n| n.id == id)
+            .map_or("Unknown", |n| n.name.as_str())
+    };
+    let mut d = format!(
+        "From the access map: {} ({}), risk score {} of 100 ({}).\n",
+        node.name,
+        node.kind.label(),
+        node.score.value,
+        match node.score.band {
+            analysis::Band::Low => "low",
+            analysis::Band::Medium => "medium",
+            analysis::Band::High => "high",
+            analysis::Band::Critical => "critical",
+        }
+    );
+    if !node.score.factors.is_empty() {
+        d.push_str("\nWhy it scores this:\n");
+        for f in &node.score.factors {
+            let _ = writeln!(d, "- {} (+{})", f.label, f.points);
+        }
+    }
+    let _ = write!(
+        d,
+        "\nIf it's compromised, it reaches {} nodes and controls {} (impact {:.1}). \
+         Out-degree {}, in-degree {}.\n",
+        simulation.reached.len(),
+        simulation.controlled,
+        simulation.impact,
+        node.hub.out_degree,
+        node.hub.in_degree,
+    );
+    let controlled: Vec<&str> = simulation
+        .reached
+        .iter()
+        .filter(|r| r.gained == analysis::Gained::Control)
+        .take(10)
+        .map(|r| name(r.node_id))
+        .collect();
+    if !controlled.is_empty() {
+        let _ = writeln!(d, "Controlled: {}.", controlled.join(", "));
+    }
+    if !escalations.is_empty() {
+        d.push_str("\nPrivilege escalation paths through it:\n");
+        for e in escalations.iter().take(10) {
+            let mut path = vec![name(e.path.first().map_or(e.from, |s| s.from))];
+            path.extend(e.path.iter().map(|s| name(s.to)));
+            let _ = writeln!(d, "- {} ({})", path.join(" → "), e.to_privilege.label());
+        }
+    }
+    let likelihood = match node.score.band {
+        analysis::Band::Low => 2,
+        analysis::Band::Medium => 3,
+        analysis::Band::High => 4,
+        analysis::Band::Critical => 5,
+    };
+    let impact = level(
+        simulation.impact.max(analysis::value(node)),
+        [2.0, 5.0, 10.0, 20.0],
+    );
+    RiskDraft {
+        title: format!("Compromise of {}", node.name)
+            .chars()
+            .take(300)
+            .collect(),
+        description: d.chars().take(10_000).collect(),
+        likelihood,
+        impact,
+    }
 }

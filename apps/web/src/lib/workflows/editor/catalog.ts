@@ -1995,6 +1995,23 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
 	},
 	{
+		type: 'core.grc.access_map_sync',
+		label: 'Refresh access maps',
+		description:
+			'Run the access map’s Import From Huxley for one organization, or for every one at or below the run’s whose map has been started.',
+		group: 'Actions',
+		module: 'grc',
+		template: {},
+		fields: [
+			{
+				path: 'with.org_id',
+				label: 'Organization',
+				kind: 'expression',
+				hint: 'The organization’s ID. Empty: every started map.'
+			}
+		]
+	},
+	{
 		type: 'core.grc.request_evidence',
 		label: 'Ask for evidence',
 		description: 'Ask a client for evidence of a control, in their portal.',

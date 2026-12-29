@@ -54,7 +54,7 @@ export function edgeBody(form: FormData): EdgeBody {
 		kind: formString(form, 'kind') as S['AccessEdgeKind'],
 		privilege: opt<S['AccessPrivilege']>(form, 'privilege'),
 		scopes: scopeList(formString(form, 'scopes')),
-		usedScopes: [],
+		usedScopes: scopeList(formString(form, 'usedScopes')),
 		notes: formString(form, 'notes') || null
 	};
 }

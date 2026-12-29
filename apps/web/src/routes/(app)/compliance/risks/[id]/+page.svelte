@@ -45,6 +45,14 @@
 					{r.orgName}{#if r.programName}
 						· {r.programName}{/if}
 				</span>
+				{#if r.source === 'access_map' && r.sourceRef}
+					<a
+						href={resolve('/(app)/compliance/access-map/[id]', { id: r.sourceRef })}
+						class="hover:text-fg hover:underline"
+					>
+						From the Access Map
+					</a>
+				{/if}
 				<Badge tone={tone(r.inherent.tone)}>
 					Inherent {r.inherent.band ?? ''} · {r.inherent.value}
 				</Badge>

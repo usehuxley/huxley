@@ -144,4 +144,91 @@ test.describe('access map', () => {
 		await expect(results).toHaveCount(3);
 		await expect(page.getByTestId('access-graph')).toBeVisible();
 	});
+
+	test('the whole map is drawn, edges edited, risks raised and scoring tuned', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const client = await ok<{ id: string }>(
+			api.post('/api/v1/orgs', { data: { parentId: root, kind: 'client', name: `Risks ${stamp}` } })
+		);
+		const org = client.id;
+		const node = async (data: Record<string, unknown>) =>
+			(
+				await ok<{ id: string }>(
+					api.post('/api/v1/grc/access-nodes', { data: { orgId: org, ...data } })
+				)
+			).id;
+		const key = await node({
+			kind: 'connection',
+			name: `Backup key ${stamp}`,
+			authMechanism: 'api_key',
+			tenancy: 'msp_wide'
+		});
+		const vault = await node({ kind: 'data_store', name: `Backups ${stamp}`, criticality: 'high' });
+		await ok(
+			api.post('/api/v1/grc/access-edges', {
+				data: { orgId: org, fromNode: key, toNode: vault, kind: 'has_scope_on', privilege: 'read' }
+			})
+		);
+		await api.dispose();
+
+		await signInPage(page, ownerEmail, ownerPassword);
+		await gotoHydrated(page, `/compliance/access-map?org=${org}`);
+		await page.getByRole('tab', { name: 'Graph' }).click();
+		const graph = page.getByTestId('access-graph');
+		await expect(graph).toBeVisible();
+		await expect(graph).toContainText(`Backup key ${stamp}`);
+		await expect(graph).toContainText(`Backups ${stamp}`);
+		await expect(graph).toContainText('has scope on · read');
+
+		// Edit the edge: write access, with scopes.
+		await gotoHydrated(page, `/compliance/access-map/${key}`);
+		await page.getByRole('button', { name: `Edit the edge to Backups ${stamp}` }).click();
+		const edit = page.getByRole('dialog', { name: 'Edit the Edge' });
+		await edit.getByLabel('Privilege').selectOption('write');
+		await edit.getByLabel('Scopes', { exact: true }).fill('backups.read\nbackups.delete');
+		await edit.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByRole('list', { name: 'Outgoing edges' })).toContainText('Write');
+
+		// Add a Risk, prefilled from the analysis.
+		await expect(page.getByLabel('Linked risks')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Add a Risk' }).click();
+		const raise = page.getByRole('dialog', { name: 'Add a Risk' });
+		await expect(raise.getByLabel('Risk')).toHaveValue(`Compromise of Backup key ${stamp}`);
+		await expect(raise.getByLabel('Description')).toHaveValue(/Static secret \(API key\)/);
+		await raise.getByRole('button', { name: 'Add It' }).click();
+		const linked = page.getByRole('list', { name: 'Linked risks' });
+		await expect(linked).toContainText(`Compromise of Backup key ${stamp}`);
+		await linked.getByRole('link').click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			`Compromise of Backup key ${stamp}`
+		);
+		await page.getByRole('link', { name: 'From the Access Map' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Backup key ${stamp}`);
+
+		// Scoring: tune a weight, see the score move, and reset.
+		const before = await page.getByLabel('Score factors').textContent();
+		expect(before).toContain('+15');
+		await gotoHydrated(page, '/compliance/access-map/scoring');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scoring Weights');
+		await page.getByLabel(/^Static secret/).fill('40');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('(default 15)')).toBeVisible();
+		await gotoHydrated(page, `/compliance/access-map/${key}`);
+		await expect(page.getByLabel('Score factors')).toContainText('+40');
+		await gotoHydrated(page, '/compliance/access-map/scoring');
+		await page.getByRole('button', { name: 'Reset to Defaults' }).click();
+		await page
+			.getByRole('dialog', { name: 'Reset to the Defaults?' })
+			.getByRole('button', { name: 'Reset Them' })
+			.click();
+		await expect(page.getByText('These are the defaults.')).toBeVisible();
+	});
 });

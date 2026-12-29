@@ -147,7 +147,7 @@ Some are **required packs**: a module relies on them for its automations, such a
 | Dashboard publishing (`huxley/dashboard-publishing`) | Tells people when a dashboard is submitted, approved or sent back; optionally (off until you turn it on) decides submissions with an approval step |
 | Business review cadence (`huxley/advisory-reviews`) | Prepares the next QBR, EBR or security review when one is due |
 | MSP standards library (`huxley/advisory-standards`) | A starting library of standards to review clients against |
-| Compliance reminders (`huxley/compliance-evidence`) | Reminds owners about expiring evidence and reviews that are due; optionally opens a ticket when a control test fails |
+| Compliance reminders (`huxley/compliance-evidence`) | Reminds owners about expiring evidence and reviews that are due; refreshes started access maps every night; optionally opens a ticket when a control test fails |
 | Certification reminders (`huxley/certification-reminders`) | Tells people and their team leads when a certification is about to expire (30 days ahead, the workflow's **Days ahead** input) and when it has |
 | Agreement renewals (`huxley/contract-renewals`) | Tells account managers when an agreement's renewal is due and when it renews |
 | Warranty reminders (`huxley/asset-warranties`) | Finds warranties ending within 60 days (the **Days ahead** input) and tells account managers, and again when they've ended |

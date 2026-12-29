@@ -90,6 +90,7 @@ fn gated(ids: &Ids) -> Vec<(&'static str, Json)> {
         ("core.grc.risk_reviews", json!({})),
         ("core.grc.policy_reviews", json!({})),
         ("core.grc.vendor_reviews", json!({})),
+        ("core.grc.access_map_sync", json!({})),
         ("core.kb.embed", json!({})),
         (
             "core.marketing.add_to_campaign",

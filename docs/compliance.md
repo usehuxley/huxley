@@ -154,7 +154,7 @@ The score is frozen when it's complete. Earlier assessments stay, so you can com
 
 Whoever opens the link, without signing in, sees each framework's score and Statement of Applicability, the controls with whose responsibility each is and how it's done, and the current evidence with files to download. **Turn Off** stops a link at once. Every view and download goes in the audit log, and the program shows how many views each link has had.
 
-## Keep the risk register
+## Keep the risk register {#risks}
 
 **Advisory → Risks** is the risk register: each client's risks, and your own. It shows a **Heat Map** (likelihood up, impact across) and the list; risks over the appetite are marked **Above appetite**, and those due for review **Review due**.
 
@@ -233,9 +233,10 @@ Reading vendor risk needs `grc:read` and `vendor:read`; keeping it needs `risk:m
 
 ### Fill the map
 
-- Click **Import From Huxley** to add what Huxley already knows: Huxley itself (it holds every connection's credentials), each **connection** the organization uses (its own and ones shared from your MSP), the API each one reaches, each **Huxley Agent** device and the device it runs on, the vendors in its [vendor-risk register](#vendor-risk), and its **SaaS tenant** and **application** assets. The auth mechanism, OAuth scopes, credential storage, tenancy and last use come from the connection; an agent's privilege comes from its ceiling and whether its key is in a TPM. Run it again at any time: it refreshes what Huxley knows, keeps what you set (owner, MFA, classification, criticality, notes), and disables nodes whose record is gone.
+- Click **Import From Huxley** to add what Huxley already knows: Huxley itself (it holds every connection's credentials), each **connection** the organization uses (its own and ones shared from your MSP), the API each one reaches, each **Huxley Agent** device and the device it runs on, the vendors in its [vendor-risk register](#vendor-risk), and its **SaaS tenant** and **application** assets. The auth mechanism, OAuth scopes, credential storage, tenancy and last use come from the connection; an agent's privilege comes from its ceiling and whether its key is in a TPM. Run it again at any time: it refreshes what Huxley knows, keeps what you set (owner, MFA, classification, criticality, notes), and disables nodes whose record is gone. A node the import disabled is enabled again when its record comes back (its page says **Disabled: its record is gone**); a node you disabled stays disabled.
+- To refresh maps every night, install the **Compliance reminders** pack: its **Refresh access maps from Huxley** workflow runs the import at 2:00 for every organization whose map has been started (has at least one node). The **Refresh access maps** workflow step (`core.grc.access_map_sync`) does the same in your own workflows, for one organization or all of them.
 - Click **Add a Node** for anything else: identities (admins, service accounts), enterprise apps (SAML or OIDC sign-in), OAuth apps a client has consented to, tenants, systems and data stores.
-- Click **Add an Edge** (or **Add an Edge** on a node) to say how one node reaches another:
+- Click **Add an Edge** (or **Add an Edge** on a node) to say how one node reaches another. On a node's page, the pencil beside an edge changes its **Privilege**, **Scopes** and **Used scopes**. An edge an import made and you changed is left as you set it by later imports.
 
 | Edge | Means | A compromise of the first node… |
 |---|---|---|
@@ -253,13 +254,19 @@ Reading vendor risk needs `grc:read` and `vendor:read`; keeping it needs `risk:m
 
 - **Nodes** lists every node, highest risk first, with its auth, privilege, tenancy, credential storage, **Out** (its out-degree) and how much it **Reaches**. A node's **Risk Score** (0 to 100: Low, Medium, High, Critical) lists each reason with its points, such as **Static secret (API key) +15** or **Reaches every client (MSP-wide) +20**. Edges have scores too.
 - **Hubs** ranks nodes by out-degree analysis: what a compromise of each one alone reaches and controls, weighted by the value of what's reached (criticality, data classification and privilege). The top of the list is where one compromise does the most damage: MSP-wide partner connections, identity providers and Huxley itself are typical.
+- **Graph** draws the whole map left to right, each node coloured by its score's band and each edge with its kind and privilege. It draws the 150 highest-scoring nodes that match the **Kind** filter and search; filter to see others.
 - **Escalation Paths** lists ways from a node with little or no privilege to control of an admin or owner, most privilege gained first, with each step.
 - A node's page shows **If It's Compromised**: a graph of what it reaches, left to right, and each reached node with its path and whether it's controlled or only readable or writable.
 - **Simulate a Compromise** takes any set of nodes as compromised at once, for example "this laptop and the PSA key", and shows the same.
+- **Add a Risk** on a node's page adds a [risk register](#risks) entry about it, started from what the map found: the title, a description with its score's reasons, what its compromise reaches and the escalation paths through it, and a likelihood (from its score's band) and impact (from what a compromise of it takes). Change anything before you add it. The node's **Risks** card lists the risks raised from it, and each risk links back to the node. Huxley doesn't raise risks by itself.
 
 Paths through sealed credentials (Huxley's vault and connections, hardware-backed keys) and identities behind MFA count as more effort, and the cheapest path is shown. Huxley alone can only read an agent's inventory: running code on a device needs your approvers' signatures, so Huxley's node doesn't reach the device.
 
-Reading the map needs `grc:read` at the organization; adding, changing and importing needs `risk:manage`. Clients don't see it in the portal.
+### Tune the scoring
+
+**Scoring** on the Access Map page lists the points each factor adds to a node's or an edge's score, grouped as on a node's **Risk Score** card, with each one's default. Compliance admins (`grc:manage`) can change them for the whole instance (0 to 100 each) and **Reset to Defaults**; every map is rescored with them at once. Anyone who reads compliance can see them.
+
+Reading the map needs `grc:read` at the organization; adding, changing, importing and adding risks needs `risk:manage`. Clients don't see it in the portal.
 
 ## For administrators
 
@@ -382,6 +389,7 @@ A version can have up to 5,000 requirements, nested up to 8 deep. Packs can carr
 | **Find risk reviews due** (`core.grc.risk_reviews`) | Risks due for review, and acceptances lapsing |
 | **Find policy reviews due** (`core.grc.policy_reviews`) | Policies due for review |
 | **Find vendor reviews due** (`core.grc.vendor_reviews`) | Vendor reviews due and documents expiring |
+| **Refresh access maps** (`core.grc.access_map_sync`) | Runs the access map's Import From Huxley for `org_id`, or for every organization at or below the run's whose map has been started |
 | **Ask for evidence** (`core.grc.request_evidence`) | Asks the client of a program for evidence of a control: a `title`, optional `instructions`, `due_on` and the `contact_id` who answers. Raises `evidence.requested` |
 | **Ask for a sign-off** (`core.grc.request_signoff`) | Asks the client to sign off a program's control matrix. Raises `grc.signoff_requested` |
 | **Ask to accept a risk** (`core.grc.request_risk_acceptance`) | Asks a client contact to accept a risk: the `statement` they accept, and `expires_on`. Raises `risk_acceptance.requested` |
@@ -401,4 +409,4 @@ Every change is audited.
 
 ### API
 
-The API is under `/api/v1/grc` (the `compliance` tag in the [API reference](https://docs.usehuxley.io/api/reference/)). The access map is at `/api/v1/grc/access-map` (with `/simulate` and `/import`), `/api/v1/grc/access-nodes` and `/api/v1/grc/access-edges` (ADR-160). Risk matrices are at `/api/v1/grc/risk-matrices`; risk categories at `/api/v1/picklists/risk-categories`.
+The API is under `/api/v1/grc` (the `compliance` tag in the [API reference](https://docs.usehuxley.io/api/reference/)). The access map is at `/api/v1/grc/access-map` (with `/simulate`, `/import` and `/scoring`), `/api/v1/grc/access-nodes` and `/api/v1/grc/access-edges` (ADR-160). Risk matrices are at `/api/v1/grc/risk-matrices`; risk categories at `/api/v1/picklists/risk-categories`.
