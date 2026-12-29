@@ -385,8 +385,8 @@ async fn enrol_approve_check_in_renew_revoke() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    // The core saves state.json, then appends to the audit log: wait for
-    // both (this reads the files, not through the core's lock).
+    // The core appends to the audit log, then saves state.json (sc-411), so
+    // the state's status means the line is there; check both anyway.
     wait_for("the core to record the refusal", || async {
         let state: serde_json::Value =
             serde_json::from_slice(&std::fs::read(state_dir.join("state.json")).ok()?).ok()?;
