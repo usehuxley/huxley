@@ -14,7 +14,9 @@ import {
 	Laptop,
 	Plug,
 	Server,
-	UserRound
+	ShieldCheck,
+	UserRound,
+	UsersRound
 } from '@lucide/svelte';
 import type { Component } from 'svelte';
 
@@ -49,6 +51,8 @@ function style(label: string, icon: NodeKindStyle['icon'], hue: keyof typeof HUE
 /** Each node kind's look, in the order the legend lists them. */
 export const NODE_KIND_STYLES: Record<string, NodeKindStyle> = {
 	identity: style('Identity', UserRound, 'blue'),
+	role: style('Role', ShieldCheck, 'pink'),
+	group: style('Group', UsersRound, 'orange'),
 	app: style('App', AppWindow, 'violet'),
 	connection: style('Connection', Plug, 'amber'),
 	tenant: style('Tenant', Building2, 'indigo'),

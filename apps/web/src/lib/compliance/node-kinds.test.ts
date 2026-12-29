@@ -16,6 +16,9 @@ describe('node kinds', () => {
 		expect(nodeKindStyle('admin_role')).toBe(FALLBACK);
 		expect(nodeKindStyle(null)).toBe(FALLBACK);
 		expect(nodeKindStyle('app')).toBe(NODE_KIND_STYLES.app);
+		// sc-415's identity kinds.
+		expect(nodeKindStyle('role').label).toBe('Role');
+		expect(nodeKindStyle('group').label).toBe('Group');
 	});
 
 	it('lists the kinds shown, in order, with Other once', () => {
