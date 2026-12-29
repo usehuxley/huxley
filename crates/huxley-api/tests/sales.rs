@@ -1170,11 +1170,15 @@ async fn the_forecast_compares_won_and_pipeline_with_quota() {
     let start =
         time::Date::from_calendar_date(today.year(), time::Month::try_from(q_month).unwrap(), 1)
             .unwrap();
-    let end = start
-        .replace_month(time::Month::try_from(q_month + 2).unwrap())
-        .unwrap()
-        .replace_day(28)
-        .unwrap();
+    // The quarter's last day: a won deal closes today, which may be after the 28th.
+    let end = if q_month == 10 {
+        time::Date::from_calendar_date(today.year() + 1, time::Month::January, 1)
+    } else {
+        time::Date::from_calendar_date(today.year(), time::Month::try_from(q_month + 3).unwrap(), 1)
+    }
+    .unwrap()
+    .previous_day()
+    .unwrap();
     let deal = |name: &str, amount: &str, recurring: &str, forecast: &str| {
         json!({ "orgId": s.acme, "opportunity": { "name": unique(name), "amount": amount, "recurring": recurring,
             "forecast": forecast, "ownerId": rep, "closeDate": end.to_string(), "probability": 50 } })
