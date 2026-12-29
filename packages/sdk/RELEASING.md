@@ -15,7 +15,7 @@ The SDK is published to npm only by the **Publish SDK** workflow ([`.github/work
 
 ## Versions
 
-Independent semver, starting at 0.1.0 (see [Versions](../../docs/sdk.md#versions) in the SDK guide). Bump `version` in `package.json` in a pull request. A prerelease version (`0.2.0-rc.1`) is published with the `next` dist-tag, anything else with `latest`. The workflow refuses a version that's already on npm.
+Independent semver, starting at 0.1.0 (see [Versions](../../docs/sdk.md#versions) in the SDK guide). Bump `version` in `package.json` in a pull request, with an entry in [`CHANGELOG.md`](CHANGELOG.md) that says which commit of `main` the release's types come from. A prerelease version (`0.2.0-rc.1`) is published with the `next` dist-tag, anything else with `latest`. The workflow refuses a version that's already on npm.
 
 ## Publishing a version
 

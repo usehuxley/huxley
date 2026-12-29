@@ -31,6 +31,7 @@
 		"huxley-sdk": "./src/cli.ts"
 	},
 	"files": [
+		"CHANGELOG.md",
 		"dist",
 		"src",
 		"!src/**/*.test.ts"
