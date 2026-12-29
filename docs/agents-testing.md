@@ -149,7 +149,7 @@ CI's runners have no LAN to speak of, so the macOS and Windows neighbour-table c
 | 5d | Windows | `Set-NetFirewallRule` (or the router) blocks ICMP to one host that has an open port | That host is still found, from its open port or the neighbour table, without a round-trip time |
 | 5e | Windows | A PC with its firewall off and no service on the probed ports, so it refuses connections | The host is found within the probe timeout from the refusal alone (it answered), rather than looking silent |
 | 5f | Windows | Scan an address nobody uses on the subnet | Not found. The scan takes no longer than a scan without it, give or take the 1-second echo timeout |
-| 5g | Any | A router or printer with a web page on port 80 | The device's discovery record shows its `Server` header and page title. A web server that redirects to HTTPS or another host shows its redirect page's title (often none) and nothing from the redirect target |
+| 5g | Any | A router or printer with a web page on port 80 or 443 | The device's discovery record shows its `Server` header and page title, over HTTPS too (a self-signed certificate is fine). A page that redirects to HTTPS or another path on the same address shows the target page's title. One that redirects to another host or a host name shows its redirect page's own title (often none) and nothing from the target |
 
 If a neighbour is missing, compare the raw table with what the scan read: on Windows, `Get-NetNeighbor` and the scan both use IP Helper (`GetIpNetTable2`), so a difference is a bug in the scan's filters; on macOS the scan parses `arp -an` and `ndp -an` output, so attach that output to the story.
 
