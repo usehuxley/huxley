@@ -301,6 +301,14 @@ impl Core {
         self
     }
 
+    /// Appends to the local audit log. A change that's both logged and
+    /// saved to `state.json` is logged first, with the state lock held,
+    /// then saved (sc-411): whoever sees the change in `state.json`, by the
+    /// core's lock or by reading the file, finds its line in the log too.
+    /// A crash in between leaves a line for a change that wasn't kept,
+    /// which Huxley sends again (or the agent redoes) after the restart;
+    /// the other order could lose the line for a change that was kept.
+    /// The lock order is state, then log.
     async fn record(&self, kind: &str, detail: serde_json::Value) {
         if let Err(e) = self.log.lock().await.append(kind, detail) {
             tracing::error!(error = %e, "couldn't write the local audit log");
@@ -490,15 +498,15 @@ impl Core {
                 state.device_id = Some(device_id);
                 state.poll_secret = Some(poll_secret);
                 state.status = Some(status.clone());
-                if let Err(e) = self.store.save(&state) {
-                    return error(e.to_string());
-                }
-                drop(state);
                 self.record(
                     "enrolment.sent",
                     json!({ "deviceId": device_id, "status": status }),
                 )
                 .await;
+                if let Err(e) = self.store.save(&state) {
+                    return error(e.to_string());
+                }
+                drop(state);
                 Response::Ok
             }
             Request::PollInfo => {
@@ -544,15 +552,15 @@ impl Core {
                 state.org_id = Some(org);
                 state.status = Some("active".into());
                 state.poll_secret = None;
-                if let Err(e) = self.store.save(&state) {
-                    return error(e.to_string());
-                }
-                drop(state);
                 self.record(
                     "certificate.stored",
                     json!({ "expiresAt": expires, "orgId": org, "caBundleChanged": bundle_changed }),
                 )
                 .await;
+                if let Err(e) = self.store.save(&state) {
+                    return error(e.to_string());
+                }
+                drop(state);
                 Response::Ok
             }
             Request::StatusChanged { status } => {
@@ -567,13 +575,11 @@ impl Core {
                     return Response::Ok;
                 }
                 let was = state.status.replace(status.clone());
+                self.record("status.changed", json!({ "from": was, "to": status }))
+                    .await;
                 if let Err(e) = self.store.save(&state) {
                     return error(e.to_string());
                 }
-                // Logged before the state lock goes, so anyone who sees the
-                // new status finds it in the log too.
-                self.record("status.changed", json!({ "from": was, "to": status }))
-                    .await;
                 drop(state);
                 Response::Ok
             }
@@ -594,11 +600,11 @@ impl Core {
                     return Response::Ok;
                 }
                 let was = std::mem::replace(&mut state.pushed_relays, relays.clone());
+                self.record("relays.pushed", json!({ "from": was, "to": relays }))
+                    .await;
                 if let Err(e) = self.store.save(&state) {
                     return error(e.to_string());
                 }
-                self.record("relays.pushed", json!({ "from": was, "to": relays }))
-                    .await;
                 drop(state);
                 Response::Ok
             }
@@ -767,10 +773,6 @@ impl Core {
         state.pinned_root = Some(pin.to_text());
         state.policy = Some(signed);
         state.policy_version = Some(policy.version);
-        if let Err(e) = self.store.save(&state) {
-            return error(e.to_string());
-        }
-        drop(state);
         self.record(
             "policy.accepted",
             json!({
@@ -783,6 +785,10 @@ impl Core {
             }),
         )
         .await;
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
         Response::Ok
     }
 
@@ -875,11 +881,6 @@ impl Core {
             &mut state,
             report(verified.envelope.task_id, "accepted", ""),
         );
-        if let Err(e) = self.store.save(&state) {
-            return error(e.to_string());
-        }
-        drop(state);
-        self.runs_ready.notify_one();
         let task_id = verified.envelope.task_id;
         let mut detail = verified.statement.describe();
         if let Some(d) = detail.as_object_mut() {
@@ -902,6 +903,11 @@ impl Core {
             d.insert("policyVersion".into(), json!(policy.version));
         }
         self.record("task.accepted", detail).await;
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
+        self.runs_ready.notify_one();
         Response::TaskAccepted { task_id }
     }
 
@@ -1145,10 +1151,6 @@ impl Core {
             allow: list.allow.clone(),
             shares: list.shares.get(&device_id).cloned().unwrap_or_default(),
         });
-        if let Err(e) = self.store.save(&state) {
-            return error(e.to_string());
-        }
-        drop(state);
         // The entries' count only: the list is the client's network layout.
         self.record(
             "tunnels.allowlist_accepted",
@@ -1160,6 +1162,10 @@ impl Core {
             }),
         )
         .await;
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
         Response::Ok
     }
 
@@ -1172,15 +1178,15 @@ impl Core {
             return Response::Ok;
         }
         state.tunnel_allowlist_floor = Some(version);
-        if let Err(e) = self.store.save(&state) {
-            return error(e.to_string());
-        }
-        drop(state);
         self.record(
             "tunnels.allowlist_floor",
             json!({ "version": version, "was": floor }),
         )
         .await;
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
         Response::Ok
     }
 
@@ -1366,13 +1372,13 @@ impl Core {
         state.update_download = None;
         if whole.len() as u64 != download.length || digest != download.sha384 {
             let _ = std::fs::remove_file(&part);
-            let _ = self.store.save(&state);
-            drop(state);
             self.record(
                 "update.refused",
                 json!({ "target": download.target, "reason": "the file isn't the verified release" }),
             )
             .await;
+            let _ = self.store.save(&state);
+            drop(state);
             return error("the downloaded release doesn't match its metadata");
         }
         let format = self
@@ -1390,15 +1396,15 @@ impl Core {
             format,
             version: download.version.clone(),
         });
-        if let Err(e) = self.store.save(&state) {
-            return error(e.to_string());
-        }
-        drop(state);
         self.record(
             "update.verified",
             json!({ "version": download.version, "sha384": download.sha384 }),
         )
         .await;
+        if let Err(e) = self.store.save(&state) {
+            return error(e.to_string());
+        }
+        drop(state);
         self.runs_ready.notify_one();
         Response::UpdateReady {
             version: download.version,
@@ -1415,12 +1421,12 @@ impl Core {
             {
                 let mut state = self.state.lock().await;
                 if let Some(install) = state.pending_install.take() {
+                    self.record("update.installing", json!({ "version": install.version }))
+                        .await;
                     if let Err(e) = self.store.save(&state) {
                         return exec_error(e);
                     }
                     drop(state);
-                    self.record("update.installing", json!({ "version": install.version }))
-                        .await;
                     return ipc::ExecResponse::Install {
                         path: install.path,
                         format: install.format,
@@ -1545,8 +1551,6 @@ impl Core {
                 output_truncated: outcome.truncated,
             },
         );
-        let saved = self.store.save(&state);
-        drop(state);
         self.record(
             "task.finished",
             json!({
@@ -1557,6 +1561,8 @@ impl Core {
             }),
         )
         .await;
+        let saved = self.store.save(&state);
+        drop(state);
         match saved {
             Ok(()) => ipc::ExecResponse::Ok,
             Err(e) => exec_error(e),
