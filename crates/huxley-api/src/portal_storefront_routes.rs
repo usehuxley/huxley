@@ -277,13 +277,23 @@ async fn through_open_approval(
     note: &str,
 ) -> ApiResult<bool> {
     let account = authed.principal.account_id;
-    let mut tx = begin_scoped(&state.db, &OrgScope::System)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    let open = approval::open_for_portal(&mut tx, "requestId", id, account)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    let lookup = async || {
+        let mut tx = begin_scoped(&state.db, &OrgScope::System)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let open = approval::open_for_portal(&mut tx, "requestId", id, account)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+        Ok::<_, ApiError>(open)
+    };
+    let mut open = lookup().await?;
+    if let Some(overdue) = open.filter(|o| o.overdue) {
+        // Past its expiry: expire it now, as its step job would, rather
+        // than wait for a worker to (sc-381).
+        crate::approval_routes::expire_overdue(state, overdue.id).await?;
+        open = lookup().await?;
+    }
     let Some(open) = open else {
         return Ok(false);
     };

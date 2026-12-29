@@ -993,6 +993,45 @@ async fn a_workflow_cant_widen_who_approves_a_storefront_request() {
         .await
         .unwrap();
     assert_eq!(closed, "cancelled");
+
+    // Past its expiry, before a worker expires it: deciding expires it
+    // there and then, as its step job would (the run fails on the
+    // timeout), and decides the request directly (sc-381).
+    let fifth = ask().await;
+    let lapsed = support::start_on_latest_event(&engine, s.acme, APPROVE, fifth, owner)
+        .await
+        .unwrap();
+    support::waiting(&engine, owner, lapsed).await;
+    sqlx::query("UPDATE approvals SET expires_at = now() - interval '1 second' WHERE run_id = $1")
+        .bind(lapsed)
+        .execute(owner)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE jobs SET run_at = now() - interval '1 second' WHERE run_id = $1 AND kind = 'step'",
+    )
+    .bind(lapsed)
+    .execute(owner)
+    .await
+    .unwrap();
+    let (status, decided) = s
+        .call(
+            &bob,
+            "POST",
+            &format!("/api/portal/v1/storefront/requests/{fifth}/decision"),
+            json!({ "approve": false, "note": "Not this year" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided["status"], "rejected", "{decided}");
+    let expired: String =
+        sqlx::query_scalar("SELECT status::text FROM approvals WHERE run_id = $1")
+            .bind(lapsed)
+            .fetch_one(owner)
+            .await
+            .unwrap();
+    assert_eq!(expired, "expired");
+    failed(support::settle(&engine, owner, lapsed).await, "timeout");
 }
 
 #[tokio::test]

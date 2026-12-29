@@ -169,6 +169,41 @@ pub async fn claim(
     .await
 }
 
+/// Claims run `run_id`'s due `kind` job (for a step job, the one for
+/// `step_key`), when no worker holds it: for doing a job inline, in a
+/// request, that a worker would get to soon (an approval past its expiry,
+/// sc-381). `None` when there is none or a worker has it.
+pub async fn claim_for_run(
+    conn: &mut PgConnection,
+    worker: &str,
+    lease: Duration,
+    run_id: Uuid,
+    kind: &str,
+    step_key: Option<&str>,
+) -> sqlx::Result<Option<Job>> {
+    sqlx::query_as(
+        "WITH next AS ( \
+                SELECT id FROM jobs \
+                 WHERE run_id = $3 AND kind = $4 AND step_key IS NOT DISTINCT FROM $5 \
+                   AND NOT dead AND run_at <= now() \
+                   AND (locked_until IS NULL OR locked_until < now()) \
+                 LIMIT 1 FOR UPDATE SKIP LOCKED) \
+         UPDATE jobs SET locked_by = $1, \
+                locked_until = now() + make_interval(secs => $2), \
+                attempts = jobs.attempts + 1 \
+           FROM next WHERE jobs.id = next.id \
+         RETURNING jobs.id, jobs.kind, jobs.org_id, jobs.run_id, jobs.step_key, jobs.payload, \
+                   jobs.attempts",
+    )
+    .bind(worker)
+    .bind(lease.as_secs_f64())
+    .bind(run_id)
+    .bind(kind)
+    .bind(step_key)
+    .fetch_optional(conn)
+    .await
+}
+
 /// Extends the lease on a job this worker holds. Returns false if it no
 /// longer holds it (the lease ran out and someone else claimed it).
 pub async fn heartbeat(
