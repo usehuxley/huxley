@@ -1,0 +1,22 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: notify-risk-declined
+  name: Tell risk owners when a client declines a risk
+  description: >-
+    When a client declines to accept a risk, tells the risk's owner (else
+    people who can assess compliance at the client) to treat it.
+spec:
+  triggers:
+    - id: declined
+      type: event
+      event: risk_acceptance.declined
+  steps:
+    - id: tell
+      type: core.notify
+      with:
+        to: "{{ ('user:' ~ inputs.ownerId) if inputs.ownerId else [] }}"
+        fallback: permission:grc:assess
+        title: "Risk not accepted: {{ inputs.title }}"
+        message: "{{ (inputs.signer ~ ' declined to accept it.') if inputs.signer else 'The client declined to accept it.' }} Treat it, or talk it through with them."
+        url: "{{ inputs.link }}"

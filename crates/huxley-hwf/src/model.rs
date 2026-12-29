@@ -887,6 +887,21 @@ pub enum Step {
     /// module).
     #[serde(rename = "core.ticket.email_reply")]
     TicketEmailReply(TicketEmailReplyStep),
+    /// Read one contact (the `crm` module).
+    #[serde(rename = "core.contact.get")]
+    ContactGet(ContactGetStep),
+    /// Ask a client for evidence of a control (the `grc` module).
+    #[serde(rename = "core.grc.request_evidence")]
+    GrcRequestEvidence(GrcRequestEvidenceStep),
+    /// Ask a client to sign off a program's control matrix (the `grc` module).
+    #[serde(rename = "core.grc.request_signoff")]
+    GrcRequestSignoff(GrcRequestSignoffStep),
+    /// Ask a client contact to accept a risk (the `grc` module).
+    #[serde(rename = "core.grc.request_risk_acceptance")]
+    GrcRequestRiskAcceptance(GrcRequestRiskAcceptanceStep),
+    /// Ask people to read a published policy and confirm it (the `grc` module).
+    #[serde(rename = "core.grc.request_attestation")]
+    GrcRequestAttestation(GrcRequestAttestationStep),
     /// Ask the organization's AI provider; the answer is text.
     #[serde(rename = "ai.prompt")]
     AiPrompt(AiPromptStep),
@@ -1832,6 +1847,31 @@ step!(MarketingProcessBounceStep {
     pub bounce: MarketingProcessBounce,
 });
 
+step!(ContactGetStep {
+    #[serde(rename = "with")]
+    pub contact: ContactGet,
+});
+
+step!(GrcRequestEvidenceStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestEvidence,
+});
+
+step!(GrcRequestSignoffStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestSignoff,
+});
+
+step!(GrcRequestRiskAcceptanceStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestRiskAcceptance,
+});
+
+step!(GrcRequestAttestationStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestAttestation,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -2088,6 +2128,11 @@ impl Step {
             StoryUpdate,
             SalesOrderFromQuote,
             MarketingProcessBounce,
+            GrcRequestAttestation,
+            GrcRequestRiskAcceptance,
+            GrcRequestSignoff,
+            GrcRequestEvidence,
+            ContactGet,
             TicketEmailReply,
             TicketCreate,
             TicketGet,
@@ -2233,6 +2278,11 @@ impl Step {
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
             Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
+            Self::GrcRequestAttestation(_) => "core.grc.request_attestation",
+            Self::GrcRequestRiskAcceptance(_) => "core.grc.request_risk_acceptance",
+            Self::GrcRequestSignoff(_) => "core.grc.request_signoff",
+            Self::GrcRequestEvidence(_) => "core.grc.request_evidence",
+            Self::ContactGet(_) => "core.contact.get",
             Self::TicketCreate(_) => "core.ticket.create",
             Self::TicketGet(_) => "core.ticket.get",
             Self::TicketFind(_) => "core.ticket.find",
@@ -4485,11 +4535,91 @@ pub struct AiExtract {
     pub model: Option<String>,
 }
 
+/// A contact to read (`core.contact.get`): `contact_id`, at the run's
+/// organization or below. Output: the contact (`name`, `first_name`,
+/// `last_name`, `email`, `phone`, `mobile`, `org_id`, `companies`…).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContactGet {
+    pub contact_id: Value,
+}
+
+/// Evidence to ask a client for (`core.grc.request_evidence`): in
+/// `program_id` (at the run's organization or below), for `control_id`,
+/// with a `title`, optional `instructions` and `due_on` (`YYYY-MM-DD`).
+/// `contact_id` (a contact of the program's company) answers it; left out,
+/// any of its client approvers or admins can. Shown in their portal, and
+/// raises `evidence.requested`. Output: the request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestEvidence {
+    pub program_id: Value,
+    pub control_id: Value,
+    pub title: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<Value>,
+}
+
+/// A sign-off to ask for (`core.grc.request_signoff`): the client of
+/// `program_id` (at the run's organization or below) signs off its control
+/// matrix in their portal. Raises `grc.signoff_requested`. Output: the
+/// program's sign-off status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestSignoff {
+    pub program_id: Value,
+}
+
+/// A risk acceptance to ask for (`core.grc.request_risk_acceptance`):
+/// `contact_id` (a contact of the risk's company) reads `statement` (the
+/// risk and what not fixing it means, in business terms) and accepts or
+/// declines `risk_id` (at the run's organization or below) in their
+/// portal, until `expires_on` (`YYYY-MM-DD`, in the future). One request
+/// per risk waits at a time. Raises `risk_acceptance.requested`. Output:
+/// the acceptance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestRiskAcceptance {
+    pub risk_id: Value,
+    pub contact_id: Value,
+    pub statement: Value,
+    pub expires_on: Value,
+}
+
+/// A policy attestation to ask for (`core.grc.request_attestation`):
+/// people read the published version of `policy_id` (at the run's
+/// organization or below) and confirm it. Name at least one of
+/// `contact_ids` (contacts of the policy's company), `all_portal_contacts`
+/// (true: every one of its contacts with portal access), `user_ids` and
+/// `team_ids` (staff). People already asked are left as they are. Raises
+/// `policy.attestation_requested`. Output: `{ asked }`, how many were
+/// newly asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestAttestation {
+    pub policy_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_portal_contacts: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_ids: Option<Value>,
+}
+
 /// An email to send (`core.email`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EmailMessage {
     /// An address or a list of them (at most 20); each gets their own copy.
+    /// Also `contact:<id>` (a contact at the run's organization or below)
+    /// and `client_approvers` (the run's company's client approvers and
+    /// client admins with portal access).
     pub to: Value,
     pub subject: String,
     /// The plain-text body.
