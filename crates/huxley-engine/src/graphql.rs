@@ -183,6 +183,13 @@ pub(crate) fn interpret(response: &Json, allow_errors: bool) -> Result<Json, Jso
 /// response limit, since big APIs' schemas run to megabytes.
 const MAX_SCHEMA_BYTES: usize = 8 * 1024 * 1024;
 
+/// The most events a subscription tried from the editor collects.
+pub const TRY_SUBSCRIPTION_EVENTS: u32 = 10;
+
+/// The longest a subscription tried from the editor listens, in seconds:
+/// short enough for a person waiting on a button.
+pub const TRY_SUBSCRIPTION_SECONDS: u32 = 15;
+
 /// The most operations of each kind kept from a schema.
 const MAX_OPERATIONS: usize = 2000;
 
@@ -280,6 +287,90 @@ impl Engine {
                 )),
             }),
         )
+    }
+
+    /// Tries a subscription from the editor (sc-392): `input` is a
+    /// `graphql.request` step's input (its `with`, plus `api` and
+    /// `connection`) with `subscription` set. It runs as the step would,
+    /// through the connection a workflow in `org_id` would use (or to the
+    /// step's own URL), under the egress policy, but bounded tighter: at
+    /// most [`TRY_SUBSCRIPTION_EVENTS`] events and
+    /// [`TRY_SUBSCRIPTION_SECONDS`] seconds. The document must hold only
+    /// subscriptions, so a try never runs a query or a mutation. `Ok` holds
+    /// the step's output and `millis`; `Err` inside is why it failed.
+    pub async fn try_graphql_subscription(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+    ) -> EngineResult<Result<Json, Json>> {
+        let mut input = input.clone();
+        let Some(sub) = input.get_mut("subscription").and_then(Json::as_object_mut) else {
+            return Ok(Err(error("definition", "the step isn't a subscription")));
+        };
+        let bound = |v: Option<&Json>, default: u32, max: u32| {
+            v.and_then(Json::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(default)
+                .clamp(1, max)
+        };
+        let events = bound(sub.get("events"), 1, TRY_SUBSCRIPTION_EVENTS);
+        let seconds = bound(
+            sub.get("seconds"),
+            TRY_SUBSCRIPTION_SECONDS,
+            TRY_SUBSCRIPTION_SECONDS,
+        );
+        sub.insert("events".into(), json!(events));
+        sub.insert("seconds".into(), json!(seconds));
+        if input.get("paginate").is_some() {
+            return Ok(Err(error(
+                "definition",
+                "a subscription collects events: it has no pages",
+            )));
+        }
+        if !huxley_integrations::graphql::only_subscriptions(
+            input["query"].as_str().unwrap_or_default(),
+        ) {
+            return Ok(Err(error(
+                "definition",
+                "only subscriptions can be tried here: the query must hold nothing but \
+                 subscription operations",
+            )));
+        }
+        let (api, connection) = target_of(&input);
+        let input = if let Some(api) = api {
+            let endpoint = match self
+                .integration_endpoint(
+                    None,
+                    None,
+                    org_id,
+                    &api,
+                    connection.as_deref(),
+                    EndpointKind::Graphql,
+                )
+                .await?
+            {
+                Ok(endpoint) => endpoint,
+                Err(failure) => return Ok(Err(failure)),
+            };
+            match bind(&input, &endpoint) {
+                Ok(input) => input,
+                Err(failure) => return Ok(Err(failure)),
+            }
+        } else {
+            let mut input = input;
+            if let Some(map) = input.as_object_mut() {
+                map.remove("api");
+                map.remove("connection");
+            }
+            input
+        };
+        let started = std::time::Instant::now();
+        let outcome = request(&self.egress, &input, false).await;
+        let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        Ok(outcome.map(|mut output| {
+            output["millis"] = json!(millis);
+            output
+        }))
     }
 
     /// The queries and mutations of the GraphQL API `api`, introspected

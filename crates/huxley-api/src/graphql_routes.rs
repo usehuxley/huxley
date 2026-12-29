@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/graphql/apis", get(graphql_apis))
         .route("/graphql/schema", get(graphql_schema))
         .route("/graphql/test", post(test_graphql))
+        .route("/graphql/subscription-try", post(try_subscription))
         .route("/{id}/graphql/settings", put(graphql_settings))
         .route("/{id}/graphql/operations", put(graphql_operations))
 }
@@ -335,6 +336,163 @@ pub async fn test_graphql(
             typename: None,
             millis: None,
             connection_id: None,
+            kind: text(&failure["kind"]),
+            message: text(&failure["message"]),
+        },
+    }))
+}
+
+/// A subscription to try from the editor (sc-392): a GraphQL request
+/// step's fields, with literal values (the editor can't evaluate
+/// expressions or secrets).
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubscriptionTryRequest {
+    /// The organization whose workflows would run it.
+    pub org_id: Uuid,
+    /// A GraphQL API's integration key: its connection's URL and
+    /// credentials. Give this or `url`.
+    #[serde(default)]
+    pub api: Option<String>,
+    /// A connection key; default the nearest the organization can use.
+    #[serde(default)]
+    pub connection: Option<String>,
+    /// The endpoint, for a step without `api`.
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// Only subscription operations.
+    pub query: String,
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    pub variables: Option<serde_json::Value>,
+    #[serde(default)]
+    pub operation_name: Option<String>,
+    /// The `connection_init` payload.
+    #[serde(default)]
+    #[schema(value_type = Option<std::collections::HashMap<String, serde_json::Value>>)]
+    pub init: Option<serde_json::Value>,
+    /// Stop after this many events (default 1, at most 10 here).
+    #[serde(default)]
+    pub events: Option<u32>,
+    /// Stop after this many seconds (default and at most 15 here).
+    #[serde(default)]
+    pub seconds: Option<u32>,
+    #[serde(default)]
+    pub allow_errors: bool,
+}
+
+/// What a tried subscription collected, or why it failed.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionTryResult {
+    pub ok: bool,
+    /// Each event's `data`.
+    #[schema(value_type = Vec<Object>)]
+    pub events: Vec<serde_json::Value>,
+    /// Why it stopped: `events`, `time` or `complete`.
+    pub ended: Option<String>,
+    /// Errors in events, when `allowErrors`; the server's, when it failed.
+    #[schema(value_type = Vec<Object>)]
+    pub errors: Vec<serde_json::Value>,
+    pub millis: Option<u64>,
+    /// Why not: the error's kind (`egress`, `graphql`, `timeout`, …) and
+    /// message.
+    pub kind: Option<String>,
+    pub message: Option<String>,
+}
+
+/// Runs a subscription as a GraphQL request step would, to try it from
+/// the editor: through the connection a workflow in the organization
+/// would use (or to `url`), under the egress policy, but for at most 10
+/// events and 15 seconds. The query must hold only subscriptions, so a
+/// try never runs a query or a mutation. It calls the API with the
+/// connection's credentials, as a test run could, so it needs
+/// `workflow:write` there.
+#[utoipa::path(post, path = "/api/v1/integrations/graphql/subscription-try", operation_id = "try_graphql_subscription", tag = "integrations",
+    request_body = SubscriptionTryRequest,
+    responses((status = 200, body = SubscriptionTryResult),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn try_subscription(
+    State(state): State<AppState>,
+    authed: Authed,
+    Json(body): Json<SubscriptionTryRequest>,
+) -> ApiResult<Json<SubscriptionTryResult>> {
+    authed
+        .require_at(&state, permissions::WORKFLOW_WRITE, body.org_id)
+        .await?;
+    let api = crate::database_routes::trimmed(body.api.as_deref());
+    let url = crate::database_routes::trimmed(body.url.as_deref());
+    match (api, url) {
+        (Some(_), Some(_)) => {
+            return Err(
+                ApiError::validation().with_field_error("url", "give an api or a url, not both")
+            );
+        }
+        (None, None) => {
+            return Err(ApiError::validation().with_field_error("api", "give an api or a url"));
+        }
+        _ => {}
+    }
+    let mut subscription = serde_json::json!({});
+    if let Some(events) = body.events {
+        subscription["events"] = events.into();
+    }
+    if let Some(seconds) = body.seconds {
+        subscription["seconds"] = seconds.into();
+    }
+    match body.init {
+        None | Some(serde_json::Value::Null) => {}
+        Some(init @ serde_json::Value::Object(_)) => subscription["init"] = init,
+        Some(_) => {
+            return Err(ApiError::validation().with_field_error("init", "an object"));
+        }
+    }
+    let mut input = serde_json::json!({
+        "query": body.query,
+        "headers": body.headers,
+        "allow_errors": body.allow_errors,
+        "subscription": subscription,
+    });
+    if let Some(api) = api {
+        input["api"] = api.into();
+        if let Some(connection) = crate::database_routes::trimmed(body.connection.as_deref()) {
+            input["connection"] = connection.into();
+        }
+    }
+    if let Some(url) = url {
+        input["url"] = url.into();
+    }
+    if let Some(variables) = body.variables.filter(|v| !v.is_null()) {
+        input["variables"] = variables;
+    }
+    if let Some(name) = body.operation_name.filter(|n| !n.trim().is_empty()) {
+        input["operation_name"] = name.into();
+    }
+    let outcome = state
+        .engine
+        .try_graphql_subscription(body.org_id, &input)
+        .await
+        .map_err(db_err)?;
+    let text = |v: &serde_json::Value| v.as_str().map(str::to_owned);
+    let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
+    Ok(Json(match outcome {
+        Ok(ok) => SubscriptionTryResult {
+            ok: true,
+            events: list(&ok["events"]),
+            ended: text(&ok["ended"]),
+            errors: list(&ok["errors"]),
+            millis: ok["millis"].as_u64(),
+            kind: None,
+            message: None,
+        },
+        Err(failure) => SubscriptionTryResult {
+            ok: false,
+            events: Vec::new(),
+            ended: None,
+            errors: list(&failure["errors"]),
+            millis: None,
             kind: text(&failure["kind"]),
             message: text(&failure["message"]),
         },

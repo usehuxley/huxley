@@ -150,6 +150,39 @@ fn top_tokens(query: &str) -> Vec<String> {
     out
 }
 
+/// Whether every operation in a document is a subscription (and it has
+/// at least one): a bare `{ … }`, a query or a mutation make it `false`.
+/// For trying a subscription from the editor (sc-392), which must never
+/// run anything else.
+pub fn only_subscriptions(query: &str) -> bool {
+    let mut depth = 0usize;
+    // A `subscription` or `fragment` keyword whose body hasn't opened yet.
+    let mut header = false;
+    let mut found = false;
+    for token in top_tokens(query) {
+        match token.as_str() {
+            "{" if depth == 0 => {
+                if !header {
+                    // A bare `{ … }`: a query.
+                    return false;
+                }
+                header = false;
+                depth += 1;
+            }
+            "{" | "(" => depth += 1,
+            "}" | ")" => depth = depth.saturating_sub(1),
+            "query" | "mutation" if depth == 0 && !header => return false,
+            "subscription" if depth == 0 && !header => {
+                found = true;
+                header = true;
+            }
+            "fragment" if depth == 0 && !header => header = true,
+            _ => {}
+        }
+    }
+    found && depth == 0 && !header
+}
+
 /// The kind and name of the first operation in a query (or the one
 /// named): `None` for a subscription, or text with no operation.
 fn operation_of(query: &str, wanted: Option<&str>) -> Option<(OperationKind, Option<String>)> {
@@ -674,6 +707,29 @@ pub async fn check_apis(
 mod tests {
     use super::*;
     use crate::AuthKind;
+
+    #[test]
+    fn only_subscriptions_are_tried_as_subscriptions() {
+        for yes in [
+            "subscription { ticketAdded { id } }",
+            "subscription Added($org: ID! = \"x\") { ticketAdded(org: $org) { ...T } }\nfragment T on Ticket { id query }",
+            "# a comment with query {\nsubscription { a }",
+        ] {
+            assert!(only_subscriptions(yes), "{yes}");
+        }
+        for no in [
+            "{ me { id } }",
+            "query { me { id } }",
+            "mutation { close(id: 1) { id } }",
+            "subscription { a } mutation { b }",
+            "subscription { a } { b }",
+            "fragment T on Ticket { id }",
+            "subscription",
+            "",
+        ] {
+            assert!(!only_subscriptions(no), "{no}");
+        }
+    }
 
     #[test]
     fn a_document_imports_as_an_api_without_actions() {

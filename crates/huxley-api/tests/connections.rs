@@ -1467,3 +1467,59 @@ async fn a_graphql_api_lists_clients_with_their_own_connections() {
         "never sent: {problem}"
     );
 }
+
+#[tokio::test]
+async fn a_subscription_is_tried_only_by_workflow_writers_and_only_as_one() {
+    let Some(pools) = pools().await else { return };
+    let app = app(&pools);
+    let msp = provider_org(&pools).await;
+    let owner = login(&app, &user(&pools, true).await.1).await;
+    let nobody = login(&app, &user(&pools, false).await.1).await;
+    let key = format!("gqs-{}", &Uuid::now_v7().simple().to_string()[24..]);
+    let (status, api) = call(
+        &app,
+        "POST",
+        "/api/v1/integrations/graphql",
+        &owner,
+        Some(json!({ "orgId": msp, "key": key, "name": "Live",
+                     "url": "https://127.0.0.1/graphql", "auth": { "type": "none" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{api}");
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/api/v1/connections",
+        &owner,
+        Some(json!({ "orgId": msp, "integrationId": api["id"],
+                     "connection": { "name": "Main", "key": "main" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let path = "/api/v1/integrations/graphql/subscription-try";
+    let body = json!({ "orgId": msp, "api": key, "query": "subscription { ticketCreated { id } }",
+                       "seconds": 1 });
+
+    // Through the connection and the egress policy: 127.0.0.1 isn't public.
+    let (status, result) = call(&app, "POST", path, &owner, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["kind"], "egress", "{result}");
+    // A query isn't a subscription: refused before anything is sent.
+    let mut query = body.clone();
+    query["query"] = json!("{ tickets { id } }");
+    let (_, result) = call(&app, "POST", path, &owner, Some(query)).await;
+    assert_eq!(result["kind"], "definition", "{result}");
+    // An api or a url, not both.
+    let mut both = body.clone();
+    both["url"] = json!("https://elsewhere.example/graphql");
+    let (status, problem) = call(&app, "POST", path, &owner, Some(both)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["errors"][0]["pointer"], "url");
+    // It calls the API with the connection's credentials: workflow:write.
+    let (status, _) = call(&app, "POST", path, &nobody, Some(body)).await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "{status}"
+    );
+}
