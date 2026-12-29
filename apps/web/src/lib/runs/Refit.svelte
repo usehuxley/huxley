@@ -1,7 +1,8 @@
 <script lang="ts">
 	/**
 	 * Fits the view to `boxes` whenever the canvas's measured size changes
-	 * (Taller / Smaller, a window resize), inside SvelteFlow. It works from
+	 * (Taller / Smaller, a window resize), or `key` does (say, a new set of
+	 * nodes), inside SvelteFlow. It works from
 	 * the size measured here rather than calling fitView, which can still
 	 * see the old size right after a change.
 	 */
@@ -21,7 +22,8 @@
 		boxes,
 		minZoom,
 		maxZoom = 1,
-		padding = 32
+		padding = 32,
+		key = ''
 	}: {
 		width: number;
 		height: number;
@@ -29,12 +31,13 @@
 		minZoom: number;
 		maxZoom?: number;
 		padding?: number;
+		key?: string;
 	} = $props();
 
 	const flow = useSvelteFlow();
 	let fitted: string | null = null;
 	$effect(() => {
-		const size = `${width}x${height}`;
+		const size = `${width}x${height} ${key}`;
 		if (width <= 0 || height <= 0 || size === fitted) return;
 		fitted = size;
 		const targets = untrack(() => boxes);

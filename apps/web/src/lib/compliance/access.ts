@@ -242,8 +242,159 @@ export function pathNames(steps: PathStep[], names: Map<string, string>) {
 /** Rounds an impact to one decimal place. */
 export const impact = (n: number) => (Math.round(n * 10) / 10).toString();
 
-const COLUMN = 280;
-const ROW = 80;
+/** A node on the graph (`AccessNodeCard.svelte`). */
+export const NODE_WIDTH = 230;
+export const NODE_HEIGHT = 60;
+/**
+ * Between two columns: room for an edge's label (the longest, "stores
+ * credential for · owner", is about 170px) clear of the nodes on both sides.
+ */
+export const COLUMN_GAP = 210;
+const COLUMN = NODE_WIDTH + COLUMN_GAP;
+/** Between two nodes of a column: room for two labels' worth of edges. */
+const ROW = NODE_HEIGHT + 28;
+
+/**
+ * Orders each column's nodes to cut down crossing edges: a few sweeps,
+ * left to right then back, each sorting a column by the mean place of its
+ * nodes' neighbours in the column before (the barycentre heuristic). Nodes
+ * with no neighbour there keep their place; ties keep the given order.
+ */
+export function orderColumns(columns: Map<number, string[]>, links: [string, string][]) {
+	const near = new Map<string, string[]>();
+	for (const [a, b] of links) {
+		if (a === b) continue;
+		near.set(a, [...(near.get(a) ?? []), b]);
+		near.set(b, [...(near.get(b) ?? []), a]);
+	}
+	const keys = [...columns.keys()].sort((a, b) => a - b);
+	const place = new Map<string, number>();
+	const index = (c: number) => (columns.get(c) ?? []).forEach((id, i) => place.set(id, i));
+	keys.forEach(index);
+	const column = new Map<string, number>();
+	for (const [c, ids] of columns) for (const id of ids) column.set(id, c);
+	const sort = (c: number, from: number) => {
+		const ids = columns.get(c) ?? [];
+		const weight = ids.map((id, i) => {
+			const ns = (near.get(id) ?? []).filter((n) => column.get(n) === from);
+			return ns.length === 0 ? i : ns.reduce((sum, n) => sum + (place.get(n) ?? 0), 0) / ns.length;
+		});
+		const sorted = ids
+			.map((id, i) => ({ id, i, w: weight[i] }))
+			.sort((a, b) => a.w - b.w || a.i - b.i)
+			.map((x) => x.id);
+		columns.set(c, sorted);
+		index(c);
+	};
+	for (let sweep = 0; sweep < 4; sweep++) {
+		for (let k = 1; k < keys.length; k++) sort(keys[k], keys[k - 1]);
+		for (let k = keys.length - 2; k >= 0; k--) sort(keys[k], keys[k + 1]);
+	}
+	return columns;
+}
+
+/** Each column's nodes stacked and centred on y = 0. */
+function positions(columns: Map<number, string[]>) {
+	const position = new Map<string, { x: number; y: number }>();
+	for (const [c, ids] of columns)
+		ids.forEach((id, i) =>
+			position.set(id, { x: c * COLUMN, y: (i - (ids.length - 1) / 2) * ROW })
+		);
+	return position;
+}
+
+/**
+ * Where an edge is drawn, given its source's right side and its target's
+ * left side (where xyflow puts the handles): a curve through the gap
+ * between their columns, with its label at its middle, in that gap and
+ * clear of the nodes.
+ *
+ * An edge to a column further left is drawn the other way round, from its
+ * target's right side to its source's left side, with the arrow at the
+ * start (`reversed`), so it doesn't loop back across the nodes. `shift`
+ * moves both ends up or down, to keep an edge clear of its twin running
+ * the other way between the same two nodes.
+ */
+export function edgeGeometry(
+	sx: number,
+	sy: number,
+	tx: number,
+	ty: number,
+	shift = 0,
+	width = NODE_WIDTH
+) {
+	let reversed = false;
+	if (tx < sx) {
+		// To the left (or within the column): swap the ends over.
+		[sx, sy, tx, ty] = [tx + width, ty, sx - width, sy];
+		reversed = true;
+	}
+	sy += shift;
+	ty += shift;
+	const dx = tx - sx;
+	if (dx < 40) {
+		// Within a column: out of the right sides and back, beside it.
+		const out = Math.max(COLUMN_GAP * 0.9, 80);
+		const ex = tx + width;
+		const x = Math.max(sx, ex) + out;
+		return {
+			path: `M ${sx} ${sy} C ${x} ${sy} ${x} ${ty} ${ex} ${ty}`,
+			labelX: Math.max(sx, ex) + out * 0.75,
+			labelY: (sy + ty) / 2,
+			reversed
+		};
+	}
+	const bend = dx / 2;
+	const path = `M ${sx} ${sy} C ${sx + bend} ${sy} ${tx - bend} ${ty} ${tx} ${ty}`;
+	if (dx <= COLUMN_GAP + 40)
+		return { path, labelX: (sx + tx) / 2, labelY: (sy + ty) / 2, reversed };
+	// Across columns: the middle would sit on a column of nodes, so the
+	// label goes in the first gap instead, where the curve crosses it.
+	const want = sx + COLUMN_GAP / 2;
+	const at = (t: number) => {
+		const u = 1 - t;
+		return {
+			x:
+				u * u * u * sx + 3 * u * u * t * (sx + bend) + 3 * u * t * t * (tx - bend) + t * t * t * tx,
+			y: (u * u * u + 3 * u * u * t) * sy + (3 * u * t * t + t * t * t) * ty
+		};
+	};
+	let lo = 0;
+	let hi = 0.5;
+	for (let i = 0; i < 30; i++) {
+		const mid = (lo + hi) / 2;
+		if (at(mid).x < want) lo = mid;
+		else hi = mid;
+	}
+	const p = at(hi);
+	return { path, labelX: p.x, labelY: p.y, reversed };
+}
+
+/**
+ * How far up or down to draw each edge (`edgeGeometry`'s `shift`): edges
+ * between the same two nodes, either way round, spread 22px apart so
+ * their lines and labels don't sit on each other.
+ */
+export function edgeShifts(edges: { id: string; from: string; to: string }[]) {
+	const pairs = new Map<string, string[]>();
+	for (const e of edges) {
+		const key = e.from < e.to ? `${e.from} ${e.to}` : `${e.to} ${e.from}`;
+		pairs.set(key, [...(pairs.get(key) ?? []), e.id]);
+	}
+	const shift = new Map<string, number>();
+	for (const ids of pairs.values())
+		ids.forEach((id, i) => shift.set(id, (i - (ids.length - 1) / 2) * 22));
+	return shift;
+}
+
+/**
+ * With more edges than this, a graph labels only the edges of the node or
+ * edge under the pointer (or every edge, when asked to).
+ */
+export const LABEL_LIMIT = 30;
+
+/** What a graph's edges are labelled for: the node or edge under the pointer, or all. */
+export type GraphFocus = { node: string | null; edge: string | null; all: boolean };
 
 /**
  * A compromise laid out left to right: the compromised nodes in the first
@@ -262,17 +413,18 @@ export function layoutCompromise(
 	}
 	const columns = new Map<number, string[]>();
 	for (const [id, c] of column) columns.set(c, [...(columns.get(c) ?? []), id]);
-	const position = new Map<string, { x: number; y: number }>();
-	for (const [c, ids] of columns)
-		ids.forEach((id, i) =>
-			position.set(id, { x: c * COLUMN, y: (i - (ids.length - 1) / 2) * ROW })
-		);
 	const steps = new Map<string, PathStep & { id: string }>();
 	for (const r of reached)
 		for (const s of r.path) {
 			const id = `${s.edgeId}-${s.reverse}`;
 			if (!steps.has(id)) steps.set(id, { ...s, id });
 		}
+	const position = positions(
+		orderColumns(
+			columns,
+			[...steps.values()].map((s) => [s.from, s.to])
+		)
+	);
 	return {
 		nodes: [...column.keys()].map((id) => ({
 			id,
@@ -296,7 +448,8 @@ export type MapEdge = Pick<
  * A whole map laid out left to right: at most `limit` nodes (the first
  * given, which come highest score first), each in the column of its
  * distance from a node nothing reaches (or, in a cycle, from the
- * highest-scoring one), stacked by score; and the edges between them.
+ * highest-scoring one), stacked by score and then reordered to cross
+ * fewer edges (`orderColumns`); and the edges between them.
  */
 export function layoutMap(nodes: MapNode[], edges: MapEdge[], limit = GRAPH_LIMIT) {
 	const kept = nodes.slice(0, limit);
@@ -329,11 +482,12 @@ export function layoutMap(nodes: MapNode[], edges: MapEdge[], limit = GRAPH_LIMI
 		const c = column.get(n.id) ?? 0;
 		columns.set(c, [...(columns.get(c) ?? []), n.id]);
 	}
-	const position = new Map<string, { x: number; y: number }>();
-	for (const [c, list] of columns)
-		list.forEach((id, i) =>
-			position.set(id, { x: c * COLUMN, y: (i - (list.length - 1) / 2) * ROW })
-		);
+	const position = positions(
+		orderColumns(
+			columns,
+			shown.map((e) => [e.fromNode, e.toNode])
+		)
+	);
 	return {
 		nodes: kept.map((n) => ({ node: n, position: position.get(n.id) ?? { x: 0, y: 0 } })),
 		edges: shown,
