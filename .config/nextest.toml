@@ -13,5 +13,5 @@ path = "junit.xml"
 backup-restores = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = '(package(huxley-engine) & binary(backups)) | (package(huxley-api) & binary(setup_restore))'
+filter = 'package(huxley-engine) & binary(backups)'
 test-group = 'backup-restores'
