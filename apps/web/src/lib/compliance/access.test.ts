@@ -98,6 +98,25 @@ describe('providerFacts', () => {
 		]);
 		expect(f.signIns).toBeNull();
 	});
+
+	it("lists a user's admin roles", () => {
+		const f = providerFacts({
+			provider: 'entra',
+			objectId: 'u-1',
+			principal: 'grace@contoso.example',
+			mfaRegistered: false,
+			roles: ['Global Administrator', 'Helpdesk Administrator'],
+			scopedRoles: ['User Administrator (/administrativeUnits/au1)']
+		});
+		expect(f.app).toBe(false);
+		expect(f.facts).toContainEqual(['Sign-in name', 'grace@contoso.example']);
+		expect(f.facts).toContainEqual(['MFA registered', 'No']);
+		expect(f.facts).toContainEqual(['Admin roles', 'Global Administrator, Helpdesk Administrator']);
+		expect(f.facts).toContainEqual([
+			'Roles over part of the tenant',
+			'User Administrator (/administrativeUnits/au1)'
+		]);
+	});
 });
 
 describe('orderColumns', () => {

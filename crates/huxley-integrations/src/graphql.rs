@@ -51,18 +51,50 @@ pub fn is_graphql(definition: &Definition) -> bool {
 /// setting or clearing it is audited, and each tunnel records it.
 pub const ALLOW_HTTP_SETTING: &str = "allow_http_over_tunnel";
 
-/// Settings a GraphQL API's connections may have besides their scheme's:
-/// the route and its opt-out.
-pub const ROUTE_SETTINGS: [&str; 2] = [crate::database::VIA_SETTING, ALLOW_HTTP_SETTING];
+/// A CA bundle (PEM) for a GraphQL server with a private CA (sc-418):
+/// trusted for this connection's TLS beside the platform's roots, for
+/// every call through it, direct or routed. Public, so a setting, not a
+/// secret; checked with [`crate::database::check_ca`]. Same name as a
+/// database connection's.
+pub const TLS_CA_SETTING: &str = crate::database::TLS_CA_SETTING;
 
-/// Whether the connection's settings opt in to `http`/`ws` over a tunnel
-/// (`true`, or the text `true` from a form).
-pub fn http_over_tunnel_allowed(settings: &Json) -> bool {
-    match settings.get(ALLOW_HTTP_SETTING) {
+/// `true`: trust only [`TLS_CA_SETTING`]'s certificates, not the
+/// platform's roots as well.
+pub const TLS_CA_ONLY_SETTING: &str = "tls_ca_only";
+
+/// Settings a GraphQL API's connections may have besides their scheme's:
+/// the route and its opt-out, and the connection's own CA.
+pub const ROUTE_SETTINGS: [&str; 4] = [
+    crate::database::VIA_SETTING,
+    ALLOW_HTTP_SETTING,
+    TLS_CA_SETTING,
+    TLS_CA_ONLY_SETTING,
+];
+
+/// Whether a setting is `true` (or the text `true` from a form).
+fn is_true(settings: &Json, setting: &str) -> bool {
+    match settings.get(setting) {
         Some(Json::Bool(b)) => *b,
         Some(Json::String(s)) => s.trim().eq_ignore_ascii_case("true"),
         _ => false,
     }
+}
+
+/// A connection's own CA bundle, if it has one, and whether it's the
+/// only one trusted (sc-418).
+pub fn tls_ca(settings: &Json) -> Option<(String, bool)> {
+    let pem = settings
+        .get(TLS_CA_SETTING)
+        .and_then(Json::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())?;
+    Some((pem.to_owned(), is_true(settings, TLS_CA_ONLY_SETTING)))
+}
+
+/// Whether the connection's settings opt in to `http`/`ws` over a tunnel
+/// (`true`, or the text `true` from a form).
+pub fn http_over_tunnel_allowed(settings: &Json) -> bool {
+    is_true(settings, ALLOW_HTTP_SETTING)
 }
 
 /// A routed GraphQL connection's URL must be `https` (or `wss`), so the

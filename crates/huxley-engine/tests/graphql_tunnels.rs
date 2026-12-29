@@ -11,6 +11,11 @@
 //! certificate the engine can't verify. And at save time: only `https`
 //! unless opted out (audited), only the organization's own agents, and
 //! never on other kinds of connection.
+//!
+//! A connection's own CA (sc-418): an `https` server whose certificate a
+//! private CA signed fails without it and answers with it, beside the
+//! platform's roots or alone; the bundle is checked when it's saved, and
+//! changes to it are audited.
 
 mod tunnel_world;
 
@@ -165,15 +170,31 @@ async fn ws_server() -> (u16, Seen) {
     (port, seen)
 }
 
-/// An HTTPS server with a self-signed certificate: the engine can't
-/// verify it, so no request should ever reach it. Counts handshakes that
-/// got as far as a request.
-async fn tls_server() -> (u16, Seen) {
+/// A private CA's certificate (PEM) and its issuer, for test servers'
+/// certificates (sc-418).
+fn private_ca() -> (String, rcgen::CertifiedIssuer<'static, rcgen::KeyPair>) {
+    let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let ca =
+        rcgen::CertifiedIssuer::self_signed(params, rcgen::KeyPair::generate().unwrap()).unwrap();
+    (ca.pem(), ca)
+}
+
+/// An HTTPS GraphQL server whose certificate a private CA signed: the
+/// platform's roots don't have it, so the engine can't verify it unless
+/// the connection trusts that CA (sc-418). Returns the port, each
+/// request's `Authorization`, and the CA's PEM. Answers `__typename`.
+async fn tls_server() -> (u16, Seen, String) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let seen: Seen = Arc::default();
-    let cert =
-        rcgen::generate_simple_self_signed(vec!["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let (ca_pem, ca) = private_ca();
+    let leaf_key = rcgen::KeyPair::generate().unwrap();
+    let leaf = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned(), "localhost".to_owned()])
+        .unwrap()
+        .signed_by(&leaf_key, &ca)
+        .unwrap();
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
-        cert.signing_key.serialize_der(),
+        leaf_key.serialize_der(),
     ));
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
@@ -181,7 +202,7 @@ async fn tls_server() -> (u16, Seen) {
     .with_safe_default_protocol_versions()
     .unwrap()
     .with_no_client_auth()
-    .with_single_cert(vec![cert.cert.der().clone()], key)
+    .with_single_cert(vec![leaf.der().clone()], key)
     .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -192,13 +213,83 @@ async fn tls_server() -> (u16, Seen) {
             let (stream, _) = listener.accept().await.unwrap();
             let (acceptor, log) = (acceptor.clone(), log.clone());
             tokio::spawn(async move {
-                if acceptor.accept(stream).await.is_ok() {
-                    log.lock().unwrap().push("handshake".into());
+                let Ok(mut tls) = acceptor.accept(stream).await else {
+                    return;
+                };
+                // A minimal HTTP/1.1 exchange: the head, then the body.
+                let mut read = Vec::new();
+                let mut buf = [0u8; 4096];
+                let head_end = loop {
+                    if let Some(at) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break at + 4;
+                    }
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => read.extend_from_slice(&buf[..n]),
+                    }
+                };
+                let head = String::from_utf8_lossy(&read[..head_end]).to_ascii_lowercase();
+                let header = |name: &str| {
+                    head.lines()
+                        .find_map(|l| l.strip_prefix(&format!("{name}:")))
+                        .map(|v| v.trim().to_owned())
+                };
+                let length: usize = header("content-length")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                while read.len() < head_end + length {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => read.extend_from_slice(&buf[..n]),
+                    }
                 }
+                let auth = header("authorization").unwrap_or_default();
+                let ok = auth == format!("bearer {}", TOKEN.to_ascii_lowercase());
+                log.lock().unwrap().push(auth);
+                let (status, body) = if ok {
+                    ("200 OK", r#"{"data":{"__typename":"Query"}}"#)
+                } else {
+                    ("401 Unauthorized", r#"{"errors":[{"message":"sign in"}]}"#)
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
+                     content-length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = tls.write_all(reply.as_bytes()).await;
+                let _ = tls.flush().await;
+                // Like a keep-alive server, wait for the client to close:
+                // the last bytes before a target's close can be lost in
+                // the tunnel (a separate bug, found here).
+                let _ = tokio::time::timeout(Duration::from_secs(5), tls.read(&mut buf)).await;
+                let _ = tls.shutdown().await;
             });
         }
     });
-    (port, seen)
+    (port, seen, ca_pem)
+}
+
+/// Changes the `key` connection's settings in `org` through the save-time
+/// checks, keeping its token: `Err` is why they were refused.
+async fn set_settings(w: &World, org: Uuid, key: &str, settings: &Json) -> Result<Uuid, String> {
+    let ctx = RequestContext::system(Via::System);
+    let mut tx = begin_scoped(&w.pools.app, &OrgScope::System).await.unwrap();
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM connections WHERE org_id = $1 AND key = $2")
+        .bind(org)
+        .bind(key)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let input = ConnectionInput {
+        name: format!("Main {key}"),
+        key: Some(key.to_owned()),
+        auth_scheme: Some("token".into()),
+        settings: settings.as_object().cloned().unwrap_or_default(),
+        ..ConnectionInput::default()
+    };
+    let result = connections::update(&mut tx, &w.crypto, &ctx, id, &input).await;
+    tx.commit().await.unwrap();
+    result.map(|_| id).map_err(|e| e.to_string())
 }
 
 /// Adds a GraphQL API `key` at `url` in the provider (with one
@@ -322,7 +413,7 @@ fn assert_route(result: &Result<Json, Json>, code: &str) {
 async fn graphql_calls_go_through_the_agent_and_only_as_allowed() {
     let (http_port, http_seen) = http_server().await;
     let (ws_port, ws_seen) = ws_server().await;
-    let (tls_port, tls_seen) = tls_server().await;
+    let (tls_port, tls_seen, tls_ca) = tls_server().await;
     let allow = [http_port, ws_port, tls_port].map(|p| format!("127.0.0.1:{p}"));
     let Some(w) = world("gql_tunnels", &allow).await else {
         return;
@@ -448,8 +539,8 @@ async fn graphql_calls_go_through_the_agent_and_only_as_allowed() {
     force_settings(&w, w.client, &lab).await;
 
     // https: the engine checks the server's certificate through the
-    // tunnel, and a self-signed one fails. The tunnel opened (the agent
-    // reached it), but the credentials never left the engine.
+    // tunnel, and one from a private CA fails. The tunnel opened (the
+    // agent reached it), but the credentials never left the engine.
     add_api(
         &w,
         "lan-tls",
@@ -479,6 +570,65 @@ async fn graphql_calls_go_through_the_agent_and_only_as_allowed() {
                 && d["outcome"] == "opened"),
         "{audits:?}"
     );
+
+    // With the private CA as the connection's own (sc-418), beside the
+    // platform's roots or alone, the same call goes through, verified.
+    for only in [false, true] {
+        set_settings(
+            &w,
+            w.client,
+            "lan-tls",
+            &json!({ "via": via, "tls_ca": tls_ca, "tls_ca_only": only }),
+        )
+        .await
+        .unwrap();
+        let trusted = w
+            .engine
+            .test_graphql(w.client, "lan-tls", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            trusted.as_ref().map(|t| t["typename"].clone()),
+            Ok(json!("Query")),
+            "only: {only}: {trusted:?}"
+        );
+    }
+    assert_eq!(
+        tls_seen.lock().unwrap().clone(),
+        vec![format!("bearer {}", TOKEN.to_ascii_lowercase()); 2],
+        "the token went to the server, inside TLS the engine verified"
+    );
+    // So does a step in a run.
+    let (_, out) = run(
+        &w,
+        w.client,
+        "    - { id: q, type: graphql.request, api: lan-tls, with: { query: \"{ __typename }\" } }\n  outputs:\n    t: \"{{ steps.q.output.data.__typename }}\"\n",
+    )
+    .await;
+    assert_eq!(out.unwrap()["t"], "Query");
+    // Another CA, alone, doesn't vouch for this server.
+    let (other_ca, _) = private_ca();
+    set_settings(
+        &w,
+        w.client,
+        "lan-tls",
+        &json!({ "via": via, "tls_ca": other_ca, "tls_ca_only": true }),
+    )
+    .await
+    .unwrap();
+    let before = tls_seen.lock().unwrap().len();
+    let wrong = w
+        .engine
+        .test_graphql(w.client, "lan-tls", None)
+        .await
+        .unwrap();
+    assert!(
+        wrong
+            .as_ref()
+            .is_err_and(|f| !matches!(f["kind"].as_str(), Some("route" | "egress"))),
+        "{wrong:?}"
+    );
+    assert_eq!(tls_seen.lock().unwrap().len(), before, "nothing was sent");
 
     // A target the agent's allowlist doesn't have.
     add_api(
@@ -703,4 +853,81 @@ async fn graphql_connections_route_only_over_https_and_their_own_agents() {
             .iter()
             .all(|e| e["setting"] == "allow_http_over_tunnel")
     );
+
+    // A connection's own CA (sc-418): PEM certificates only, and "only
+    // this CA" needs one. Direct or routed alike.
+    let (ca, _) = private_ca();
+    for settings in [json!({ "tls_ca": ca }), {
+        let mut routed = via.clone();
+        routed["tls_ca"] = json!(ca);
+        routed["tls_ca_only"] = json!("true");
+        routed
+    }] {
+        assert_eq!(make(a, secure, settings, None).await, Ok(()));
+    }
+    let key = rcgen::KeyPair::generate().unwrap().serialize_pem();
+    for (bad, says) in [
+        (json!({ "tls_ca": "not a certificate" }), "PEM certificates"),
+        (json!({ "tls_ca": key }), "only certificates"),
+        (
+            json!({ "tls_ca": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n" }),
+            "certificate 1",
+        ),
+        (json!({ "tls_ca": "x".repeat(70 * 1024) }), "KiB"),
+        (json!({ "tls_ca": 5 }), "PEM certificates"),
+        (json!({ "tls_ca_only": true }), "needs a CA bundle"),
+        (
+            json!({ "tls_ca": ca, "tls_ca_only": "maybe" }),
+            "true or false",
+        ),
+    ] {
+        let r = make(a, secure, bad.clone(), None).await;
+        assert!(r.as_ref().is_err_and(|e| e.contains(says)), "{bad}: {r:?}");
+    }
+    // Setting, changing and removing it is audited, never the bundle.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let input = ConnectionInput {
+        name: "Private CA".into(),
+        settings: json!({ "tls_ca": ca }).as_object().cloned().unwrap(),
+        ..ConnectionInput::default()
+    };
+    let created = connections::create(&mut tx, &crypto, &ctx, a, secure, &input)
+        .await
+        .unwrap();
+    let mut renamed = input.clone();
+    renamed.name = "Private CA again".into();
+    let mut only = renamed.clone();
+    only.settings.insert("tls_ca_only".into(), json!(true));
+    let mut cleared = renamed.clone();
+    cleared.settings.clear();
+    for change in [&renamed, &only, &cleared] {
+        connections::update(&mut tx, &crypto, &ctx, created.id, change)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let events: Vec<Json> = sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'connection.tls_ca_set' \
+          AND target_id = $1 ORDER BY seq",
+    )
+    .bind(created.id)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    let fingerprint = huxley_integrations::database::ca_fingerprint(&ca);
+    let shown: Vec<(&Json, &Json, &Json)> = events
+        .iter()
+        .map(|e| (&e["set"], &e["only"], &e["sha256"]))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (&json!(true), &json!(false), &json!(fingerprint)),
+            (&json!(true), &json!(true), &json!(fingerprint)),
+            (&json!(false), &json!(false), &Json::Null),
+        ],
+        "{events:?}"
+    );
+    assert_eq!(events[0]["certificates"], 1);
+    assert!(!Json::Array(events).to_string().contains("BEGIN"));
 }

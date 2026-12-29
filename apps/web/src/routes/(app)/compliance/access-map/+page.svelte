@@ -125,7 +125,7 @@
 			<EmptyState
 				title="Nothing mapped yet"
 				description={data.canManage
-					? 'Import From Huxley adds the connections, agents and vendors Huxley knows about, and the enterprise apps and OAuth grants of its Entra ID and Google Workspace connections. Add identities and data stores by hand.'
+					? 'Import From Huxley adds the connections, agents and vendors Huxley knows about, and the enterprise apps, OAuth grants, admin roles and privileged users of its Entra ID and Google Workspace connections. Add data stores by hand.'
 					: 'Nobody has mapped this organization yet.'}
 			/>
 		</Card>

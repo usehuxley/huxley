@@ -249,6 +249,43 @@ pub async fn allowed_addrs(
     Ok(allowed)
 }
 
+/// A connection's own CA bundle (sc-418): roots its TLS trusts beside the
+/// platform's, or instead of them with `only`.
+#[derive(Clone)]
+pub(crate) struct Trust {
+    certs: Vec<reqwest::Certificate>,
+    only: bool,
+}
+
+impl std::fmt::Debug for Trust {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Trust")
+            .field("certificates", &self.certs.len())
+            .field("only", &self.only)
+            .finish()
+    }
+}
+
+impl Trust {
+    /// The certificates in a PEM bundle.
+    pub(crate) fn from_pem(pem: &str, only: bool) -> Result<Self, String> {
+        let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
+            .map_err(|e| format!("the connection's CA certificates don't parse: {e}"))?;
+        if certs.is_empty() {
+            return Err("the connection's CA bundle has no certificates".into());
+        }
+        Ok(Self { certs, only })
+    }
+
+    fn apply(&self, builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        if self.only {
+            builder.tls_certs_only(self.certs.iter().cloned())
+        } else {
+            builder.tls_certs_merge(self.certs.iter().cloned())
+        }
+    }
+}
+
 /// The HTTP client steps use, and the policy it enforces.
 #[derive(Debug, Clone)]
 pub(crate) struct Egress {
@@ -259,6 +296,32 @@ pub(crate) struct Egress {
     /// The device's allowlist decides where, not the policy; the proxy
     /// stops when the last clone of this goes.
     routed: Option<Arc<crate::database::seam::Socks>>,
+    /// A connection's own CA (sc-418), for this client and its WebSocket
+    /// ones.
+    trust: Option<Arc<Trust>>,
+}
+
+/// The server's own client under `policy`: names resolved and checked
+/// by the policy, and each redirect checked too.
+fn direct_builder(policy: &Arc<Policy>) -> reqwest::ClientBuilder {
+    let redirect_policy = policy.clone();
+    let max_redirects = policy.config.max_redirects;
+    reqwest::Client::builder()
+        .dns_resolver(Arc::new(GuardedResolver {
+            policy: policy.clone(),
+        }))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= max_redirects {
+                return attempt.error(Blocked(format!("more than {max_redirects} redirects")));
+            }
+            match redirect_policy.check_url(attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(blocked) => attempt.error(blocked),
+            }
+        }))
+        .connect_timeout(Duration::from_secs(10))
+        .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION")))
 }
 
 impl Egress {
@@ -266,31 +329,32 @@ impl Egress {
         let policy = Arc::new(Policy {
             config: config.clone(),
         });
-        let redirect_policy = policy.clone();
-        let max_redirects = config.max_redirects;
-        let client = reqwest::Client::builder()
-            .dns_resolver(Arc::new(GuardedResolver {
-                policy: policy.clone(),
-            }))
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= max_redirects {
-                    return attempt.error(Blocked(format!("more than {max_redirects} redirects")));
-                }
-                match redirect_policy.check_url(attempt.url()) {
-                    Ok(()) => attempt.follow(),
-                    Err(blocked) => attempt.error(blocked),
-                }
-            }))
-            .connect_timeout(Duration::from_secs(10))
-            .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION")))
+        let client = direct_builder(&policy)
             .build()
             .expect("the HTTP client builds");
         Self {
             client,
             policy,
             routed: None,
+            trust: None,
         }
+    }
+
+    /// The same way out (direct or routed), but trusting a connection's
+    /// own CA for its TLS too (sc-418): queries, subscriptions and schema
+    /// reads through that connection alike.
+    pub(crate) fn with_trust(&self, trust: Trust) -> Result<Self, String> {
+        let builder = match &self.routed {
+            Some(socks) => routed_builder(socks)?,
+            None => direct_builder(&self.policy),
+        };
+        let client = trust.apply(builder).build().map_err(|e| e.to_string())?;
+        Ok(Self {
+            client,
+            policy: self.policy.clone(),
+            routed: self.routed.clone(),
+            trust: Some(Arc::new(trust)),
+        })
     }
 
     /// The same limits, but every request through `socks` into tunnels
@@ -298,11 +362,16 @@ impl Egress {
     /// on the client's network, no redirects (a connection's credentials
     /// go only to its own URL), and certificates checked as ever.
     pub(crate) fn routed(&self, socks: Arc<crate::database::seam::Socks>) -> Result<Self, String> {
-        let client = routed_builder(&socks)?.build().map_err(|e| e.to_string())?;
+        let mut builder = routed_builder(&socks)?;
+        if let Some(trust) = &self.trust {
+            builder = trust.apply(builder);
+        }
+        let client = builder.build().map_err(|e| e.to_string())?;
         Ok(Self {
             client,
             policy: self.policy.clone(),
             routed: Some(socks),
+            trust: self.trust.clone(),
         })
     }
 
@@ -340,23 +409,23 @@ impl Egress {
     /// (GraphQL subscriptions, sc-375): HTTP/2 can't upgrade, and a
     /// handshake doesn't follow redirects.
     pub(crate) fn websocket_client(&self) -> Result<reqwest::Client, String> {
-        if let Some(socks) = &self.routed {
-            return routed_builder(socks)?
-                .http1_only()
-                .build()
-                .map_err(|e| e.to_string());
-        }
-        reqwest::Client::builder()
-            .dns_resolver(Arc::new(GuardedResolver {
-                policy: self.policy.clone(),
-            }))
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .http1_only()
-            .connect_timeout(Duration::from_secs(10))
-            .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| e.to_string())
+        let builder = if let Some(socks) = &self.routed {
+            routed_builder(socks)?
+        } else {
+            reqwest::Client::builder()
+                .dns_resolver(Arc::new(GuardedResolver {
+                    policy: self.policy.clone(),
+                }))
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(10))
+                .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION")))
+        };
+        let builder = match &self.trust {
+            Some(trust) => trust.apply(builder),
+            None => builder,
+        };
+        builder.http1_only().build().map_err(|e| e.to_string())
     }
 
     /// The policy's settings, for connections other than HTTP (databases).
@@ -507,6 +576,107 @@ mod tests {
         };
         assert!(allowed_addrs(&open, "127.0.0.1", 80).await.is_ok());
         assert!(allowed_addrs(&open, "169.254.169.254", 80).await.is_err());
+    }
+
+    /// An HTTPS server on 127.0.0.1 whose certificate a private CA signed
+    /// (sc-418). Answers any request with a GraphQL `__typename`. Returns
+    /// its port and the CA's PEM.
+    async fn private_ca_server() -> (u16, String) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let ca_key = rcgen::KeyPair::generate().unwrap();
+        let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca = rcgen::CertifiedIssuer::self_signed(ca_params, ca_key).unwrap();
+        let leaf_key = rcgen::KeyPair::generate().unwrap();
+        let leaf = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()])
+            .unwrap()
+            .signed_by(&leaf_key, &ca)
+            .unwrap();
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(
+            rustls::pki_types::PrivatePkcs8KeyDer::from(leaf_key.serialize_der()),
+        );
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![leaf.der().clone()], key)
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(stream).await else {
+                        return;
+                    };
+                    let mut read = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    while !read.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match tls.read(&mut buf).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => read.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    let body = br#"{"data":{"__typename":"Query"}}"#;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                         content-length: {}\r\nconnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = tls.write_all(head.as_bytes()).await;
+                    let _ = tls.write_all(body).await;
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+        (port, ca.pem())
+    }
+
+    #[tokio::test]
+    async fn a_connections_own_ca_is_trusted_for_its_tls() {
+        let (port, ca) = private_ca_server().await;
+        let (_, other_ca) = private_ca_server().await;
+        let url = format!("https://127.0.0.1:{port}/graphql");
+        let egress = Egress::new(&EgressConfig {
+            allow_private: true,
+            ..EgressConfig::default()
+        });
+        let get = |e: Egress| {
+            let url = url.clone();
+            async move { e.client.get(&url).send().await.map(|r| r.status()) }
+        };
+        // The platform's roots don't have the private CA.
+        assert!(get(egress.clone()).await.is_err());
+        // Beside the platform's roots, or alone.
+        for only in [false, true] {
+            let trusted = egress
+                .with_trust(Trust::from_pem(&ca, only).unwrap())
+                .unwrap();
+            assert_eq!(get(trusted.clone()).await.unwrap(), 200, "only: {only}");
+            // Subscriptions' WebSocket client trusts it too.
+            let ws = trusted.websocket_client().unwrap();
+            assert_eq!(ws.get(&url).send().await.unwrap().status(), 200);
+        }
+        // Another CA, alone, isn't this server's.
+        let wrong = egress
+            .with_trust(Trust::from_pem(&other_ca, true).unwrap())
+            .unwrap();
+        assert!(get(wrong.clone()).await.is_err());
+        assert!(
+            wrong
+                .websocket_client()
+                .unwrap()
+                .get(&url)
+                .send()
+                .await
+                .is_err()
+        );
+        assert!(Trust::from_pem("not a certificate", false).is_err());
     }
 
     #[test]

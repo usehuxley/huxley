@@ -19,10 +19,14 @@
 		unverifiedTunnel,
 		httpTunnel,
 		VIA_SETTING,
+		TLS_CA_SETTING,
+		TLS_CA_ONLY_SETTING,
+		customCa,
 		profileOf
 	} from '#lib/integrations/connections.ts';
 	import PaginationFields from '#lib/integrations/PaginationFields.svelte';
 	import RoutePicker from '#lib/integrations/RoutePicker.svelte';
+	import CaBundleField from '#lib/integrations/CaBundleField.svelte';
 	import { describePagination } from '#lib/integrations/pagination.ts';
 	import type { PageProps } from './$types';
 
@@ -531,6 +535,9 @@
 								{#if httpTunnel(connection.settings)}
 									<Badge tone="warning">HTTP Over Tunnel</Badge>
 								{/if}
+								{#if customCa(connection.settings)}
+									<Badge tone="info">Custom CA</Badge>
+								{/if}
 							</p>
 							<p class="font-mono text-xs text-fg-muted">
 								{connection.key} · {orgName.get(connection.orgId) ?? 'Unknown organization'}
@@ -662,22 +669,33 @@
 				{#if schemeFields.length}
 					<div class="flex flex-wrap items-end gap-3">
 						{#each schemeFields as field (field.name)}
-							<Field label={field.label} for="conn-{field.name}" hint={field.hint}>
-								{#if field.name === VIA_SETTING && !field.secret}
-									<RoutePicker
-										id="conn-{field.name}"
-										devices={data.routes.devices}
-										sites={data.routes.sites}
-									/>
-								{:else}
-									<Input
-										id="conn-{field.name}"
-										name="field.{field.name}"
-										type={field.secret ? 'password' : 'text'}
-										autocomplete="off"
-									/>
-								{/if}
-							</Field>
+							{#if field.name === TLS_CA_SETTING}
+								<CaBundleField
+									id="conn-{field.name}"
+									label={field.label}
+									hint={field.hint}
+									allowOnly={schemeFields.some((f) => f.name === TLS_CA_ONLY_SETTING)}
+								/>
+							{:else if field.name === TLS_CA_ONLY_SETTING}
+								<!-- In the CA Certificate field. -->
+							{:else}
+								<Field label={field.label} for="conn-{field.name}" hint={field.hint}>
+									{#if field.name === VIA_SETTING && !field.secret}
+										<RoutePicker
+											id="conn-{field.name}"
+											devices={data.routes.devices}
+											sites={data.routes.sites}
+										/>
+									{:else}
+										<Input
+											id="conn-{field.name}"
+											name="field.{field.name}"
+											type={field.secret ? 'password' : 'text'}
+											autocomplete="off"
+										/>
+									{/if}
+								</Field>
+							{/if}
 						{/each}
 					</div>
 				{/if}

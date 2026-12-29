@@ -108,8 +108,9 @@
 	};
 	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-	// Database tunnels through devices (ADR-151). Only a device's own
-	// config turns them on; Huxley can switch them off.
+	// Tunnels through devices, for databases (ADR-151) and GraphQL APIs
+	// (ADR-162). Only a device's own config turns them on; Huxley can
+	// switch them off.
 	const tunnelState = (t: (typeof data.tunnels)[number]) => {
 		if (!t.enabled) return { label: 'Switched Off', tone: 'neutral' as const };
 		if (!t.connected) return { label: 'Offline', tone: 'danger' as const };
@@ -339,11 +340,11 @@
 		</Card>
 
 		<Card
-			title="Database Tunnels"
-			description="Devices that open connections to databases on their own network for database steps. Only a device's own config turns tunnels on and lists what they may reach; Huxley can switch them off."
+			title="Tunnels"
+			description="Devices that open connections on their own network for database and GraphQL API steps. Only a device's own config turns tunnels on and lists what they may reach; Huxley can switch them off."
 		>
 			{#if data.tunnels.length}
-				<ul class="flex flex-col divide-y divide-border" aria-label="Database tunnels">
+				<ul class="flex flex-col divide-y divide-border" aria-label="Tunnels">
 					{#each data.tunnels as t (t.deviceId)}
 						{@const shown = tunnelState(t)}
 						{@const candidates = below(t.orgId)}
@@ -388,8 +389,9 @@
 										>
 											<input type="hidden" name="id" value={t.deviceId} />
 											<p class="text-fg-muted">
-												Organizations below {orgName(t.orgId)} whose database steps may use this device.
-												The device checks it too, once your signing root signs the next allowlist.
+												Organizations below {orgName(t.orgId)} whose database and GraphQL API steps may
+												use this device. The device checks it too, once your signing root signs the next
+												allowlist.
 											</p>
 											{#each candidates as o (o.id)}
 												<label class="flex items-center gap-2">

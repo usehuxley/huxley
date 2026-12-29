@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::analysis::privilege_from_scopes;
 use super::{
-    AuthMechanism, CredentialStorage, Criticality, EdgeKind, NodeKind, NodeStatus, Privilege,
+    AuthMechanism, CredentialStorage, Criticality, EdgeKind, Mfa, NodeKind, NodeStatus, Privilege,
     Source, Tenancy,
 };
 use crate::GrcResult;
@@ -73,6 +73,9 @@ pub(super) struct Facts<'a> {
     pub credential: Option<(Option<Date>, Option<i32>)>,
     /// What an identity provider says about it.
     pub details: Option<&'a Value>,
+    /// Set when the source says (an identity provider's user); otherwise
+    /// kept.
+    pub mfa: Option<Mfa>,
 }
 
 impl<'a> Facts<'a> {
@@ -104,6 +107,7 @@ impl<'a> Facts<'a> {
             admin_consent: None,
             credential: None,
             details: None,
+            mfa: None,
         }
     }
 }
@@ -144,9 +148,9 @@ impl<'c> Run<'c> {
             "INSERT INTO grc_access_nodes (id, org_id, source, source_ref, kind, name, auth_mechanism, privilege, \
                 granted_scopes, tenancy, credential_storage, status, last_used_at, asset_id, vendor_id, criticality, \
                 description, created_by, external_id, admin_consent, credential_expires_on, credential_lifetime_days, \
-                provider_details) \
+                provider_details, mfa) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12, 'active'), $13, $14, $15, $16, $17, $18, \
-                $20, coalesce($21, false), $23, $24, $25) \
+                $20, coalesce($21, false), $23, $24, $25, $27) \
              ON CONFLICT (org_id, source, coalesce(source_ref, '00000000-0000-0000-0000-000000000000'::uuid), \
                 coalesce(external_id, '')) WHERE source <> 'manual' \
              DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, \
@@ -168,6 +172,7 @@ impl<'c> Run<'c> {
                 credential_lifetime_days = CASE WHEN $22 THEN EXCLUDED.credential_lifetime_days \
                                                 ELSE grc_access_nodes.credential_lifetime_days END, \
                 provider_details = coalesce(EXCLUDED.provider_details, grc_access_nodes.provider_details), \
+                mfa = coalesce(EXCLUDED.mfa, grc_access_nodes.mfa), \
                 asset_id = coalesce(EXCLUDED.asset_id, grc_access_nodes.asset_id), \
                 vendor_id = coalesce(EXCLUDED.vendor_id, grc_access_nodes.vendor_id), updated_at = now() \
              RETURNING id, (xmax = 0)",
@@ -198,6 +203,7 @@ impl<'c> Run<'c> {
         .bind(f.credential.and_then(|c| c.1))
         .bind(f.details)
         .bind(f.last_used_partial)
+        .bind(f.mfa)
         .fetch_one(&mut *self.conn)
         .await?;
         if added {

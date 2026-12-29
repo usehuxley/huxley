@@ -3,7 +3,10 @@
 //! connections with read-only (GET) actions, and keeps what they report as
 //! the map's `entra` and `google_workspace` nodes and edges
 //! ([`huxley_grc::access::idp`]). Run by Import From Huxley and by
-//! `core.grc.access_map_sync`, after Huxley's own import.
+//! `core.grc.access_map_sync`, after Huxley's own import. Since sc-415 it
+//! reads the privileged identities too (admin roles, who holds them, apps'
+//! owners), and Google's OAuth tokens a slice of users a run, going on
+//! from where the last run stopped.
 
 use std::collections::HashMap;
 
@@ -26,8 +29,11 @@ pub const GOOGLE_INTEGRATION: &str = "googleworkspace";
 const PARALLEL: usize = 8;
 /// Most service principals whose assignments and owners are read.
 const MAX_DETAILED: usize = 500;
-/// Google users whose tokens are read (two pages of 500).
-const USER_PAGES: u64 = 2;
+/// Google users whose tokens are read a run (two pages of 500); the next
+/// run goes on from there.
+const USER_PAGES: usize = 2;
+/// Most groups holding a role whose members are read.
+const MAX_GROUPS: usize = idp::MAX_GROUPS;
 
 const SP_FIELDS: &str = "id,appId,displayName,appOwnerOrganizationId,servicePrincipalType,accountEnabled,\
     appRoles,publisherName,verifiedPublisher,preferredSingleSignOnMode,passwordCredentials,keyCredentials";
@@ -39,6 +45,8 @@ type Fetched = Result<Directory, String>;
 type Tokens = Result<(String, Vec<Json>), String>;
 /// A service principal's ID, app role assignments and owners.
 type Detail = Result<(String, Vec<Json>, Vec<Json>), String>;
+/// A group's ID, the group (Google) and its members.
+type Members = Result<(String, Json, Vec<Json>), String>;
 
 struct Conn<'a> {
     integration: &'a str,
@@ -73,7 +81,7 @@ impl Engine {
             } else {
                 (
                     Provider::GoogleWorkspace,
-                    self.read_google(org, key, name).await,
+                    self.read_google(org, *id, key, name).await,
                 )
             };
             let summary = match fetched {
@@ -144,6 +152,7 @@ impl Engine {
         Ok(items(&body["items"]))
     }
 
+    #[allow(clippy::too_many_lines)] // apps, then identities
     async fn read_entra(&self, org: Uuid, key: &str, name: &str) -> Fetched {
         let c = Conn {
             integration: ENTRA_INTEGRATION,
@@ -232,6 +241,29 @@ impl Engine {
             )
             .await
             .ok();
+        let roles = self.entra_roles(&c, &mut warnings).await;
+        let registration = match &roles {
+            Some(_) => self
+                .idp_list(
+                    &c,
+                    "listUserRegistrationDetails",
+                    json!({ "$top": 999 }),
+                    20,
+                    &mut Vec::new(),
+                )
+                .await
+                .ok(),
+            None => None,
+        };
+        let people = roles
+            .as_ref()
+            .map(|(definitions, assigned, members, complete)| entra::People {
+                role_definitions: definitions,
+                role_assignments: assigned,
+                group_members: members.clone(),
+                registration: registration.as_deref(),
+                complete: *complete,
+            });
         let r = entra::Responses {
             organization: organization.as_ref(),
             service_principals: &sps,
@@ -240,6 +272,7 @@ impl Engine {
             assignments,
             owners,
             sign_ins: sign_ins.as_deref(),
+            people,
         };
         let mut dir = entra::directory(&r, name, OffsetDateTime::now_utc().date());
         dir.warnings.extend(warnings);
@@ -264,13 +297,217 @@ impl Engine {
                 .idp_list(
                     c,
                     "listServicePrincipalOwners",
-                    json!({ "servicePrincipal": id, "$select": "id,displayName,userPrincipalName" }),
+                    json!({ "servicePrincipal": id,
+                            "$select": "id,displayName,userPrincipalName,accountEnabled" }),
                     2,
                     &mut w,
                 )
                 .await?;
             Ok((id.to_owned(), assigned, owners))
         })
+    }
+
+    /// Entra's role definitions, active role assignments (with who holds
+    /// them) and the members of the groups among them, and whether every
+    /// group's were read. `None` when the roles couldn't be read.
+    #[allow(clippy::type_complexity)]
+    async fn entra_roles(
+        &self,
+        c: &Conn<'_>,
+        warnings: &mut Vec<String>,
+    ) -> Option<(Vec<Json>, Vec<Json>, HashMap<String, Vec<Json>>, bool)> {
+        let definitions = self
+            .idp_list(
+                c,
+                "listRoleDefinitions",
+                json!({ "$select": "id,displayName,templateId,isBuiltIn" }),
+                10,
+                warnings,
+            )
+            .await
+            .ok()?;
+        let assigned = self
+            .idp_list(
+                c,
+                "listRoleAssignments",
+                json!({ "$expand": "principal" }),
+                50,
+                warnings,
+            )
+            .await
+            .ok()?;
+        let groups: Vec<String> = assigned
+            .iter()
+            .filter(|a| a["principal"]["@odata.type"] == json!("#microsoft.graph.group"))
+            .filter_map(|a| a["principal"]["id"].as_str().map(str::to_owned))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .take(MAX_GROUPS)
+            .collect();
+        let calls: Vec<BoxFuture<'_, Members>> =
+            groups.iter().map(|g| self.entra_members(c, g)).collect();
+        let found: Vec<Members> = stream::iter(calls)
+            .buffer_unordered(PARALLEL)
+            .collect()
+            .await;
+        let mut members = HashMap::new();
+        let mut complete = true;
+        for m in found {
+            match m {
+                Ok((id, _, list)) => {
+                    members.insert(id, list);
+                }
+                Err(_) => complete = false,
+            }
+        }
+        Some((definitions, assigned, members, complete))
+    }
+
+    fn entra_members<'a>(&'a self, c: &'a Conn<'a>, group: &'a str) -> BoxFuture<'a, Members> {
+        Box::pin(async move {
+            let list = self
+                .idp_list(
+                    c,
+                    "listGroupMembers",
+                    json!({ "group": group, "$top": 999,
+                            "$select": "id,displayName,userPrincipalName,accountEnabled,userType" }),
+                    2,
+                    &mut Vec::new(),
+                )
+                .await?;
+            Ok((group.to_owned(), Json::Null, list))
+        })
+    }
+
+    /// A Google group (for its name) and its members.
+    fn google_members<'a>(&'a self, c: &'a Conn<'a>, group: &'a str) -> BoxFuture<'a, Members> {
+        Box::pin(async move {
+            let found = self
+                .idp_call(c, "getGroup", json!({ "groupKey": group }), None)
+                .await?;
+            let list = self
+                .idp_list(
+                    c,
+                    "listGroupMembers",
+                    json!({ "groupKey": group, "maxResults": 200 }),
+                    10,
+                    &mut Vec::new(),
+                )
+                .await?;
+            Ok((group.to_owned(), found, list))
+        })
+    }
+
+    /// Google's admins, roles, role assignments and the groups holding a
+    /// role. `None` when not even the admins could be read.
+    async fn google_people(
+        &self,
+        c: &Conn<'_>,
+        warnings: &mut Vec<String>,
+    ) -> Option<GooglePeople> {
+        let mut admins = Vec::new();
+        for query in ["isAdmin=true", "isDelegatedAdmin=true"] {
+            let found = self
+                .idp_list(
+                    c,
+                    "listUsers",
+                    json!({ "customer": "my_customer", "query": query, "maxResults": 500,
+                            "fields": "users(id,primaryEmail,name/fullName,suspended,isAdmin,isDelegatedAdmin,isEnrolledIn2Sv,isEnforcedIn2Sv,lastLoginTime),nextPageToken" }),
+                    2,
+                    warnings,
+                )
+                .await
+                .ok()?;
+            admins.extend(found);
+        }
+        let roles = self
+            .idp_list(
+                c,
+                "listRoles",
+                json!({ "customer": "my_customer", "maxResults": 100 }),
+                10,
+                &mut Vec::new(),
+            )
+            .await
+            .ok();
+        let mut assignments = Vec::new();
+        let mut complete = true;
+        if roles.is_some() {
+            match self
+                .idp_list(
+                    c,
+                    "listRoleAssignments",
+                    json!({ "customer": "my_customer", "maxResults": 200 }),
+                    20,
+                    warnings,
+                )
+                .await
+            {
+                Ok(a) => assignments = a,
+                Err(_) => complete = false,
+            }
+        }
+        let groups: Vec<String> = assignments
+            .iter()
+            .filter(|a| a["assigneeType"] == json!("group"))
+            .filter_map(|a| a["assignedTo"].as_str().map(str::to_owned))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .take(MAX_GROUPS)
+            .collect();
+        let calls: Vec<BoxFuture<'_, Members>> =
+            groups.iter().map(|g| self.google_members(c, g)).collect();
+        let found: Vec<Members> = stream::iter(calls)
+            .buffer_unordered(PARALLEL)
+            .collect()
+            .await;
+        let mut by_group = HashMap::new();
+        for m in found {
+            match m {
+                Ok((id, group, list)) => {
+                    by_group.insert(id, (group, list));
+                }
+                Err(_) => complete = false,
+            }
+        }
+        Some(GooglePeople {
+            admins,
+            roles,
+            assignments,
+            groups: by_group,
+            complete,
+        })
+    }
+
+    /// One run's slice of users (their emails) from `cursor`, and where
+    /// the next run goes on from (`None`: this was the last).
+    async fn google_users(
+        &self,
+        c: &Conn<'_>,
+        mut cursor: Option<String>,
+    ) -> Result<(Vec<String>, Option<String>), String> {
+        let mut emails = Vec::new();
+        for _ in 0..USER_PAGES {
+            let mut inputs = json!({ "customer": "my_customer", "maxResults": 500, "orderBy": "email",
+                                     "fields": "users(primaryEmail,suspended),nextPageToken" });
+            if let Some(token) = &cursor {
+                inputs["pageToken"] = json!(token);
+            }
+            let body = self.idp_call(c, "listUsers", inputs, None).await?;
+            emails.extend(
+                items(&body["users"])
+                    .iter()
+                    .filter_map(|u| u["primaryEmail"].as_str().map(str::to_owned)),
+            );
+            cursor = body["nextPageToken"]
+                .as_str()
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok((emails, cursor))
     }
 
     /// A Google user's OAuth tokens.
@@ -283,27 +520,33 @@ impl Engine {
         })
     }
 
-    async fn read_google(&self, org: Uuid, key: &str, name: &str) -> Fetched {
+    async fn read_google(&self, org: Uuid, id: Uuid, key: &str, name: &str) -> Fetched {
         let c = Conn {
             integration: GOOGLE_INTEGRATION,
             key,
             org,
         };
         let mut warnings = Vec::new();
-        let users = self
-            .idp_list(
-                &c,
-                "listUsers",
-                json!({ "customer": "my_customer", "maxResults": 500,
-                        "fields": "users(primaryEmail,suspended),nextPageToken" }),
-                USER_PAGES,
-                &mut warnings,
-            )
-            .await?;
-        let emails: Vec<String> = users
-            .iter()
-            .filter_map(|u| u["primaryEmail"].as_str().map(str::to_owned))
-            .collect();
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(|e| e.to_string())?;
+        let cursor = idp::user_cursor(&mut tx, id)
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        let resumed = cursor.is_some();
+        let (emails, next) = match self.google_users(&c, cursor).await {
+            Ok(found) => found,
+            // A page token Google no longer takes: start over.
+            Err(_) if resumed => {
+                warnings.push(
+                    "The last run's place in the user list had expired: this run started from the first user."
+                        .to_owned(),
+                );
+                self.google_users(&c, None).await?
+            }
+            Err(why) => return Err(why),
+        };
         // A user's tokens missed would remove their apps: any failure
         // fails the read, and nothing changes.
         let calls: Vec<BoxFuture<'_, Tokens>> = emails
@@ -315,6 +558,20 @@ impl Engine {
             .collect()
             .await;
         let tokens = tokens.into_iter().collect::<Result<Vec<_>, String>>()?;
+        if next.is_some() || resumed {
+            warnings.push(format!(
+                "The domain has more users than one run reads ({}): their OAuth tokens are read {} a night, each run going on where the last stopped, and apps are mapped from every user's tokens as last read.",
+                USER_PAGES * 500,
+                USER_PAGES * 500
+            ));
+        }
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(|e| e.to_string())?;
+        let clients = idp::save_tokens(&mut tx, org, id, &tokens, next.as_deref())
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
         let mut delegation = Vec::new();
         let mut delegation_read = true;
         for event in ["AUTHORIZE_API_CLIENT_ACCESS", "REMOVE_API_CLIENT_ACCESS"] {
@@ -342,16 +599,33 @@ impl Engine {
             )
             .await
             .ok();
+        let people = self.google_people(&c, &mut warnings).await;
         let domain = main_domain(&emails);
         let r = google::Responses {
             domain: domain.as_deref(),
-            tokens,
+            clients,
+            people: people.as_ref().map(|p| google::People {
+                admins: &p.admins,
+                roles: p.roles.as_deref(),
+                assignments: &p.assignments,
+                groups: p.groups.clone(),
+                complete: p.complete,
+            }),
             delegation: delegation_read.then_some(delegation.as_slice()),
             token_activity: activity.as_deref(),
             warnings,
         };
         Ok(google::directory(&r, name))
     }
+}
+
+/// What [`Engine::google_people`] read.
+struct GooglePeople {
+    admins: Vec<Json>,
+    roles: Option<Vec<Json>>,
+    assignments: Vec<Json>,
+    groups: HashMap<String, (Json, Vec<Json>)>,
+    complete: bool,
 }
 
 fn items(v: &Json) -> Vec<Json> {
