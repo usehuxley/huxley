@@ -559,6 +559,27 @@ fn graphql_steps_name_an_api_or_a_url() {
 }
 
 #[test]
+fn graphql_subscriptions_are_bounded() {
+    let ok = with_steps(
+        "    - { id: a, type: graphql.request, api: github, with: { query: \"subscription { a }\", subscription: { events: 10, seconds: 60, init: { token: x } } } }\n    - { id: b, type: graphql.request, with: { url: \"wss://x.example/graphql\", query: \"subscription { a }\", subscription: {} } }\n",
+    );
+    parse_yaml(&ok).unwrap();
+    let bad = with_steps(
+        "    - { id: a, type: graphql.request, api: github, with: { query: \"subscription { a }\", subscription: { events: 0, seconds: 121, init: 3 } } }\n    - { id: b, type: graphql.request, api: github, with: { query: \"subscription { a }\", subscription: { events: 1001 } }, paginate: { style: relay, page_info: data.a.pageInfo, items: data.a.nodes } }\n",
+    );
+    let found = diagnostics(&bad).join("\n");
+    for expected in [
+        "steps[0].with.subscription.events: 1 to 1000",
+        "steps[0].with.subscription.seconds: 1 to 120",
+        "steps[0].with.subscription.init: an object",
+        "steps[1].with.subscription.events",
+        "steps[1].paginate: a subscription collects events",
+    ] {
+        assert!(found.contains(expected), "{expected} not in {found}");
+    }
+}
+
+#[test]
 fn storage_steps_are_checked() {
     let ok = with_steps(
         "    - { id: a, type: storage.list, storage: backups }\n    - { id: b, type: storage.put, storage: backups, connection: acme, with: { key: \"x/{{ run.id }}.txt\", text: hi, overwrite: false } }\n    - { id: c, type: storage.get, storage: backups, with: { key: k, as: json, max_bytes: 1024 } }\n    - { id: d, type: storage.presign, storage: backups, with: { key: k, method: put, expires: 2h } }\n    - { id: e, type: storage.copy, storage: backups, with: { key: a, to_key: b } }\n    - { id: f, type: storage.head, storage: backups, with: { key: k } }\n    - { id: g, type: storage.delete, storage: backups, with: { key: k } }\n    - { id: h, type: storage.list, storage: backups, with: { limit: \"{{ inputs.n }}\" } }\n    - { id: i, type: storage.put, storage: backups, with: { key: big.zip, from_url: \"{{ steps.d.output.url }}\", headers: { x-a: b } } }\n",

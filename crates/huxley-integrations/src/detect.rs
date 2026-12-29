@@ -593,6 +593,7 @@ mod tests {
             deprecated: false,
             hidden: false,
             pagination: None,
+            graphql: None,
         }
     }
 

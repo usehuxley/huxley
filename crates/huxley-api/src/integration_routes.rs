@@ -90,7 +90,7 @@ async fn org_paths(state: &AppState, orgs: Vec<Uuid>) -> ApiResult<HashMap<Uuid,
 }
 
 /// The integration, checking `permission` at its org (404 if not visible).
-async fn authorize(
+pub(crate) async fn authorize(
     state: &AppState,
     authed: &Authed,
     permission: &str,

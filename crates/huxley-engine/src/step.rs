@@ -154,9 +154,11 @@ impl Engine {
             .and_then(huxley_hwf::duration::parse)
             .unwrap_or(DEFAULT_STEP_TIMEOUT);
         let input = record.input.clone().unwrap_or(Json::Null);
+        // Boxed: `execute` has an arm per step type, and in debug builds
+        // its future is big enough to overflow a 2 MB test stack inline.
         let executed = match tokio::time::timeout(
             timeout,
-            self.execute(step, &input, run_id, run.org_id, &record),
+            Box::pin(self.execute(step, &input, run_id, run.org_id, &record)),
         )
         .await
         {
@@ -268,9 +270,11 @@ impl Engine {
                 self.marketing_process_bounce(org_id, input).await.into()
             }
             Step::AgentGetEvidence(_) => self.agent_get_evidence(org_id, input).await.into(),
-            Step::HttpRequest(_) => crate::pages::request_step(&self.egress, input, false)
-                .await
-                .into(),
+            Step::HttpRequest(_) => {
+                crate::pages::request_step(&self.egress, input, crate::pages::Wire::Http)
+                    .await
+                    .into()
+            }
             Step::GraphqlRequest(_) => match self.graphql_step(run_id, org_id, input).await {
                 Ok(result) => result.into(),
                 Err(e) => Executed::Failed(error("internal", e.to_string())),
@@ -346,6 +350,7 @@ impl Engine {
             Step::Email(_) => self.send_email(org_id, input).await.into(),
             Step::DatasetQuery(_) => self.query_dataset(org_id, input).await.into(),
             Step::ContactFind(_)
+            | Step::ContactGet(_)
             | Step::ContactUpsert(_)
             | Step::CompanyGet(_)
             | Step::CompanyUpdate(_) => self
@@ -372,7 +377,7 @@ impl Engine {
             Step::TimesheetCheck(_) => self.check_timesheets(input).await.into(),
             Step::CsatSurvey(_) => self.csat_survey(org_id, input).await.into(),
             Step::NpsSend(_) => self.nps_send(org_id, input).await.into(),
-            Step::HealthCompute(_) => self.health_compute(org_id).await.into(),
+            Step::HealthCompute(_) => self.health_compute(org_id, input).await.into(),
             Step::SentimentRecord(_) => self.sentiment_record(org_id, input).await.into(),
             Step::TriageOptions(_) => self.triage_options(org_id, input).await.into(),
             Step::TriageApply(_) => self.triage_apply(org_id, input).await.into(),
@@ -420,7 +425,49 @@ impl Engine {
             Step::GrcExpiringEvidence(_) => self.grc_expiring_evidence(org_id, input).await.into(),
             Step::GrcRiskReviews(_) => self.grc_risk_reviews(org_id, input).await.into(),
             Step::GrcPolicyReviews(_) => self.grc_policy_reviews(org_id, input).await.into(),
+            Step::LeadCreate(_)
+            | Step::LeadUpdate(_)
+            | Step::OpportunityCreate(_)
+            | Step::OpportunityUpdate(_)
+            | Step::OpportunityMove(_)
+            | Step::SalesActivityCreate(_)
+            | Step::QuoteGet(_)
+            | Step::QuoteCreateDraft(_)
+            | Step::SalesFollowUps(_)
+            | Step::StorefrontDraftQuote(_) => self
+                .sales_step(step.type_name(), org_id, input)
+                .await
+                .into(),
+            Step::InvoiceRequestSync(_)
+            | Step::InvoiceSubmitForReview(_)
+            | Step::BillingRun(_)
+            | Step::ExpenseRequestSync(_)
+            | Step::ExpenseImportCardTransactions(_)
+            | Step::TeamLeads(_)
+            | Step::ContractGet(_)
+            | Step::ContractUsage(_) => self
+                .finance_step(step.type_name(), org_id, input)
+                .await
+                .into(),
+            Step::MarketingAddToList(_)
+            | Step::MarketingRemoveFromList(_)
+            | Step::CampaignCreate(_)
+            | Step::CampaignUpdateStatus(_)
+            | Step::MarketingScheduleEmail(_)
+            | Step::MarketingEmailRecipients(_)
+            | Step::MarketingOptOut(_) => self
+                .marketing_action(step.type_name(), org_id, input)
+                .await
+                .into(),
             Step::GrcVendorReviews(_) => self.grc_vendor_reviews(org_id, input).await.into(),
+            Step::GrcRequestEvidence(_) => self.grc_request_evidence(org_id, input).await.into(),
+            Step::GrcRequestSignoff(_) => self.grc_request_signoff(org_id, input).await.into(),
+            Step::GrcRequestRiskAcceptance(_) => {
+                self.grc_request_risk_acceptance(org_id, input).await.into()
+            }
+            Step::GrcRequestAttestation(_) => {
+                self.grc_request_attestation(org_id, input).await.into()
+            }
             Step::AdvisoryReviewsDue(_) => self.advisory_reviews_due(org_id).await.into(),
             Step::AdvisoryRecordCheck(_) => self
                 .advisory_record_check(org_id, run_id, input)
@@ -436,6 +483,28 @@ impl Engine {
             Step::SignSend(_) => self.sign_send(org_id, run_id, input).await.into(),
             Step::SignVoid(_) => self.sign_void(org_id, input).await.into(),
             Step::SignGet(_) => self.sign_get(org_id, input).await.into(),
+            // sc-333 slice 6e/6f: one arm (and one boxed future) for them
+            // all, so this function's frame doesn't grow with each.
+            Step::SignRemind(_)
+            | Step::StoryCreate(_)
+            | Step::StoryGet(_)
+            | Step::StoryFind(_)
+            | Step::StoryComment(_)
+            | Step::AdvisoryReviewUpdate(_)
+            | Step::AdvisoryRecommendationConvert(_)
+            | Step::ProjectCreate(_)
+            | Step::ProjectGet(_)
+            | Step::ProjectUpdate(_)
+            | Step::ProjectMilestone(_)
+            | Step::VendorFind(_)
+            | Step::VendorUpsert(_)
+            | Step::SecretRequestCreate(_)
+            | Step::AgentRevokeDevice(_)
+            | Step::AgentQuarantineDevice(_) => {
+                Box::pin(self.later_hook(step.type_name(), org_id, input))
+                    .await
+                    .into()
+            }
             Step::SecretLinkCreate(_) => {
                 self.secret_link_create(run_id, org_id, input).await.into()
             }
@@ -656,7 +725,10 @@ impl Engine {
             }
             // A secret link's URL holds its key: sealed in the history,
             // like a secret's, for the steps that use it (ADR-148).
-            Executed::Done(output) if attempted.step_type == "core.secret_link.create" => {
+            Executed::Done(output)
+                if attempted.step_type == "core.secret_link.create"
+                    || attempted.step_type == "core.secret_request.create" =>
+            {
                 self.record_sealed(&mut tx, org_id, run_id, attempted, &output)
                     .await?;
             }

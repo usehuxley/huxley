@@ -470,3 +470,139 @@ async fn switch_type(pools: &TestPools) -> Uuid {
         .await
         .unwrap()
 }
+
+/// The topology map: devices, links and ghosts for a client, for the people
+/// who may read discovery there; an asset's Network card says what it's
+/// connected to.
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, request by request
+async fn the_topology_map_is_read_by_the_people_who_may() {
+    let Some(s) = setup().await else { return };
+    let client = org(
+        &s.pools,
+        s.provider,
+        huxley_orgs::OrgKind::Client,
+        "Topology client",
+    )
+    .await;
+    let elsewhere = org(
+        &s.pools,
+        s.provider,
+        huxley_orgs::OrgKind::Client,
+        "Other topology client",
+    )
+    .await;
+    let reader = login(
+        &s.app,
+        &user(&s.pools, Some(("read_only", s.provider))).await.1,
+    )
+    .await;
+    let outsider = login(
+        &s.app,
+        &user(&s.pools, Some(("technician", elsewhere))).await.1,
+    )
+    .await;
+    let sw = found(
+        &s.pools,
+        client,
+        "SW-D6",
+        "10.7.0.2",
+        "00:1b:2c:07:00:02",
+        "switch",
+    )
+    .await;
+    let ap = found(
+        &s.pools,
+        client,
+        "AP-D6",
+        "10.7.0.3",
+        "78:45:58:07:00:03",
+        "access_point",
+    )
+    .await;
+    for (b, mac, port) in [
+        (Some(ap), None, "Gi1/0/12"),
+        (None, Some("00:80:77:07:00:99"), "Gi1/0/9"),
+    ] {
+        sqlx::query(
+            "INSERT INTO network_links (id, org_id, a_device, a_port, b_device, b_mac, via, vlan) \
+             VALUES ($1, $2, $3, $4, $5, $6::macaddr, 'fdb', 20)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(client)
+        .bind(sw)
+        .bind(port)
+        .bind(b)
+        .bind(mac)
+        .execute(&s.pools.owner)
+        .await
+        .unwrap();
+    }
+
+    let map = s
+        .ok(
+            &reader,
+            "GET",
+            &format!("/api/v1/discovery/topology?orgId={client}"),
+            None,
+        )
+        .await;
+    let nodes = map["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 3, "{map}");
+    let ghost = nodes.iter().find(|n| n["status"] == "ghost").unwrap();
+    assert_eq!(ghost["id"], "mac:00:80:77:07:00:99");
+    assert_eq!(ghost["mac"], "00:80:77:07:00:99");
+    let links = map["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    let to_ap = links
+        .iter()
+        .find(|l| l["target"] == json!(ap.to_string()))
+        .unwrap();
+    assert_eq!(
+        (
+            to_ap["source"].clone(),
+            to_ap["sourcePort"].clone(),
+            to_ap["vlan"].clone()
+        ),
+        (json!(sw.to_string()), json!("Gi1/0/12"), json!(20))
+    );
+    let (status, _) = s
+        .call(
+            &outsider,
+            "GET",
+            &format!("/api/v1/discovery/topology?orgId={client}"),
+            None,
+        )
+        .await;
+    assert!(!status.is_success(), "{status}");
+
+    // Approved, the access point's Network card says where it's plugged in.
+    let approved = s
+        .ok(
+            &s.owner,
+            "POST",
+            &format!("/api/v1/discovery/devices/{ap}/approve"),
+            Some(json!({})),
+        )
+        .await;
+    let asset_id = approved["assetId"].as_str().unwrap().to_owned();
+    let network = s
+        .ok(
+            &reader,
+            "GET",
+            &format!("/api/v1/assets/{asset_id}/network"),
+            None,
+        )
+        .await;
+    let c = &network["connections"][0];
+    assert_eq!(
+        (
+            c["name"].clone(),
+            c["remotePort"].clone(),
+            c["vlan"].clone(),
+            c["via"].clone()
+        ),
+        (json!("SW-D6"), json!("Gi1/0/12"), json!(20), json!("fdb")),
+        "{network}"
+    );
+}

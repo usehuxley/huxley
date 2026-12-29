@@ -7466,6 +7466,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/discovery/topology': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * An organization's network map (`discovery:read` there): its discovered
+		 *     devices that aren't ignored, the links between them seen in the last 30
+		 *     days, and a node for each MAC a switch reported that no device has yet.
+		 */
+		get: operations['discovery_topology'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dispatch/board': {
 		parameters: {
 			query?: never;
@@ -10211,13 +10232,38 @@ export interface paths {
 		/**
 		 * A GraphQL API's queries and mutations, introspected now through the
 		 *     connection a workflow in the organization would use, each with a
-		 *     template to start from. It calls the API with the connection's
-		 *     credentials, so it needs `workflow:write` there, as a test run would.
-		 *     Never cached: what a schema shows can depend on the connection.
+		 *     template to start from, and its types' fields for autocomplete. It
+		 *     calls the API with the connection's credentials, so it needs
+		 *     `workflow:write` there, as a test run would. What's read is kept in
+		 *     memory for an hour for `cachedOnly`, for this organization and
+		 *     connection only: what a schema shows can depend on both.
 		 */
 		get: operations['read_graphql_schema'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/graphql/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Sends `{ __typename }` through the connection a workflow in the
+		 *     organization would use, as a GraphQL request step with `api` does
+		 *     (credentials, egress policy, persisted queries). It calls the API with
+		 *     the connection's credentials, as a test run could, so it needs
+		 *     `workflow:write` or `connection:manage` there.
+		 */
+		post: operations['test_graphql_api'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -10447,6 +10493,50 @@ export interface paths {
 		 *     later one after rolling back.
 		 */
 		put: operations['set_integration_version'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/{id}/graphql/operations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Makes a GraphQL API's queries and mutations its actions, one each, as
+		 *     an OpenAPI integration's endpoints are (`integration:manage`): its
+		 *     schema is read through a connection of the API's own organization, and
+		 *     the operations are written into its document as the next version.
+		 *     Workflows then call them with `integration.action`, with their
+		 *     variables as inputs. `remove` takes them away again.
+		 */
+		put: operations['set_graphql_operations'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/integrations/{id}/graphql/settings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Changes a GraphQL API's settings (`integration:manage`): its document
+		 *     is imported again with them, as the next version.
+		 */
+		put: operations['set_graphql_settings'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -20345,6 +20435,7 @@ export interface components {
 			body?: components['schemas']['Body'] | null;
 			deprecated: boolean;
 			description?: string | null;
+			graphql?: components['schemas']['GraphqlCall'] | null;
 			/** @description The first tag, for grouping. */
 			group?: string | null;
 			/** @description Hidden by the integration's overlay: not offered, still callable. */
@@ -22347,6 +22438,11 @@ export interface components {
 		};
 		/** @description What network discovery knows of an asset. */
 		AssetNetwork: {
+			/**
+			 * @description What it's connected to (from LLDP, CDP and switches' forwarding
+			 *     tables).
+			 */
+			connections: components['schemas']['DiscoveryConnection'][];
 			/** @description The discovered devices kept as this asset (usually one). */
 			devices: components['schemas']['DiscoveredDevice'][];
 			identifiers: components['schemas']['AssetIdentifier'][];
@@ -22377,6 +22473,11 @@ export interface components {
 			otherName: string;
 			otherStatus: string;
 			otherType: string;
+			/**
+			 * @description Who made it: none for a person, `huxley_discovery` for network
+			 *     discovery (which keeps it up to date and removes it).
+			 */
+			source?: string | null;
 		};
 		AssetRelationshipInput: {
 			kind: string;
@@ -25845,6 +25946,7 @@ export interface components {
 			 *     overlay's `events`.
 			 */
 			events?: Record<string, never> | null;
+			graphql?: components['schemas']['GraphqlProfile'] | null;
 			servers: components['schemas']['Server'][];
 			/** @description Which format it came from: `3.1.0`, `3.0.3`, `2.0`, … */
 			sourceFormat: string;
@@ -26423,6 +26525,28 @@ export interface components {
 			/** @description The device's status (`active` to scan). */
 			status: string;
 		};
+		/** @description One of an asset's connections, for its Network card. */
+		DiscoveryConnection: {
+			/** Format: uuid */
+			assetId?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The device at the other end (none: a MAC no device has yet).
+			 */
+			deviceId?: string | null;
+			/** Format: date-time */
+			lastSeen: string;
+			/** @description This device's port. */
+			localPort?: string | null;
+			/** @description Its name, or the MAC. */
+			name: string;
+			/** @description The other end's port. */
+			remotePort?: string | null;
+			/** @description `lldp`, `cdp` or `fdb`. */
+			via: string;
+			/** Format: int32 */
+			vlan?: number | null;
+		};
 		/** @description How many devices have each status (of those you can see). */
 		DiscoveryCounts: {
 			/** Format: int64 */
@@ -26658,6 +26782,57 @@ export interface components {
 			enabled: boolean;
 			/** Format: uuid */
 			orgId: string;
+		};
+		/** @description An organization's (or one site's) map. */
+		DiscoveryTopology: {
+			links: components['schemas']['DiscoveryTopologyLink'][];
+			nodes: components['schemas']['DiscoveryTopologyNode'][];
+			/** @description The organization's sites with devices, to pick from. */
+			sites: components['schemas']['DiscoveryTopologySite'][];
+			/** @description More devices than the map shows. */
+			truncated: boolean;
+		};
+		/** @description A link on the map: `source`'s port to `target`. */
+		DiscoveryTopologyLink: {
+			/** Format: uuid */
+			id: string;
+			/** Format: date-time */
+			lastSeen: string;
+			source: string;
+			sourcePort?: string | null;
+			target: string;
+			targetPort?: string | null;
+			/** @description `lldp`, `cdp` or `fdb`. */
+			via: string;
+			/** Format: int32 */
+			vlan?: number | null;
+		};
+		/** @description A device on the map, or a MAC no device has yet (a ghost). */
+		DiscoveryTopologyNode: {
+			/** Format: uuid */
+			assetId?: string | null;
+			/** Format: uuid */
+			deviceId?: string | null;
+			/** @description The device's id, or `mac:<mac>` for a ghost. */
+			id: string;
+			ip?: string | null;
+			mac?: string | null;
+			name: string;
+			/** @description `new`, `approved`, `ignored`, `managed`, or `ghost`. */
+			status: string;
+			/**
+			 * @description The asset's type when it's kept as one, else the suggested type
+			 *     (`unknown_device` for a ghost).
+			 */
+			typeKey: string;
+			typeName?: string | null;
+			vendor?: string | null;
+		};
+		/** @description A site that has discovered devices. */
+		DiscoveryTopologySite: {
+			/** Format: uuid */
+			id: string;
+			name: string;
 		};
 		DisqualifyRequest: {
 			reason: string;
@@ -28301,6 +28476,8 @@ export interface components {
 			name: string;
 			/** Format: uuid */
 			orgId: string;
+			/** @description Send automatic persisted queries (a query's hash first). */
+			persistedQueries?: boolean;
 			/** @description The API's endpoint, e.g. `https://api.example.com/graphql`. */
 			url: string;
 		};
@@ -28343,11 +28520,27 @@ export interface components {
 					/** @enum {string} */
 					type: 'oauth2';
 			  };
+		/**
+		 * @description What a GraphQL API's action sends (`Action::graphql`): the query, and
+		 *     which operation in it. The action's inputs are its variables.
+		 */
+		GraphqlCall: {
+			kind: components['schemas']['GraphqlOperationKind'];
+			operationName?: string | null;
+			query: string;
+		};
 		/** @description One root field: a query or a mutation. */
 		GraphqlOperation: {
 			args: components['schemas']['GraphqlArgument'][];
 			description?: string | null;
 			name: string;
+			/** @description A JSON schema of the template's response, `{ data: { <name>: … } }`. */
+			output: Record<string, never>;
+			/**
+			 * @description For a Relay connection with an `after` argument: how to follow its
+			 *     pages (`style: relay`).
+			 */
+			paginate?: Record<string, never> | null;
 			/** @description What it returns, in GraphQL notation, e.g. `[Issue!]!`. */
 			returns: string;
 			/**
@@ -28358,17 +28551,112 @@ export interface components {
 			/** @description The template's variables: each argument, `null` to fill in. */
 			variables: Record<string, never>;
 		};
-		/** @description A schema's operations, for the editor. */
+		/**
+		 * @description Whether an operation reads or changes things.
+		 * @enum {string}
+		 */
+		GraphqlOperationKind: 'query' | 'mutation';
+		/** @description Which operations become actions. */
+		GraphqlOperationsRequest: {
+			/**
+			 * Format: int32
+			 * @description The version the change was made against: if the integration has
+			 *     moved on since, nothing is applied (409).
+			 */
+			baseVersion?: number | null;
+			/**
+			 * @description Read the schema through this connection (a key); default the
+			 *     nearest one the API's own organization can use.
+			 */
+			connection?: string | null;
+			/**
+			 * @description Only these: a query's name, or `mutation.<name>`. Default all (up
+			 *     to 2,000).
+			 */
+			only?: string[] | null;
+			/** @description Take every action away instead. */
+			remove?: boolean;
+		};
+		/** @description How a GraphQL API's requests are sent (`Definition::graphql`). */
+		GraphqlProfile: {
+			/**
+			 * @description Automatic persisted queries (sc-375): each request first sends only
+			 *     the query's SHA-256 hash, and the query itself only when the server
+			 *     hasn't seen it yet (Apollo's `persistedQuery` extension).
+			 */
+			persistedQueries?: boolean;
+		};
+		/**
+		 * @description A schema's operations, for the editor, and its object types' fields
+		 *     for autocomplete.
+		 */
 		GraphqlSchema: {
 			/**
 			 * Format: uuid
 			 * @description The connection it was read through.
 			 */
 			connectionId: string;
+			mutationType?: string | null;
 			mutations: components['schemas']['GraphqlOperation'][];
 			queries: components['schemas']['GraphqlOperation'][];
-			/** @description More operations than were kept. */
+			/** @description The root types' names. */
+			queryType?: string | null;
+			/** @description When it was read from the API (RFC 3339). */
+			readAt: string;
+			subscriptionType?: string | null;
+			/** @description More operations (or types) than were kept. */
 			truncated: boolean;
+			/**
+			 * @description Each object and interface type's fields, by name, with their types
+			 *     in GraphQL notation (`{ Issue: { id: "ID!", labels: "[Label]" } }`):
+			 *     what a query's selection gives, for `output.data` autocomplete.
+			 */
+			types: Record<string, never>;
+		};
+		/** @description A GraphQL API's settings. */
+		GraphqlSettingsRequest: {
+			/**
+			 * Format: int32
+			 * @description The version the change was made against: if the integration has
+			 *     moved on since, nothing is applied (409).
+			 */
+			baseVersion?: number | null;
+			/**
+			 * @description Send automatic persisted queries: a query's SHA-256 hash first,
+			 *     and the query itself only when the server hasn't seen it.
+			 */
+			persistedQueries: boolean;
+		};
+		/** @description Which connection to test. */
+		GraphqlTestRequest: {
+			/** @description The GraphQL API's integration key. */
+			api: string;
+			/** @description A connection key; default the nearest the organization can use. */
+			connection?: string | null;
+			/**
+			 * Format: uuid
+			 * @description The organization whose workflows would call it.
+			 */
+			orgId: string;
+		};
+		/** @description How a test went. */
+		GraphqlTestResult: {
+			/**
+			 * Format: uuid
+			 * @description The connection it went through.
+			 */
+			connectionId?: string | null;
+			/**
+			 * @description Why not: the error's kind (`egress`, `auth`, `graphql`, …) and
+			 *     message.
+			 */
+			kind?: string | null;
+			message?: string | null;
+			/** Format: int64 */
+			millis?: number | null;
+			ok: boolean;
+			/** @description The query type's name the API answered with, e.g. `Query`. */
+			typename?: string | null;
 		};
 		GrcVendor: {
 			criticality: components['schemas']['GrcVendorCriticality'];
@@ -55555,6 +55843,38 @@ export interface operations {
 			};
 		};
 	};
+	discovery_topology: {
+		parameters: {
+			query: {
+				/** @description The organization (a client) to map. */
+				orgId: string;
+				/** @description Only one of its sites. */
+				siteId?: string | null;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DiscoveryTopology'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	dispatch_board: {
 		parameters: {
 			query: {
@@ -60867,6 +61187,11 @@ export interface operations {
 				api: string;
 				/** @description A connection key; default the nearest the organization can use. */
 				connection?: string;
+				/**
+				 * @description Don't call the API: the schema last read for this organization
+				 *     through that connection, if it's still kept (404 otherwise).
+				 */
+				cachedOnly?: boolean;
 			};
 			header?: never;
 			path?: never;
@@ -60882,12 +61207,43 @@ export interface operations {
 					'application/json': components['schemas']['GraphqlSchema'];
 				};
 			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
 			422: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	test_graphql_api: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlTestRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['GraphqlTestResult'];
 				};
 			};
 		};
@@ -61234,6 +61590,104 @@ export interface operations {
 				};
 			};
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_graphql_operations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlOperationsRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	set_graphql_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['GraphqlSettingsRequest'];
+			};
+		};
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['IntegrationDetail'];
+				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};

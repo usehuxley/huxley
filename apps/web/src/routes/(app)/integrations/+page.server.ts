@@ -314,7 +314,8 @@ export const actions: Actions = {
 				url,
 				key: key || null,
 				description: description || null,
-				auth: graphqlAuth(form)
+				auth: graphqlAuth(form),
+				persistedQueries: form.get('persistedQueries') === 'on'
 			}
 		});
 		if (!data) {

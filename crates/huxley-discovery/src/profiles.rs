@@ -23,19 +23,28 @@ use uuid::Uuid;
 use crate::reconcile::CreateMissing;
 use crate::{DiscoveryError, DiscoveryResult};
 
-/// The methods a profile may use today (the multicast probes come with
-/// their slice).
-pub const METHODS: [Method; 5] = [
+/// The methods a profile may use.
+pub const METHODS: [Method; 8] = [
     Method::Neighbours,
     Method::Nudge,
     Method::Icmp,
     Method::Tcp,
+    Method::Mdns,
+    Method::Ssdp,
+    Method::Netbios,
     Method::Snmp,
 ];
 /// The methods a new profile uses when it names none (SNMP needs
 /// credentials, so it's added by choice).
-pub const DEFAULT_METHODS: [Method; 4] =
-    [Method::Neighbours, Method::Nudge, Method::Icmp, Method::Tcp];
+pub const DEFAULT_METHODS: [Method; 7] = [
+    Method::Neighbours,
+    Method::Nudge,
+    Method::Icmp,
+    Method::Tcp,
+    Method::Mdns,
+    Method::Ssdp,
+    Method::Netbios,
+];
 /// Collectors one profile may list.
 pub const MAX_COLLECTORS: usize = 8;
 /// A collector is online when it checked in this recently.
@@ -252,7 +261,7 @@ fn methods(given: &[String]) -> DiscoveryResult<Vec<String>> {
             .find(|m| m.as_str() == text.trim())
             .ok_or_else(|| {
                 invalid(format!(
-                    "{text:?} isn't a method a profile can use: neighbours, nudge, icmp, tcp or snmp"
+                    "{text:?} isn't a method a profile can use: neighbours, nudge, icmp, tcp, mdns, ssdp, netbios or snmp"
                 ))
             })?;
         if !out.contains(&m.as_str().to_owned()) {
@@ -728,7 +737,18 @@ mod tests {
         let c = check(&input()).unwrap();
         assert_eq!(c.name, "Head office");
         assert_eq!(c.ranges, ["192.168.10.0/24", "10.0.0.7/32"]);
-        assert_eq!(c.methods, ["neighbours", "nudge", "icmp", "tcp"]);
+        assert_eq!(
+            c.methods,
+            [
+                "neighbours",
+                "nudge",
+                "icmp",
+                "tcp",
+                "mdns",
+                "ssdp",
+                "netbios"
+            ]
+        );
         assert_eq!(
             (c.rate_pps, c.max_duration_secs, c.pickup_secs),
             (25, 900, 120)

@@ -199,7 +199,7 @@ impl Engine {
         }
     }
 
-    async fn create_ticket(
+    pub(crate) async fn create_ticket(
         &self,
         target: Uuid,
         subtree: &[Uuid],

@@ -276,6 +276,12 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.headers', label: 'Headers', kind: 'json', hint: 'An object' },
 			{ path: 'with.allow_errors', label: 'Keep going when it returns errors', kind: 'boolean' },
 			{
+				path: 'with.subscription',
+				label: 'Subscription',
+				kind: 'json',
+				hint: '{ "events": 1, "seconds": 30 } listens over a WebSocket until either; not with Follow pages'
+			},
+			{
 				path: 'paginate',
 				label: 'Follow pages',
 				kind: 'json',
@@ -382,6 +388,25 @@ export const STEPS: StepSpec[] = [
 			},
 			{ path: 'with.org_id', label: 'Only this organization', kind: 'expression' }
 		]
+	},
+	{
+		type: 'core.contact.get',
+		label: 'Get a contact',
+		description: 'Read a contact: their name, email, phones and companies.',
+		group: 'Data',
+		module: 'crm',
+		template: { with: { contact_id: '' } },
+		fields: [
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'The contact’s ID' }
+		]
+	},
+	{
+		type: 'core.team.leads',
+		label: 'Find someone’s team leads',
+		description: 'The leads of a person’s teams, as recipients.',
+		group: 'Data',
+		template: { with: { user_id: '' } },
+		fields: [{ path: 'with.user_id', label: 'Person', kind: 'expression', hint: 'A user’s ID' }]
 	},
 	{
 		type: 'core.contact.upsert',
@@ -717,7 +742,37 @@ export const STEPS: StepSpec[] = [
 					{ value: 'macos', label: 'macOS' },
 					{ value: 'linux', label: 'Linux' }
 				]
+			},
+			{
+				path: 'with.offline_minutes',
+				label: 'Not seen for (minutes)',
+				kind: 'expression',
+				hint: 'Only devices that haven’t checked in for this long'
 			}
+		]
+	},
+	{
+		type: 'core.agent.revoke_device',
+		label: 'Revoke a device',
+		description:
+			'Stop trusting a Huxley Agent device, e.g. after a security alert; it must enrol again to come back.',
+		group: 'Actions',
+		template: { with: { device_id: '' } },
+		fields: [
+			{ path: 'with.device_id', label: 'Device', kind: 'expression', hint: 'The device’s ID' },
+			{ path: 'with.reason', label: 'Reason', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.agent.quarantine_device',
+		label: 'Quarantine a device',
+		description:
+			'Stop a Huxley Agent device until staff approve it again, e.g. while a security alert is looked at.',
+		group: 'Actions',
+		template: { with: { device_id: '' } },
+		fields: [
+			{ path: 'with.device_id', label: 'Device', kind: 'expression', hint: 'The device’s ID' },
+			{ path: 'with.reason', label: 'Reason', kind: 'expression' }
 		]
 	},
 	{
@@ -1033,6 +1088,103 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.story.create',
+		label: 'Create a story',
+		description: 'Add a Development story, for example from a bug ticket.',
+		group: 'Actions',
+		module: 'development',
+		template: { with: { title: '' } },
+		fields: [
+			{ path: 'with.title', label: 'Title', kind: 'expression' },
+			{ path: 'with.description', label: 'Description (Markdown)', kind: 'expression', lines: 4 },
+			{ path: 'with.story_type', label: 'Type', kind: 'expression', hint: 'feature, bug or chore' },
+			{
+				path: 'with.state_id',
+				label: 'State',
+				kind: 'expression',
+				hint: 'A state’s ID (default: the first not-started one)'
+			},
+			{ path: 'with.epic_id', label: 'Epic', kind: 'expression', hint: 'An epic’s ID' },
+			{
+				path: 'with.iteration_id',
+				label: 'Iteration',
+				kind: 'expression',
+				hint: 'An iteration’s ID'
+			},
+			{ path: 'with.owner_ids', label: 'Owners', kind: 'expression', hint: 'A list of user IDs' },
+			{ path: 'with.label_ids', label: 'Labels', kind: 'expression', hint: 'A list of label IDs' },
+			{ path: 'with.estimate', label: 'Estimate', kind: 'expression', hint: 'Points' },
+			{ path: 'with.deadline', label: 'Deadline', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.billable', label: 'Billable', kind: 'expression', hint: 'true or false' },
+			{ path: 'with.org_id', label: 'Organization', kind: 'expression', hint: 'Default: the run’s' }
+		]
+	},
+	{
+		type: 'core.story.get',
+		label: 'Get a story',
+		description: 'A Development story by its ID or number (DEV-42).',
+		group: 'Data',
+		module: 'development',
+		template: { with: { story_id: '' } },
+		fields: [
+			{ path: 'with.story_id', label: 'Story', kind: 'expression', hint: 'The story’s ID' },
+			{
+				path: 'with.number',
+				label: 'Number',
+				kind: 'expression',
+				hint: '42 or DEV-42, instead of the ID'
+			}
+		]
+	},
+	{
+		type: 'core.story.find',
+		label: 'Find stories',
+		description: 'Development stories by title words, state, epic, iteration, owner or label.',
+		group: 'Data',
+		module: 'development',
+		template: { with: { search: '' } },
+		fields: [
+			{
+				path: 'with.search',
+				label: 'Search',
+				kind: 'expression',
+				hint: 'Title words, or a number'
+			},
+			{ path: 'with.state_id', label: 'State', kind: 'expression', hint: 'A state’s ID' },
+			{ path: 'with.epic_id', label: 'Epic', kind: 'expression', hint: 'An epic’s ID' },
+			{
+				path: 'with.iteration_id',
+				label: 'Iteration',
+				kind: 'expression',
+				hint: 'An iteration’s ID'
+			},
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.label_id', label: 'Label', kind: 'expression', hint: 'A label’s ID' },
+			{ path: 'with.story_type', label: 'Type', kind: 'expression', hint: 'feature, bug or chore' },
+			{
+				path: 'with.archived',
+				label: 'Archived',
+				kind: 'expression',
+				hint: 'true for archived ones only'
+			},
+			{ path: 'with.limit', label: 'At most', kind: 'expression', hint: 'Default 100, at most 500' }
+		]
+	},
+	{
+		type: 'core.story.comment',
+		label: 'Comment on a story',
+		description: 'Add a comment to a Development story, telling the people mentioned.',
+		group: 'Actions',
+		module: 'development',
+		template: { with: { story_id: '{{ trigger.subject_id }}', body: '' } },
+		fields: [
+			{ path: 'with.story_id', label: 'Story', kind: 'expression', hint: 'The story’s ID' },
+			{ path: 'with.body', label: 'Comment (Markdown)', kind: 'expression', lines: 4 },
+			{ path: 'with.mentions', label: 'Tell', kind: 'expression', hint: 'A list of user IDs' },
+			{ path: 'with.parent_id', label: 'Reply to', kind: 'expression', hint: 'A comment’s ID' }
+		]
+	},
+	{
 		type: 'core.sales_order.from_quote',
 		label: 'Make the sales order',
 		description:
@@ -1169,6 +1321,51 @@ export const STEPS: StepSpec[] = [
 				hint: '0 to 365'
 			},
 			{ path: 'with.notes', label: 'Notes', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.contract.get',
+		label: 'Get an agreement',
+		description: 'Read an agreement: its status, term, allowances and lines.',
+		group: 'Data',
+		module: 'contracts',
+		template: { with: { agreement_id: '' } },
+		fields: [
+			{
+				path: 'with.agreement_id',
+				label: 'Agreement',
+				kind: 'expression',
+				hint: 'The agreement’s ID'
+			}
+		]
+	},
+	{
+		type: 'core.contract.usage',
+		label: 'Agreement usage',
+		description: 'The time that fell under an agreement in a period, and its totals.',
+		group: 'Data',
+		module: 'contracts',
+		template: { with: { agreement_id: '' } },
+		fields: [
+			{
+				path: 'with.agreement_id',
+				label: 'Agreement',
+				kind: 'expression',
+				hint: 'The agreement’s ID'
+			},
+			{
+				path: 'with.from',
+				label: 'From',
+				kind: 'expression',
+				hint: 'YYYY-MM-DD (default: the start of this month)'
+			},
+			{ path: 'with.to', label: 'To', kind: 'expression', hint: 'YYYY-MM-DD (default: today)' },
+			{
+				path: 'with.approved_only',
+				label: 'Only approved time',
+				kind: 'expression',
+				hint: 'true or false'
+			}
 		]
 	},
 	{
@@ -1384,6 +1581,57 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.billing.run',
+		label: 'Run billing',
+		description: 'Draft invoices for what’s billable in a period.',
+		group: 'Actions',
+		module: 'billing',
+		template: { with: {} },
+		fields: [
+			{
+				path: 'with.from',
+				label: 'From',
+				kind: 'expression',
+				hint: 'YYYY-MM-DD (default: the start of this month)'
+			},
+			{ path: 'with.to', label: 'To', kind: 'expression', hint: 'YYYY-MM-DD (default: today)' },
+			{
+				path: 'with.client_ids',
+				label: 'Only these clients',
+				kind: 'list',
+				hint: 'Organization IDs'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Provider',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
+		type: 'core.invoice.submit_for_review',
+		label: 'Submit an invoice for review',
+		description: 'Send a draft invoice to its review workflow.',
+		group: 'Actions',
+		module: 'billing',
+		template: { with: { invoice_id: '' } },
+		fields: [
+			{ path: 'with.invoice_id', label: 'Invoice', kind: 'expression', hint: 'The invoice’s ID' }
+		]
+	},
+	{
+		type: 'core.invoice.request_sync',
+		label: 'Send an invoice to accounting',
+		description: 'Sync an approved invoice to the accounting system.',
+		group: 'Actions',
+		module: 'billing',
+		template: { with: { invoice_id: '' } },
+		fields: [
+			{ path: 'with.invoice_id', label: 'Invoice', kind: 'expression', hint: 'The invoice’s ID' }
+		]
+	},
+	{
 		type: 'core.expense.read_receipt',
 		label: "Read an expense's receipt",
 		description:
@@ -1440,6 +1688,45 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.expense.request_sync',
+		label: 'Send an expense report to accounting',
+		description:
+			'Send an approved expense report to the accounting system as a bill to the person.',
+		group: 'Actions',
+		module: 'expenses',
+		template: { with: { report_id: '' } },
+		fields: [
+			{
+				path: 'with.report_id',
+				label: 'Report',
+				kind: 'expression',
+				hint: 'The expense report’s ID'
+			}
+		]
+	},
+	{
+		type: 'core.expense.import_card_transactions',
+		label: 'Import card charges',
+		description: 'Import company card transactions, for example from a bank integration.',
+		group: 'Actions',
+		module: 'expenses',
+		template: { with: { rows: [] } },
+		fields: [
+			{
+				path: 'with.rows',
+				label: 'Charges',
+				kind: 'json',
+				hint: 'A list of { posted_on, description, amount, merchant, currency, card_last4, external_id, user_id }'
+			},
+			{
+				path: 'with.org_id',
+				label: 'MSP',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
 		type: 'core.purchase_order.decide',
 		label: 'Decide a purchase order',
 		description:
@@ -1478,6 +1765,62 @@ export const STEPS: StepSpec[] = [
 				label: 'Organization',
 				kind: 'expression',
 				hint: 'Default: the run’s organization'
+			}
+		]
+	},
+	{
+		type: 'core.vendor.find',
+		label: 'Find vendors',
+		description: 'Vendors in the directory by name, or those a client uses.',
+		group: 'Data',
+		module: 'inventory',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression', hint: 'Exact, ignoring case' },
+			{ path: 'with.q', label: 'Name contains', kind: 'expression' },
+			{
+				path: 'with.client_id',
+				label: 'Used by client',
+				kind: 'expression',
+				hint: 'A client’s ID'
+			},
+			{
+				path: 'with.include_inactive',
+				label: 'Include inactive',
+				kind: 'expression',
+				hint: 'true or false'
+			}
+		]
+	},
+	{
+		type: 'core.vendor.upsert',
+		label: 'Add or update a vendor',
+		description:
+			'Add a vendor to the provider’s directory, or update the one with this name; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'inventory',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{ path: 'with.account_number', label: 'Account number', kind: 'expression' },
+			{ path: 'with.email', label: 'Email', kind: 'expression' },
+			{ path: 'with.phone', label: 'Phone', kind: 'expression' },
+			{ path: 'with.website', label: 'Website', kind: 'expression' },
+			{ path: 'with.address', label: 'Address', kind: 'expression', lines: 3 },
+			{
+				path: 'with.currency',
+				label: 'Currency',
+				kind: 'expression',
+				hint: 'Three letters, e.g. USD'
+			},
+			{ path: 'with.payment_terms', label: 'Payment terms', kind: 'expression' },
+			{ path: 'with.notes', label: 'Notes', kind: 'expression', lines: 3 },
+			{ path: 'with.active', label: 'Active', kind: 'expression', hint: 'true or false' },
+			{
+				path: 'with.client_id',
+				label: 'Used by client',
+				kind: 'expression',
+				hint: 'A client’s ID: marks it as using the vendor'
 			}
 		]
 	},
@@ -1581,6 +1924,22 @@ export const STEPS: StepSpec[] = [
 		]
 	},
 	{
+		type: 'core.storefront.draft_quote',
+		label: 'Draft a storefront quote',
+		description: 'Draft the quote for a storefront request that reached sales.',
+		group: 'Actions',
+		module: 'storefront',
+		template: { with: { request_id: '' } },
+		fields: [
+			{
+				path: 'with.request_id',
+				label: 'Request',
+				kind: 'expression',
+				hint: 'The storefront request’s ID'
+			}
+		]
+	},
+	{
 		type: 'core.grc.record_test',
 		label: 'Record a control test',
 		description:
@@ -1636,6 +1995,77 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.days', label: 'Days ahead', kind: 'expression' }]
 	},
 	{
+		type: 'core.grc.request_evidence',
+		label: 'Ask for evidence',
+		description: 'Ask a client for evidence of a control, in their portal.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { program_id: '', control_id: '', title: '' } },
+		fields: [
+			{ path: 'with.program_id', label: 'Program', kind: 'expression', hint: 'The program’s ID' },
+			{ path: 'with.control_id', label: 'Control', kind: 'expression', hint: 'The control’s ID' },
+			{ path: 'with.title', label: 'What you need', kind: 'expression' },
+			{ path: 'with.instructions', label: 'Instructions', kind: 'expression', lines: 3 },
+			{
+				path: 'with.contact_id',
+				label: 'Ask',
+				kind: 'expression',
+				hint: 'A contact’s ID (empty: any client approver or admin)'
+			},
+			{ path: 'with.due_on', label: 'Due', kind: 'expression', hint: 'YYYY-MM-DD' }
+		]
+	},
+	{
+		type: 'core.grc.request_signoff',
+		label: 'Ask for a sign-off',
+		description: 'Ask a client to sign off a program’s control matrix.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { program_id: '' } },
+		fields: [
+			{ path: 'with.program_id', label: 'Program', kind: 'expression', hint: 'The program’s ID' }
+		]
+	},
+	{
+		type: 'core.grc.request_risk_acceptance',
+		label: 'Ask to accept a risk',
+		description: 'Ask a client contact to accept a risk.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { risk_id: '', contact_id: '', statement: '', expires_on: '' } },
+		fields: [
+			{ path: 'with.risk_id', label: 'Risk', kind: 'expression', hint: 'The risk’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'The contact’s ID' },
+			{
+				path: 'with.statement',
+				label: 'What they accept',
+				kind: 'expression',
+				lines: 3,
+				hint: 'The risk and what not fixing it means, in business terms'
+			},
+			{ path: 'with.expires_on', label: 'Expires on', kind: 'expression', hint: 'YYYY-MM-DD' }
+		]
+	},
+	{
+		type: 'core.grc.request_attestation',
+		label: 'Ask to read a policy',
+		description: 'Ask client contacts and staff to read a published policy and confirm it.',
+		group: 'Actions',
+		module: 'grc',
+		template: { with: { policy_id: '', all_portal_contacts: true } },
+		fields: [
+			{ path: 'with.policy_id', label: 'Policy', kind: 'expression', hint: 'The policy’s ID' },
+			{ path: 'with.contact_ids', label: 'Contacts', kind: 'list', hint: 'Contact IDs' },
+			{
+				path: 'with.all_portal_contacts',
+				label: 'Every contact with portal access',
+				kind: 'boolean'
+			},
+			{ path: 'with.user_ids', label: 'Staff', kind: 'list', hint: 'User IDs' },
+			{ path: 'with.team_ids', label: 'Teams', kind: 'list', hint: 'Team IDs' }
+		]
+	},
+	{
 		type: 'core.advisory.record_check',
 		label: 'Record a standards check',
 		description:
@@ -1662,6 +2092,73 @@ export const STEPS: StepSpec[] = [
 		fields: []
 	},
 	{
+		type: 'core.advisory.review.update',
+		label: 'Update a business review',
+		description:
+			'Change a business review’s owner, dates, meeting, summary or notes; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'advisory',
+		template: { with: { review_id: '{{ trigger.subject_id }}' } },
+		fields: [
+			{ path: 'with.review_id', label: 'Review', kind: 'expression', hint: 'The review’s ID' },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.title', label: 'Title', kind: 'expression' },
+			{ path: 'with.due_on', label: 'Due', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{
+				path: 'with.meeting_at',
+				label: 'Meeting',
+				kind: 'expression',
+				hint: 'Date and time, RFC 3339'
+			},
+			{ path: 'with.location', label: 'Location', kind: 'expression' },
+			{ path: 'with.summary', label: 'Summary', kind: 'expression', lines: 3 },
+			{ path: 'with.talking_points', label: 'Talking points', kind: 'expression', lines: 3 },
+			{ path: 'with.notes', label: 'Notes', kind: 'expression', lines: 3 },
+			{
+				path: 'with.shared',
+				label: 'Shared with the client',
+				kind: 'expression',
+				hint: 'true or false'
+			},
+			{ path: 'with.period_start', label: 'Period start', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.period_end', label: 'Period end', kind: 'expression', hint: 'YYYY-MM-DD' }
+		]
+	},
+	{
+		type: 'core.advisory.recommendation.convert',
+		label: 'Turn a recommendation into work',
+		description: 'Make an approved recommendation into a ticket, a project or an opportunity.',
+		group: 'Actions',
+		module: 'advisory',
+		template: { with: { recommendation_id: '', into: 'ticket' } },
+		fields: [
+			{
+				path: 'with.recommendation_id',
+				label: 'Recommendation',
+				kind: 'expression',
+				hint: 'The recommendation’s ID'
+			},
+			{
+				path: 'with.into',
+				label: 'Into',
+				kind: 'expression',
+				hint: 'ticket, project or opportunity'
+			},
+			{
+				path: 'with.template_id',
+				label: 'Project template',
+				kind: 'expression',
+				hint: 'A template’s ID (projects only)'
+			},
+			{
+				path: 'with.start_on',
+				label: 'Project start',
+				kind: 'expression',
+				hint: 'YYYY-MM-DD (default today)'
+			}
+		]
+	},
+	{
 		type: 'core.sales.log_email',
 		label: 'Log a sales email',
 		description:
@@ -1670,6 +2167,278 @@ export const STEPS: StepSpec[] = [
 		module: 'sales',
 		template: { with: { email_id: '{{ inputs.email_id }}' } },
 		fields: [{ path: 'with.email_id', label: 'Email', kind: 'expression' }]
+	},
+	{
+		type: 'core.lead.create',
+		label: 'Capture a lead',
+		description: 'Add a sales lead.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { company_name: '' } },
+		fields: [
+			{ path: 'with.company_name', label: 'Company', kind: 'expression' },
+			{ path: 'with.first_name', label: 'First name', kind: 'expression' },
+			{ path: 'with.last_name', label: 'Last name', kind: 'expression' },
+			{ path: 'with.email', label: 'Email', kind: 'expression' },
+			{ path: 'with.phone', label: 'Phone', kind: 'expression' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{ path: 'with.notes', label: 'Notes', kind: 'expression', lines: 3 },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			},
+			{ path: 'with.status', label: 'Status', kind: 'expression', hint: 'new or working' },
+			{ path: 'with.org_id', label: 'Organization', kind: 'expression', hint: 'Default: the run’s' }
+		]
+	},
+	{
+		type: 'core.lead.update',
+		label: 'Update a lead',
+		description: 'Change a sales lead; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { lead_id: '' } },
+		fields: [
+			{ path: 'with.lead_id', label: 'Lead', kind: 'expression', hint: 'The lead’s ID' },
+			{ path: 'with.company_name', label: 'Company', kind: 'expression' },
+			{ path: 'with.first_name', label: 'First name', kind: 'expression' },
+			{ path: 'with.last_name', label: 'Last name', kind: 'expression' },
+			{ path: 'with.email', label: 'Email', kind: 'expression' },
+			{ path: 'with.phone', label: 'Phone', kind: 'expression' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{ path: 'with.notes', label: 'Notes', kind: 'expression', lines: 3 },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			},
+			{ path: 'with.status', label: 'Status', kind: 'expression', hint: 'new or working' }
+		]
+	},
+	{
+		type: 'core.opportunity.create',
+		label: 'Open an opportunity',
+		description: 'Open a sales opportunity for a client.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{
+				path: 'with.stage_id',
+				label: 'Stage',
+				kind: 'expression',
+				hint: 'A stage’s ID (default: the first open stage)'
+			},
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.amount', label: 'One-time value', kind: 'expression' },
+			{ path: 'with.recurring', label: 'Monthly value', kind: 'expression' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{
+				path: 'with.probability',
+				label: 'Chance of winning %',
+				kind: 'expression',
+				hint: 'Overrides the stage’s'
+			},
+			{ path: 'with.close_date', label: 'Close date', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{
+				path: 'with.forecast',
+				label: 'Forecast',
+				kind: 'expression',
+				hint: 'pipeline, best_case, commit or omitted'
+			},
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Client',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
+		type: 'core.opportunity.update',
+		label: 'Update an opportunity',
+		description: 'Change an opportunity’s details; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { opportunity_id: '' } },
+		fields: [
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'The opportunity’s ID'
+			},
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.amount', label: 'One-time value', kind: 'expression' },
+			{ path: 'with.recurring', label: 'Monthly value', kind: 'expression' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{
+				path: 'with.probability',
+				label: 'Chance of winning %',
+				kind: 'expression',
+				hint: 'Overrides the stage’s'
+			},
+			{ path: 'with.close_date', label: 'Close date', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{
+				path: 'with.forecast',
+				label: 'Forecast',
+				kind: 'expression',
+				hint: 'pipeline, best_case, commit or omitted'
+			},
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.source', label: 'Source', kind: 'expression' },
+			{
+				path: 'with.campaign_id',
+				label: 'Campaign',
+				kind: 'expression',
+				hint: 'A marketing campaign’s ID'
+			}
+		]
+	},
+	{
+		type: 'core.opportunity.move',
+		label: 'Move an opportunity',
+		description: 'Move an opportunity to another stage; won or lost closes it.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { opportunity_id: '', stage: '' } },
+		fields: [
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'The opportunity’s ID'
+			},
+			{ path: 'with.stage', label: 'Stage', kind: 'expression', hint: 'Its name' },
+			{ path: 'with.stage_id', label: 'Stage ID', kind: 'expression', hint: 'Instead of the name' },
+			{
+				path: 'with.reason_id',
+				label: 'Reason',
+				kind: 'expression',
+				hint: 'A win or loss reason’s ID'
+			},
+			{ path: 'with.reason_note', label: 'Reason note', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.sales.activity.create',
+		label: 'Add a sales activity',
+		description: 'Add a task, call, meeting or note to a lead, opportunity, quote or contact.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { kind: 'task', subject: '' } },
+		fields: [
+			{ path: 'with.kind', label: 'Kind', kind: 'expression', hint: 'task, call, meeting or note' },
+			{ path: 'with.subject', label: 'Subject', kind: 'expression' },
+			{ path: 'with.body', label: 'Details', kind: 'expression', lines: 3 },
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'An opportunity’s ID'
+			},
+			{ path: 'with.lead_id', label: 'Lead', kind: 'expression', hint: 'A lead’s ID' },
+			{ path: 'with.quote_id', label: 'Quote', kind: 'expression', hint: 'A quote’s ID' },
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.owner_id', label: 'For', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.due_at', label: 'Due', kind: 'expression', hint: 'An RFC 3339 time' },
+			{ path: 'with.starts_at', label: 'Starts', kind: 'expression', hint: 'An RFC 3339 time' },
+			{ path: 'with.ends_at', label: 'Ends', kind: 'expression', hint: 'An RFC 3339 time' },
+			{ path: 'with.duration_minutes', label: 'Minutes', kind: 'expression' },
+			{ path: 'with.outcome', label: 'How it went', kind: 'expression' },
+			{ path: 'with.location', label: 'Where', kind: 'expression' },
+			{ path: 'with.done', label: 'It’s happened', kind: 'expression', hint: 'true or false' }
+		]
+	},
+	{
+		type: 'core.quote.get',
+		label: 'Get a quote',
+		description: 'Read a quote, with its lines and totals.',
+		group: 'Data',
+		module: 'sales',
+		template: { with: { quote_id: '' } },
+		fields: [{ path: 'with.quote_id', label: 'Quote', kind: 'expression', hint: 'The quote’s ID' }]
+	},
+	{
+		type: 'core.quote.create_draft',
+		label: 'Draft a quote',
+		description: 'Draft a quote for people to review and send.',
+		group: 'Actions',
+		module: 'sales',
+		template: { with: { title: '', opportunity_id: '' } },
+		fields: [
+			{ path: 'with.title', label: 'Title', kind: 'expression' },
+			{
+				path: 'with.opportunity_id',
+				label: 'Opportunity',
+				kind: 'expression',
+				hint: 'An opportunity’s ID'
+			},
+			{ path: 'with.contact_id', label: 'Contact', kind: 'expression', hint: 'A contact’s ID' },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.valid_until', label: 'Valid until', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{ path: 'with.intro', label: 'Introduction', kind: 'expression', lines: 3 },
+			{ path: 'with.terms', label: 'Terms', kind: 'expression', lines: 3 },
+			{
+				path: 'with.lines',
+				label: 'Lines',
+				kind: 'json',
+				hint: 'A list of { name or product_id, quantity, unit_price, billing }'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Client',
+				kind: 'expression',
+				hint: 'Default: the opportunity’s, else the run’s'
+			}
+		]
+	},
+	{
+		type: 'core.sales.follow_ups',
+		label: 'Find sales follow-ups',
+		description:
+			'Sent quotes about to expire, overdue tasks and deals past their close date, once each when run daily.',
+		group: 'Data',
+		module: 'sales',
+		template: { with: { quotes_expiring_days: 7 } },
+		fields: [
+			{
+				path: 'with.quotes_expiring_days',
+				label: 'Quote expires in (days)',
+				kind: 'expression',
+				hint: '0 to 90 (default 7)'
+			},
+			{
+				path: 'with.overdue_tasks',
+				label: 'Overdue tasks',
+				kind: 'expression',
+				hint: 'true or false (default true)'
+			},
+			{
+				path: 'with.past_close',
+				label: 'Past their close date',
+				kind: 'expression',
+				hint: 'true or false (default true)'
+			}
+		]
 	},
 	{
 		type: 'core.marketing.add_to_campaign',
@@ -1702,6 +2471,167 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.contact_ids', label: 'Contacts', kind: 'expression' },
 			{ path: 'with.status', label: 'Status', kind: 'expression' },
 			{ path: 'with.note', label: 'Note', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.marketing.add_to_list',
+		label: 'Add to list',
+		description: 'Put contacts on a static marketing list.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { list_id: '', contact_ids: '{{ trigger.contact_id }}' } },
+		fields: [
+			{ path: 'with.list_id', label: 'List', kind: 'expression', hint: 'A static list’s ID' },
+			{
+				path: 'with.contact_ids',
+				label: 'Contacts',
+				kind: 'expression',
+				hint: 'One contact ID or a list'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.remove_from_list',
+		label: 'Remove from list',
+		description: 'Take contacts off a static marketing list.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { list_id: '', contact_ids: '{{ trigger.contact_id }}' } },
+		fields: [
+			{ path: 'with.list_id', label: 'List', kind: 'expression', hint: 'A static list’s ID' },
+			{
+				path: 'with.contact_ids',
+				label: 'Contacts',
+				kind: 'expression',
+				hint: 'One contact ID or a list'
+			}
+		]
+	},
+	{
+		type: 'core.campaign.create',
+		label: 'Add a campaign',
+		description: 'Add a marketing campaign.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { name: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{
+				path: 'with.kind',
+				label: 'Kind',
+				kind: 'expression',
+				hint: 'email, event, webinar, advertising, content or other'
+			},
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'expression',
+				hint: 'planned, active, completed or cancelled'
+			},
+			{ path: 'with.starts_on', label: 'Starts', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.ends_on', label: 'Ends', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.owner_id', label: 'Owner', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.budget', label: 'Budget', kind: 'expression' },
+			{ path: 'with.expected_revenue', label: 'Expected revenue', kind: 'expression' },
+			{ path: 'with.currency', label: 'Currency', kind: 'expression', hint: 'Default USD' },
+			{
+				path: 'with.org_id',
+				label: 'Provider',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
+		type: 'core.campaign.update_status',
+		label: 'Set campaign status',
+		description: 'Change a marketing campaign’s status.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { campaign_id: '', status: 'active' } },
+		fields: [
+			{ path: 'with.campaign_id', label: 'Campaign', kind: 'expression', hint: 'A campaign’s ID' },
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'expression',
+				hint: 'planned, active, completed or cancelled'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.schedule_email',
+		label: 'Schedule a campaign email',
+		description:
+			'Schedule a campaign email: a draft, or a new one. Consent and unsubscribes apply as usual.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { campaign_id: '', subject: '', body: '' } },
+		fields: [
+			{ path: 'with.campaign_id', label: 'Campaign', kind: 'expression', hint: 'For a new email' },
+			{ path: 'with.subject', label: 'Subject', kind: 'expression' },
+			{
+				path: 'with.body',
+				label: 'Body',
+				kind: 'expression',
+				lines: 6,
+				hint: 'Markdown. For merge fields, write a draft in Marketing and give its ID instead'
+			},
+			{
+				path: 'with.statuses',
+				label: 'Member statuses',
+				kind: 'expression',
+				hint: "Who gets it, e.g. ['sent'] (default: everyone reachable)"
+			},
+			{
+				path: 'with.email_id',
+				label: 'Draft',
+				kind: 'expression',
+				hint: 'A draft email’s ID, instead of a new one'
+			},
+			{
+				path: 'with.at',
+				label: 'Send at',
+				kind: 'expression',
+				hint: 'RFC 3339, e.g. 2027-01-04T09:00:00Z (default: now)'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.email_recipients',
+		label: 'Campaign email recipients',
+		description: 'Who a campaign email went to, such as who didn’t open it.',
+		group: 'Data',
+		module: 'marketing',
+		template: { with: { email_id: '{{ trigger.emailId }}', opened: false } },
+		fields: [
+			{ path: 'with.email_id', label: 'Email', kind: 'expression', hint: 'A campaign email’s ID' },
+			{ path: 'with.opened', label: 'Opened', kind: 'expression', hint: 'true or false' },
+			{ path: 'with.clicked', label: 'Clicked', kind: 'expression', hint: 'true or false' },
+			{
+				path: 'with.sent_only',
+				label: 'Only those sent to',
+				kind: 'expression',
+				hint: 'true or false (default true)'
+			}
+		]
+	},
+	{
+		type: 'core.marketing.opt_out',
+		label: 'Opt out of marketing',
+		description: 'Opt contacts out of marketing email. Workflows can’t opt anyone in.',
+		group: 'Actions',
+		module: 'marketing',
+		template: { with: { contact_ids: '{{ trigger.contact_id }}' } },
+		fields: [
+			{
+				path: 'with.contact_ids',
+				label: 'Contacts',
+				kind: 'expression',
+				hint: 'One contact ID or a list'
+			},
+			{ path: 'with.note', label: 'Note', kind: 'expression', lines: 2 }
 		]
 	},
 	{
@@ -1774,6 +2704,29 @@ export const STEPS: StepSpec[] = [
 		fields: [{ path: 'with.envelope_id', label: 'Envelope', kind: 'expression' }]
 	},
 	{
+		type: 'core.sign.remind',
+		label: 'Remind signers',
+		description:
+			'Email an envelope’s signers who haven’t signed yet their link again (each at most once an hour).',
+		group: 'Actions',
+		module: 'signing',
+		template: { with: { envelope_id: '' } },
+		fields: [
+			{
+				path: 'with.envelope_id',
+				label: 'Envelope',
+				kind: 'expression',
+				hint: 'The envelope’s ID'
+			},
+			{
+				path: 'with.recipient_id',
+				label: 'Only this recipient',
+				kind: 'expression',
+				hint: 'A recipient’s ID'
+			}
+		]
+	},
+	{
 		type: 'core.secret_link.create',
 		label: 'Make a secret link',
 		description:
@@ -1827,6 +2780,35 @@ export const STEPS: StepSpec[] = [
 				kind: 'expression',
 				hint: 'Default: the run’s'
 			}
+		]
+	},
+	{
+		type: 'core.secret_request.create',
+		label: 'Ask for a secret',
+		description:
+			'Ask a client for a password or file through a one-time link in the client portal. Its URL is sealed in the run’s history; what they send stays with staff.',
+		group: 'Actions',
+		module: 'secret_links',
+		template: { with: { message: '' } },
+		fields: [
+			{
+				path: 'with.message',
+				label: 'What to send',
+				kind: 'expression',
+				lines: 3,
+				hint: 'Shown to them'
+			},
+			{ path: 'with.label', label: 'Label', kind: 'expression', hint: 'Only staff see it' },
+			{
+				path: 'with.contact_id',
+				label: 'Only this contact',
+				kind: 'expression',
+				hint: 'A contact’s ID'
+			},
+			{ path: 'with.ticket_id', label: 'Ticket', kind: 'expression', hint: 'A ticket’s ID' },
+			{ path: 'with.allow_file', label: 'Allow a file', kind: 'expression', hint: 'true or false' },
+			{ path: 'with.expires_in', label: 'Expires in', kind: 'expression', hint: 'e.g. 72h' },
+			{ path: 'with.org_id', label: 'Organization', kind: 'expression', hint: 'Default: the run’s' }
 		]
 	},
 	{
@@ -1987,6 +2969,105 @@ export const STEPS: StepSpec[] = [
 			{ path: 'with.body', label: 'Report (Markdown)', kind: 'expression' },
 			{ path: 'with.client_visible', label: 'Share with the client', kind: 'boolean' },
 			{ path: 'with.author', label: 'Author', kind: 'expression' }
+		]
+	},
+	{
+		type: 'core.project.create',
+		label: 'Create a project',
+		description: 'Start a project for a client, laid out from a template if you pick one.',
+		group: 'Actions',
+		module: 'projects',
+		template: { with: { name: '', start_on: '' } },
+		fields: [
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{ path: 'with.start_on', label: 'Start', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{
+				path: 'with.template_id',
+				label: 'Template',
+				kind: 'expression',
+				hint: 'A project template’s ID'
+			},
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.manager_user_id', label: 'Manager', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.end_on', label: 'End', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.budget_hours', label: 'Budget (hours)', kind: 'expression' },
+			{
+				path: 'with.billing_method',
+				label: 'Billing',
+				kind: 'expression',
+				hint: 'time_materials, fixed_fee, milestone, not_to_exceed or agreement'
+			},
+			{
+				path: 'with.agreement_id',
+				label: 'Agreement',
+				kind: 'expression',
+				hint: 'The client agreement it bills against'
+			},
+			{
+				path: 'with.org_id',
+				label: 'Client',
+				kind: 'expression',
+				hint: 'An organization’s ID (default: the run’s)'
+			}
+		]
+	},
+	{
+		type: 'core.project.get',
+		label: 'Get a project',
+		description: 'A project with its budget burn, health, progress, phases, milestones and tasks.',
+		group: 'Data',
+		module: 'projects',
+		template: { with: { project_id: '' } },
+		fields: [
+			{ path: 'with.project_id', label: 'Project', kind: 'expression', hint: 'The project’s ID' }
+		]
+	},
+	{
+		type: 'core.project.update',
+		label: 'Update a project',
+		description:
+			'Change a project’s status, manager, dates, budget or billing; what you leave empty stays as it is.',
+		group: 'Actions',
+		module: 'projects',
+		template: { with: { project_id: '' } },
+		fields: [
+			{ path: 'with.project_id', label: 'Project', kind: 'expression', hint: 'The project’s ID' },
+			{
+				path: 'with.status',
+				label: 'Status',
+				kind: 'expression',
+				hint: 'planned, active, on_hold, completed or cancelled'
+			},
+			{ path: 'with.name', label: 'Name', kind: 'expression' },
+			{ path: 'with.description', label: 'Description', kind: 'expression', lines: 3 },
+			{ path: 'with.manager_user_id', label: 'Manager', kind: 'expression', hint: 'A user’s ID' },
+			{ path: 'with.end_on', label: 'End', kind: 'expression', hint: 'YYYY-MM-DD' },
+			{ path: 'with.budget_hours', label: 'Budget (hours)', kind: 'expression' },
+			{
+				path: 'with.portal_visible',
+				label: 'Shown in the portal',
+				kind: 'expression',
+				hint: 'true or false'
+			}
+		]
+	},
+	{
+		type: 'core.project.milestone',
+		label: 'Mark a milestone reached',
+		description: 'Mark a project milestone reached (or not), by its ID or name.',
+		group: 'Actions',
+		module: 'projects',
+		template: { with: { project_id: '', milestone: '' } },
+		fields: [
+			{ path: 'with.project_id', label: 'Project', kind: 'expression', hint: 'The project’s ID' },
+			{ path: 'with.milestone', label: 'Milestone', kind: 'expression', hint: 'Its name' },
+			{
+				path: 'with.milestone_id',
+				label: 'Milestone ID',
+				kind: 'expression',
+				hint: 'Instead of the name'
+			},
+			{ path: 'with.reached', label: 'Reached', kind: 'expression', hint: 'Default true' }
 		]
 	},
 	{
@@ -2232,7 +3313,20 @@ export const STEPS: StepSpec[] = [
 		group: 'Actions',
 		module: 'cx',
 		template: {},
-		fields: []
+		fields: [
+			{
+				path: 'with.decline_points',
+				label: 'Declining after a drop of',
+				kind: 'expression',
+				hint: 'Points, 1 to 100 (default 10)'
+			},
+			{
+				path: 'with.window_days',
+				label: 'Compared with (days before)',
+				kind: 'expression',
+				hint: '1 to 90 (default 7)'
+			}
+		]
 	},
 	{
 		type: 'core.ticket.email_reply',

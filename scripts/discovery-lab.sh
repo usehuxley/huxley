@@ -15,10 +15,13 @@
 #   10.157.0.10   a web server (python's http.server on 80: "SimpleHTTP")
 #   10.157.0.11   a TCP listener on 22
 #   10.157.0.12   answers ping and ARP only
-#   10.157.0.200  a web server too, outside the job's networks
+#   10.157.0.20   mDNS, SSDP and NetBIOS services (discovery-lab-services.py)
+#   10.157.0.200  a web server and the same services, outside the job's
+#                 networks
 #
-# The job covers 10.157.0.0/25, so 10.157.0.200 must not be found, and the
-# scanner's own address isn't a host.
+# The job covers 10.157.0.0/25, so 10.157.0.200 must not be found (its
+# multicast answers reach the scanner, and are dropped), and the scanner's
+# own address isn't a host.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,7 +43,7 @@ children=()
 trap 'kill "${children[@]}" 2>/dev/null || true' EXIT
 
 ip link set lo up
-ip link add br0 type bridge
+ip link add br0 type bridge mcast_snooping 0
 ip addr add "$net.1/24" dev br0
 ip link set br0 up
 # Group 0 is the only one mapped in this user namespace: the scanner's.
@@ -65,6 +68,7 @@ declare -A pids
 host web 10
 host ssh 11
 host ping 12
+host svc 20
 host outside 200
 
 empty=$(mktemp -d)
@@ -82,11 +86,16 @@ while True:
     c, _ = s.accept()
     c.close()' >/dev/null 2>&1 &
 children+=("$!")
+for h in svc:20:LABPC:Lab outside:200:FARPC:Far; do
+    IFS=: read -r name octet nb friendly <<<"$h"
+    nsenter -t "${pids[$name]}" -n python3 scripts/discovery-lab-services.py "$net.$octet" "$nb" "$friendly" &
+    children+=("$!")
+done
 sleep 1
 
 echo "== scanning $net.0/25 from $net.1"
 HUXLEY_DISCOVERY_LAB_NETS="$net.0/25" \
-HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,!$net.200,!$net.1" \
+HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1" \
     "$binary" scan::tests::lab --ignored --exact --nocapture --test-threads=1
 rmdir "$empty"
 echo "== the lab passed"

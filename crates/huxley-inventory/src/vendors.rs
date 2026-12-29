@@ -220,6 +220,35 @@ async fn taken(
     .await?)
 }
 
+/// Raises a vendor event for workflows (sc-333), at the vendor's provider.
+async fn announce(
+    conn: &mut PgConnection,
+    event: &'static str,
+    v: &Vendor,
+    extra: serde_json::Value,
+) -> InventoryResult<()> {
+    let mut payload = json!({
+        "vendorId": v.id, "name": v.name, "active": v.active, "email": v.email,
+        "website": v.website, "accountNumber": v.account_number,
+        "link": format!("/vendors/{}", v.id),
+    });
+    if let (Some(p), serde_json::Value::Object(more)) = (payload.as_object_mut(), extra) {
+        p.extend(more);
+    }
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: event,
+            org_id: Some(v.org_id),
+            subject_type: "vendor",
+            subject_id: v.id,
+            payload,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 pub async fn create(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -262,7 +291,9 @@ pub async fn create(
             .details(json!({ "name": c.name })),
     )
     .await?;
-    get(conn, id).await
+    let v = get(&mut *conn, id).await?;
+    announce(conn, "vendor.created", &v, json!({})).await?;
+    Ok(v)
 }
 
 /// The provider's vendor by this name (ignoring case), added to the
@@ -372,7 +403,11 @@ pub async fn update(
             .details(json!({ "name": c.name, "active": input.active, "changes": changes })),
     )
     .await?;
-    get(conn, id).await
+    let v = get(&mut *conn, id).await?;
+    if !changes.is_empty() {
+        announce(conn, "vendor.updated", &v, json!({ "changes": changes })).await?;
+    }
+    Ok(v)
 }
 
 /// Removes a vendor with no purchase orders or risk assessments (turn
@@ -490,6 +525,13 @@ pub async fn add_client(
                 .details(json!({ "name": current.name, "clientId": org })),
         )
         .await?;
+        announce(
+            &mut *conn,
+            "vendor.client_added",
+            &current,
+            json!({ "clientId": org, "automatic": false }),
+        )
+        .await?;
     }
     clients(conn, vendor).await
 }
@@ -572,12 +614,28 @@ pub async fn ensure_client(
     .await?;
     if let Some((provider, name)) = added {
         audit::record(
-            conn,
+            &mut *conn,
             ctx,
             AuditRecord::new("vendor.client_added")
                 .org(provider)
                 .target("vendor", vendor)
                 .details(json!({ "name": name, "clientId": org, "automatic": true })),
+        )
+        .await?;
+        // Raised in the caller's scope, which may not see the vendor row
+        // (only its client): the payload is built from what we have.
+        huxley_db::outbox::emit(
+            conn,
+            huxley_db::outbox::DomainEvent {
+                event_type: "vendor.client_added",
+                org_id: Some(provider),
+                subject_type: "vendor",
+                subject_id: vendor,
+                payload: json!({
+                    "vendorId": vendor, "name": name, "clientId": org, "automatic": true,
+                    "link": format!("/vendors/{vendor}"),
+                }),
+            },
         )
         .await?;
     }

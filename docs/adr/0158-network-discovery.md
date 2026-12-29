@@ -196,6 +196,7 @@ Results schema: `huxley_agent_proto::discovery::ScanResults`, `deny_unknown_fiel
 6. **Topology:** build `network_links` from the LLDP/CDP neighbour tables and from FDB entries.
    - From FDB: a MAC learned on an access port is an edge only if that port has ≤ 2 MACs and isn't an uplink (LLDP neighbour, or present on many switches).
    - Mirror links between approved assets into `cmdb_relationships (connects_to, source huxley_discovery, details)`, and remove mirrored edges not seen for 7 days.
+   - As built in D6 (`huxley-discovery::topology`): an uplink is a port with an LLDP/CDP neighbour that's a bridge, router or AP (or says no capabilities); a MAC on access ports of several switches goes with the port that has the fewest MACs. A router's ARP table, and the org's known universal MACs, resolve FDB MACs to devices. A reporter's links of one kind that its newest table no longer shows are deleted; links unseen for 30 days are pruned. Mirroring runs after each reconcile and each approve/ignore/restore. A pair that already has a manual `connects_to` (either direction) is skipped; manual rows are never written. The map is a Topology tab on `/assets/discovery` (`?org=&site=&tab=topology`), and end devices collapse per device (more than six), not per port.
 
 **OUI vendor table:** generated from the IEEE MA-L/MA-M/MA-S registry CSVs by `scripts/update-oui.py` and committed as `crates/huxley-discovery/data/oui.tsv.gz` (prefix and organization, gzipped without a timestamp), server-side only. Nothing is fetched at build time; `just oui-update` refreshes it. (Wireshark's `manuf` is GPL-2.0, so don't use it.)
 
@@ -272,7 +273,7 @@ Without a newer agent, old policies parse fine (`#[serde(default)]`).
 | Process / account | `huxley-agent-scan.service`, sysusers `huxley-agent-scan`; Landlock + seccomp | `com.usehuxley.agent.scan`, `_huxleyagentscan` | `HuxleyAgentScan`, `NT SERVICE\HuxleyAgentScan` |
 | Neighbours | `/proc/net/arp`, netlink (`rtnetlink`) | `arp -an`, `ndp -an` (subprocess, parsed) | WMI `MSFT_NetNeighbor` |
 | ICMP | DGRAM ICMP if `ping_group_range` covers the user; otherwise off (or `AmbientCapabilities=CAP_NET_RAW`, opt-in in the unit) | DGRAM ICMP (unprivileged) | Needs `IcmpSendEcho2` (FFI) or raw sockets (admin): see Q6. Until then, TCP probes plus the ARP nudge |
-| mDNS 5353 | `SO_REUSEPORT` alongside avahi | alongside mDNSResponder (reuseport) | the installer adds an inbound firewall rule for the service SID, UDP 5353/1900 from the local subnet only |
+| mDNS 5353 | `SO_REUSEPORT` alongside avahi | alongside mDNSResponder (reuseport) | the installer adds an inbound firewall rule for the service SID, UDP 5353/1900 from the local subnet only (D6: UDP 5353 only. SSDP answers come back to the search's own port, which the stateful firewall lets through) |
 | SNMP / TCP / SSDP / NBSTAT | plain UDP/TCP sockets, no privilege | same | same; outbound replies pass the stateful firewall |
 | Packaging | `packaging/linux` (nfpm), unit file and sysusers | `packaging/macos` plist, pkg postinstall | `packaging/windows/huxley-agent.wxs` service, firewall rule |
 

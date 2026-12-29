@@ -188,6 +188,23 @@ impl AuthService {
             record = record.org(org);
         }
         audit::record(&mut tx, ctx, record).await?;
+        // For workflows (sc-333): only that it happened. Nothing can start
+        // an impersonation from a workflow.
+        huxley_db::outbox::emit(
+            &mut tx,
+            huxley_db::outbox::DomainEvent {
+                event_type: "impersonation.started",
+                org_id: org,
+                subject_type: target.audit_type(),
+                subject_id: target.id(),
+                payload: json!({
+                    "impersonationId": id, "adminId": admin_id, "targetType": target.audit_type(),
+                    "targetId": target.id(), "reason": reason,
+                    "expiresAt": expires_at.unix_timestamp(),
+                }),
+            },
+        )
+        .await?;
         if let (Target::User(user_id), true) = (target, self.config.impersonation_notify) {
             crate::notify_security(
                 &mut tx,
@@ -376,7 +393,21 @@ async fn finish(
     if let Some(org) = org {
         record = record.org(org);
     }
-    audit::record(conn, &own, record).await?;
+    audit::record(&mut *conn, &own, record).await?;
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "impersonation.ended",
+            org_id: org,
+            subject_type: kind,
+            subject_id: target,
+            payload: json!({
+                "impersonationId": id, "adminId": admin, "targetType": kind, "targetId": target,
+                "reason": reason, "endedById": forced_by.unwrap_or(admin),
+            }),
+        },
+    )
+    .await?;
     Ok(true)
 }
 

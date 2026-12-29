@@ -6,6 +6,7 @@
 pub mod client;
 pub mod discovery;
 pub mod inventory;
+pub mod lan;
 pub mod policy;
 pub mod proxy_auth;
 pub mod scan;

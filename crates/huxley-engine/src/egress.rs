@@ -287,6 +287,23 @@ impl Egress {
         self.policy.config.max_response_bytes
     }
 
+    /// An HTTP/1.1 client under the same policy, for WebSocket upgrades
+    /// (GraphQL subscriptions, sc-375): HTTP/2 can't upgrade, and a
+    /// handshake doesn't follow redirects.
+    pub(crate) fn websocket_client(&self) -> Result<reqwest::Client, String> {
+        reqwest::Client::builder()
+            .dns_resolver(Arc::new(GuardedResolver {
+                policy: self.policy.clone(),
+            }))
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .http1_only()
+            .connect_timeout(Duration::from_secs(10))
+            .user_agent(concat!("Huxley/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|e| e.to_string())
+    }
+
     /// The policy's settings, for connections other than HTTP (databases).
     pub(crate) fn config(&self) -> &EgressConfig {
         &self.policy.config

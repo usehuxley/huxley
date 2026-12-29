@@ -137,6 +137,7 @@ impl Engine {
             .map_err(internal)?;
         let output = match step_type {
             "core.contact.find" => find(&mut tx, input).await,
+            "core.contact.get" => get_contact(&mut tx, input).await,
             "core.contact.upsert" => upsert(&mut tx, target, input).await,
             "core.company.get" => company(&mut tx, target).await,
             "core.company.update" => update_company(&mut tx, target, input).await,
@@ -145,6 +146,17 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         Ok(output)
     }
+}
+
+/// `core.contact.get`: one contact, at the run's organization or below.
+async fn get_contact(tx: &mut sqlx::PgConnection, input: &Json) -> Result<Json, Json> {
+    let id = crate::triage::id(input, "contact_id")?
+        .ok_or_else(|| error("input", "contact_id is required"))?;
+    let contact = contacts::get(tx, id).await.map_err(|e| match e {
+        CrmError::NotFound => error("not_found", "there's no such contact here"),
+        other => crm_error(other),
+    })?;
+    Ok(json!(contact))
 }
 
 async fn find(tx: &mut sqlx::PgConnection, input: &Json) -> Result<Json, Json> {

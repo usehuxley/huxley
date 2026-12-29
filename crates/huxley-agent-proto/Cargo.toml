@@ -32,6 +32,9 @@ tonic-prost.workspace = true
 tower.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
 
+[dev-dependencies]
+proptest.workspace = true
+
 [build-dependencies]
 protox.workspace = true
 tonic-prost-build.workspace = true

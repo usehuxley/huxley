@@ -271,6 +271,18 @@ Install the built-in **Compliance reminders** pack (**Settings → Packs**). Its
 - weekly, tell each vendor's owner when a review is due or a document expires within 30 days;
 - optionally, open a ticket at the client when an automatic control test fails, and tell the program's owner. This one is off until you turn its trigger on: open **Open a ticket when a control test fails** under **Workflows** and switch its trigger on.
 
+### Client requests
+
+Huxley installs the built-in **Compliance requests** pack when Compliance is turned on, so clients hear about what you ask them for. Its workflows:
+
+- email the contact asked for evidence (or, for a request to **Any approver or admin**, the company's client approvers and admins), with what's needed, the instructions, the due date and a link to the portal; and again when you send an answer back;
+- tell the program's owner when the client sends evidence (else people with `grc:assess` at the client);
+- email the company's client approvers and admins when you ask them to sign off the matrix;
+- email the contact asked to accept a risk, with the statement and when the request expires; and tell the risk's owner when they decline it;
+- email each client contact asked to read a policy, and tell each staff member asked.
+
+The emails need email set up (**Settings → Email**) and the portal's address. They're ordinary workflows: open them under **Workflows** to change the wording or who's told.
+
 ## Permissions
 
 | Permission | Where | Allows |
@@ -336,14 +348,18 @@ A version can have up to 5,000 requirements, nested up to 8 deep. Packs can carr
 | **Find risk reviews due** (`core.grc.risk_reviews`) | Risks due for review, and acceptances lapsing |
 | **Find policy reviews due** (`core.grc.policy_reviews`) | Policies due for review |
 | **Find vendor reviews due** (`core.grc.vendor_reviews`) | Vendor reviews due and documents expiring |
+| **Ask for evidence** (`core.grc.request_evidence`) | Asks the client of a program for evidence of a control: a `title`, optional `instructions`, `due_on` and the `contact_id` who answers. Raises `evidence.requested` |
+| **Ask for a sign-off** (`core.grc.request_signoff`) | Asks the client to sign off a program's control matrix. Raises `grc.signoff_requested` |
+| **Ask to accept a risk** (`core.grc.request_risk_acceptance`) | Asks a client contact to accept a risk: the `statement` they accept, and `expires_on`. Raises `risk_acceptance.requested` |
+| **Ask to read a policy** (`core.grc.request_attestation`) | Asks client contacts (named, or all with portal access) and staff (users or teams) to read a published policy and confirm it. Raises `policy.attestation_requested` |
 
 ### Events
 
 - Frameworks and controls: `grc.framework_imported`, `grc.control_created`, `grc.control_updated`.
-- Programs: `grc.program_created`, `grc.applicability_changed`, `control.status_changed`, `grc.signoff_requested`, `grc.matrix_signed`.
-- Evidence: `evidence.added`, `evidence.expiring`, `evidence.requested`, `evidence.submitted`, `control.failed` (with `programId`, `programName`, `controlId`, `controlRef`, `ownerId`, `testId`, `test`, `summary`, `evidenceId` and `link`).
+- Programs: `grc.program_created`, `grc.applicability_changed`, `control.status_changed`, `grc.signoff_requested` (with `programId`, `name` and `portalLink`), `grc.matrix_signed`.
+- Evidence: `evidence.added`, `evidence.expiring`, `evidence.requested` (with `programId`, `programName`, `ownerId`, `requestId`, `controlId`, `title`, `instructions`, `contactId`, `dueOn` and `portalLink`; and `returned` and `note` when an answer is sent back), `evidence.submitted` (with `programId`, `programName`, `ownerId`, `requestId`, `title`, `contactId` and `link`), `control.failed` (with `programId`, `programName`, `controlId`, `controlRef`, `ownerId`, `testId`, `test`, `summary`, `evidenceId` and `link`).
 - Assessments: `assessment.completed`, `finding.created`, `finding.resolved`.
-- Risks: `risk.created`, `risk.score_changed`, `risk.review_due`, `risk.accepted`, `risk_acceptance.requested`, `risk_acceptance.declined`, `risk_acceptance.expiring`, `risk_acceptance.expired`.
+- Risks: `risk.created`, `risk.score_changed`, `risk.review_due`, `risk.accepted`, `risk_acceptance.requested` (with `contactId`, `statement`, `expiresOn` and `portalLink`), `risk_acceptance.declined`, `risk_acceptance.expiring`, `risk_acceptance.expired`.
 - Policies: `policy.published`, `policy.attestation_requested` (with the contacts and staff asked), `policy.attested` (with `via: signature` and the `envelopeId` when it was signed as a document), `policy.review_due`.
 - Vendors: `vendor.review_due`, `vendor_document.expiring`.
 

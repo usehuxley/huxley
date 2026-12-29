@@ -218,10 +218,13 @@ Commenting on an invoice needs `billing:write`, or being a reviewer of its open 
 
 For workflows:
 
-- `invoice.approved`, `invoice.sent`, `invoice.voided`.
+- `invoice.created` (a draft from a billing run, or a credit memo: `kind` is `invoice` or `credit_memo`), `invoice.approved`, `invoice.sent`, `invoice.voided`, each with `invoiceId`, `reference`, `kind`, `orgId`, `client`, `status`, `currency`, `total` and `link`.
+- `billing_run.completed`, with `runId`, `orgId`, `from`, `to` and how many `invoices` it made.
 - Review: `invoice.submitted_for_review` (with the reasons, the reviewers, what changed and the client's previous total), `invoice.review_approved`, `invoice.changes_requested`, `invoice.rejected` (each with the reviewer as `by`, their `comment`, and `submittedById`, who submitted it; `invoice.submitted_for_review` has `submittedById` too). The `core.invoice.review` step records a decision.
 - Accounting sync: `invoice.sync_requested` (the prepared invoice, for sync packs), `invoice.synced`, `invoice.sync_failed`. A sync pack reports back with the `core.invoice.sync_result` step.
 - Payment status: `invoice.paid`, `company.credit_hold`, `company.credit_hold_released`. Workflows read unpaid invoices with `core.invoice.unpaid` and record status with `core.invoice.status`.
+
+Workflows can also run billing (`core.billing.run`), submit an invoice for review (`core.invoice.submit_for_review`) and send one to accounting on a condition (`core.invoice.request_sync`). See [Workflows](workflows.md#billing-and-expenses).
 
 Any accounting system can be added the same way: a pack whose workflow handles `invoice.sync_requested` and reports back with `core.invoice.sync_result`, and whose target name you set as the **Accounting system**.
 

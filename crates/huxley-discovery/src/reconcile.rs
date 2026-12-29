@@ -17,6 +17,8 @@
 //! 4. Devices with an asset update it: values someone set by hand stay,
 //!    and values from other sources (the agent, an RMM) are never
 //!    overwritten.
+//! 5. The links the scan shows are stored and mirrored into the CMDB
+//!    ([`crate::topology`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -97,6 +99,10 @@ pub struct Reconciled {
     pub review: usize,
     /// Every device the scan saw.
     pub device_ids: Vec<Uuid>,
+    /// Links between devices the scan showed (LLDP, CDP and forwarding
+    /// tables).
+    #[serde(default)]
+    pub links: usize,
 }
 
 #[derive(sqlx::FromRow)]
@@ -137,6 +143,7 @@ pub async fn reconcile(
             .await?
             .flatten();
     let slots = slots.map_or_default(|s| s.0);
+    let mut seen = Vec::new();
     for o in observe::group(hosts) {
         let class = classify::classify(&o);
         let (id, outcome) = device(conn, ctx, scan, &o, class, mode).await?;
@@ -147,6 +154,7 @@ pub async fn reconcile(
                 .execute(&mut *conn)
                 .await?;
         }
+        seen.push((id, o));
         result.found += 1;
         result.device_ids.push(id);
         match outcome {
@@ -171,6 +179,7 @@ pub async fn reconcile(
             _ => {}
         }
     }
+    result.links = crate::topology::build(conn, scan, &seen).await?;
     if mode != CreateMissing::Never && !waiting.is_empty() {
         outbox::emit(
             conn,
@@ -189,6 +198,7 @@ pub async fn reconcile(
         .bind(json!({
             "found": result.found, "new": result.new, "changed": result.changed,
             "linked": result.linked, "created": result.created, "review": result.review,
+            "links": result.links,
         }))
         .execute(&mut *conn)
         .await?;

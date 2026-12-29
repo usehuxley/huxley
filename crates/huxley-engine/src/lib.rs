@@ -37,17 +37,21 @@ mod egress;
 mod email;
 mod expenses;
 mod feed;
+mod finance;
 mod geocode;
 pub use geocode::{geocode_next, run_geocoder};
 pub mod git_sync;
 mod graphql;
+mod graphql_ws;
 mod grc;
+mod hooks;
 mod http;
 pub mod insights;
 mod journal;
 mod kb;
 mod lookup;
 mod marketing;
+mod marketing_actions;
 mod marketing_bounces;
 mod mcp;
 mod mcp_auth;
@@ -56,6 +60,7 @@ mod notify;
 pub mod oauth;
 mod pages;
 mod payload;
+mod platform_actions;
 mod procurement;
 pub mod queue;
 mod rate;
@@ -63,6 +68,7 @@ pub mod replay;
 pub mod retention;
 mod run;
 pub mod runs;
+mod sales;
 mod sales_orders;
 pub mod scan;
 pub mod script;
@@ -75,6 +81,7 @@ mod tickets;
 mod timesheets;
 mod triage;
 mod walk;
+mod work_actions;
 mod worker;
 
 use std::sync::Arc;
@@ -150,6 +157,9 @@ pub struct Engine {
     files: Option<huxley_storage::Storage>,
     /// Open MCP sessions not in use (ADR-141), shared by clones.
     mcp_sessions: mcp::SessionPool,
+    /// GraphQL schemas read for the editor, by organization and
+    /// connection (sc-375), shared by clones.
+    graphql_schemas: graphql::SchemaCache,
     /// Idle connections to external databases (ADR-143), shared by clones.
     databases: database::Pools,
     /// AWS credentials for Bedrock AI calls (`engine.ai.aws`).
@@ -181,6 +191,7 @@ impl Engine {
             scanner: None,
             files: None,
             mcp_sessions: mcp::SessionPool::default(),
+            graphql_schemas: graphql::SchemaCache::default(),
             databases: database::Pools::default(),
             ai_aws: Arc::new(config.ai.aws.clone()),
             polls: config.polls.clamped(),

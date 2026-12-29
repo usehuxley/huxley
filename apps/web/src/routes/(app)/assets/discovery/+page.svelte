@@ -4,7 +4,16 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { invalidateAll } from '$app/navigation';
-	import { Building2, CircleDot, Radar, Shapes, Clock, Plus } from '@lucide/svelte';
+	import {
+		Building2,
+		CircleDot,
+		Radar,
+		Shapes,
+		Clock,
+		Plus,
+		Network,
+		MapPin
+	} from '@lucide/svelte';
 	import {
 		Badge,
 		Button,
@@ -22,6 +31,8 @@
 	import SearchField from '#lib/search/SearchField.svelte';
 	import ScanList from '#lib/discovery/ScanList.svelte';
 	import ProfileEditor from '#lib/discovery/ProfileEditor.svelte';
+	import TopologyMap from '#lib/discovery/TopologyMap.svelte';
+	import type { TopologyNode } from '#lib/discovery/topology.ts';
 	import { scanOpen, scanStatus, METHODS, CREATE_MISSING } from '#lib/discovery/scans.ts';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
@@ -34,6 +45,7 @@
 	let tabs = $derived([
 		{ value: 'review', label: data.counts.new ? `Review (${data.counts.new})` : 'Review' },
 		{ value: 'devices', label: 'Devices' },
+		{ value: 'topology', label: 'Topology' },
 		{ value: 'scans', label: 'Scans' },
 		{ value: 'profiles', label: `Profiles (${data.profiles.length})` }
 	]);
@@ -149,7 +161,7 @@
 					single
 					options={data.orgs}
 					selected={one(data.orgId)}
-					onchange={(s: string[]) => refilter({ org: s[0], tab })}
+					onchange={(s: string[]) => refilter({ org: s[0], tab, site: undefined })}
 				/>
 			</div>
 		{/if}
@@ -442,6 +454,46 @@
 							</tbody>
 						</table>
 					</div>
+				{/if}
+			{:else if value === 'topology'}
+				{#if !data.mapOrg}
+					<EmptyState
+						title="Choose a Client"
+						description="The map shows one client's network. Pick one with Organization above."
+					>
+						{#snippet icon()}<Network size={20} />{/snippet}
+					</EmptyState>
+				{:else if !data.topology}
+					<EmptyState title="No Map" description="You can't see this client's discovered devices.">
+						{#snippet icon()}<Network size={20} />{/snippet}
+					</EmptyState>
+				{:else}
+					{#if data.topology.sites.length > 1}
+						<div class="mb-2.5 flex justify-end">
+							<FilterMenu
+								label="Site"
+								icon={MapPin}
+								single
+								options={data.topology.sites.map((s) => ({ value: s.id, label: s.name }))}
+								selected={one(data.siteId)}
+								onchange={(s: string[]) => refilter({ site: s[0], tab: 'topology' })}
+							/>
+						</div>
+					{/if}
+					<TopologyMap
+						topology={data.topology}
+						ondevice={(n: TopologyNode) => {
+							tab = 'devices';
+							query = n.ip ?? n.mac ?? n.name;
+							refilter({
+								q: query,
+								tab: 'devices',
+								status: undefined,
+								type: undefined,
+								missing: undefined
+							});
+						}}
+					/>
 				{/if}
 			{:else if value === 'scans'}
 				{#if data.scans.length === 0}

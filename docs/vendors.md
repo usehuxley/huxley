@@ -96,3 +96,6 @@ When the directory was introduced, roles with `procurement:read` or `grc:read` w
 - `GET` and `POST /api/v1/vendors/{id}/clients` (`{ "orgId" }`), and `DELETE /api/v1/vendors/{id}/clients/{orgId}`.
 
 **Audit events:** `vendor.created`, `vendor.updated` (with each changed field, before and after), `vendor.deleted`, `vendor.client_added` (with `"automatic": true` when a purchase order, risk assessment or catalog product marked the client) and `vendor.client_removed`.
+**Events** for [workflows](workflows.md): `vendor.created` and `vendor.updated` (with `changes`), with `vendorId`, `name`, `active`, `email`, `website`, `accountNumber` and `link`, and `vendor.client_added` (`vendorId`, `name`, `clientId`, and `automatic` when a purchase order, risk assessment or catalog product marked the client). For example, start a vendor review when a client starts using one.
+
+**Workflow steps:** **Find vendors** (`core.vendor.find`) and **Add or update a vendor** (`core.vendor.upsert`, at a provider; for imports from accounting, say). See [Workflows](workflows.md).

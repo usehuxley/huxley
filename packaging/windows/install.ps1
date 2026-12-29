@@ -25,7 +25,8 @@
 # - HuxleyAgentScan runs as its own virtual account (NT SERVICE\HuxleyAgentScan)
 #   and scans the networks the config's [discovery] allows, when Huxley asks.
 #   It reaches only the core's scan pipe and the network process's results
-#   pipe.
+#   pipe. Its firewall rule lets mDNS answers in (UDP 5353, local subnet);
+#   SSDP and NetBIOS answers come back through the stateful firewall.
 
 param(
     [Parameter(Mandatory)] [string] $Binary,
@@ -87,6 +88,10 @@ foreach ($direction in 'Outbound', 'Inbound') {
     New-NetFirewallRule -DisplayName "Huxley agent core: no network ($direction)" -Group 'Huxley agent' `
         -Direction $direction -Action Block -Service HuxleyAgentCore -Profile Any | Out-Null
 }
+# mDNS answers for the scan service (ADR-158), from the local subnet only.
+New-NetFirewallRule -DisplayName 'Huxley agent scan: mDNS (in)' -Group 'Huxley agent' `
+    -Direction Inbound -Action Allow -Protocol UDP -LocalPort 5353 -RemoteAddress LocalSubnet `
+    -Service HuxleyAgentScan -Profile Any | Out-Null
 # A relay's listen port, for the relay service's SID only.
 if ($RelayPort) {
     New-NetFirewallRule -DisplayName 'Huxley agent relay (in)' -Group 'Huxley agent' `

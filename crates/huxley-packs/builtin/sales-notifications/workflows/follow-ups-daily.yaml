@@ -1,0 +1,45 @@
+apiVersion: usehuxley.io/v1
+kind: Workflow
+metadata:
+  key: follow-ups-daily
+  name: Remind owners about sales follow-ups
+  description: >-
+    Every morning at 8:00, tells each owner about their sent quotes that
+    expire in a week (the Days ahead input), their tasks that fell due
+    since yesterday, and their open deals whose close date was yesterday.
+    Each comes up once.
+spec:
+  triggers:
+    - type: schedule
+      cron: "0 8 * * *"
+  inputs:
+    type: object
+    properties:
+      days:
+        type: integer
+        title: Days ahead
+        description: How many days before a sent quote expires to remind its owner.
+        minimum: 0
+        maximum: 90
+        default: 7
+  steps:
+    - id: find
+      type: core.sales.follow_ups
+      with:
+        quotes_expiring_days: "{{ inputs.days }}"
+    - id: remind
+      type: foreach
+      items: "{{ steps.find.output.follow_ups | selectattr('recipient') | list }}"
+      as: item
+      steps:
+        - id: tell
+          type: core.notify
+          with:
+            to: "{{ item.recipient }}"
+            title: >-
+              {% if item.kind == 'quote_expiring' %}Quote expires {{ item.on }}: {{ item.title }}{% elif item.kind == 'task_overdue' %}Task overdue: {{ item.title }}{% else %}Past its close date: {{ item.title }}{% endif %}
+            message: >-
+              {% if item.kind == 'quote_expiring' %}{{ item.orgName }} hasn't answered it yet.{% elif item.kind == 'task_overdue' %}It was due {{ item.on }}.{% else %}{{ item.orgName }}: win it, lose it or move its close date.{% endif %}
+            url: "{{ item.link }}"
+  outputs:
+    reminded: "{{ steps.find.output.total }}"

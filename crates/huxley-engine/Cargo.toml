@@ -80,9 +80,10 @@ thiserror.workspace = true
 tiberius.workspace = true
 mongodb = { workspace = true, features = ["socks5-proxy"] }
 rust_decimal.workspace = true
-futures-util.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
 time.workspace = true
 tokio.workspace = true
+tokio-tungstenite.workspace = true
 tokio-util = { workspace = true, features = ["compat"] }
 tokio-rustls.workspace = true
 rustls.workspace = true
