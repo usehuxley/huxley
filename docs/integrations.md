@@ -151,10 +151,22 @@ A GraphQL API on a client's network, which the Huxley server can't reach, can be
 1. On the device, turn tunnels on and allow the API's host and port (for example `api.acme.local:443`): see [Databases on a client's network: tunnels](agents.md#databases-on-a-clients-network-tunnels). The same allowlist covers APIs.
 2. On the API's page, add or edit the client's connection. Set **Base URL** to the API **as the device reaches it**, such as `https://api.acme.local/graphql`, unless the API's own URL already is.
 3. Pick its **Route**: **Direct**, an **Agent**, or a **Site** (for failover), as for databases, with the same rules: the device must be the connection's organization's own or shared with it, and setting it needs `connection:manage` there and `agent:read` where the device or site is.
-4. The URL must be `https`: Huxley checks the server's certificate as for any request. For a lab or legacy server on plain `http`, set **HTTP Over Tunnel** (`allow_http_over_tunnel`) to `true`. A compromised device could then read the credentials and the answers. Setting or clearing it is in the audit log (`connection.tunnel_opt_out_set`), each tunnel records it, and the connection shows a warning.
+4. The URL must be `https`: Huxley checks the server's certificate as for any request. For a server with an internal CA, give the connection that CA (see [A GraphQL server with its own CA](#a-graphql-server-with-its-own-ca)) rather than using plain `http`. For a lab or legacy server on plain `http`, set **HTTP Over Tunnel** (`allow_http_over_tunnel`) to `true`. A compromised device could then read the credentials and the answers. Setting or clearing it is in the audit log (`connection.tunnel_opt_out_set`), each tunnel records it, and the connection shows a warning.
 5. **Test Connection** goes through the device too.
 
 Everything that uses the connection goes through the device: GraphQL request steps (queries, mutations, paging and subscriptions), the API's actions, Test Connection, Browse Operations and Make Actions from Operations. A routed connection isn't checked against `engine.egress`: the device's allowlist decides what it may reach. It follows no redirects. OAuth token requests still go from the Huxley server to the token URL. Each tunnel is in the audit log (`tunnel.opened`, `tunnel.closed`, with `for: graphql`). Only a GraphQL API's connections can route this way: a GraphQL or HTTP request step with its own URL can't, and nor can OpenAPI or MCP connections yet. A tunnel that doesn't open fails the step with `kind: route`, as for databases (see [Calling GraphQL APIs](#calling-graphql-apis)); `bad_request` there means the URL isn't `https`.
+
+### A GraphQL server with its own CA
+
+A GraphQL server whose certificate comes from your own or the client's internal CA, not a public one, fails Huxley's certificate check. Give its connection that CA instead of turning the check off (ADR-162):
+
+1. On the API's page, add or edit the connection. Under **CA Certificate**, paste the CA's certificate (PEM, `-----BEGIN CERTIFICATE-----`) or click **Upload a PEM file**. A bundle of several certificates works too (an issuing CA and its root).
+2. By default the connection trusts that CA **beside** the platform's public roots. Tick **Trust Only This CA** (`tls_ca_only: true`) so it trusts nothing else.
+3. Save. The connection's page shows **Custom CA Set** with how many certificates it has, and the list of connections shows **Custom CA**.
+
+The CA is used for everything that goes through the connection, direct or through a Huxley Agent: GraphQL request steps (queries, mutations, paging and subscriptions over WebSocket), the API's actions, Test Connection, Browse Operations, Read Schema As and Try Subscription. The host name is still checked against the certificate.
+
+Through the API, the connection's settings take `tls_ca` (the PEM text) and `tls_ca_only` (`true` or `false`). A CA certificate is public, so it's a setting, not a secret: anyone who can see the connection can see it. Huxley checks when saving that it's only PEM X.509 certificates, at most 64 KiB, and refuses `tls_ca_only` without one. Setting, replacing or removing it, or changing `tls_ca_only`, is in the audit log as `connection.tls_ca_set`, with whether one is set, how many certificates, and its SHA-256 (never the bundle). Database connections' `tls_ca` (below) is audited the same way.
 
 ### Persisted queries
 
@@ -289,7 +301,7 @@ A connection can reach its database **through a device with the Huxley Agent** o
 
 1. On the device, turn tunnels on and list the databases it may reach for Huxley: see [Databases on a client's network: tunnels](agents.md#databases-on-a-clients-network-tunnels).
 2. On the database's page, add or edit the client's connection and set its URL to the database **as the device reaches it**: an internal name such as `postgres://sql.acme.local:5432/erp`, or a LAN address. For a MongoDB replica set, list the members in a `mongodb://` URL: `mongodb+srv://` looks them up in the Huxley server's DNS, which doesn't know the client's names.
-3. Pick the connection's **Route** (the `via` setting): **Direct**, an **Agent** (the devices with tunnels you can see, from **Settings → Huxley Agent → Database Tunnels**) or a **Site**. Through the API, `via` takes:
+3. Pick the connection's **Route** (the `via` setting): **Direct**, an **Agent** (the devices with tunnels you can see, from **Settings → Huxley Agent → Tunnels**) or a **Site**. Through the API, `via` takes:
    - `agent:<device ID>`: through that device.
    - `site:<site ID>`: through the devices at that CRM site that have tunnels, the most recently seen first. If one is offline, switched off or busy, or its allowlist refuses the database, the next one is tried. Use this for failover.
    
