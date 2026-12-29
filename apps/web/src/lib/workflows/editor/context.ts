@@ -1,4 +1,5 @@
 import type { Path } from './catalog.ts';
+import type { GraphqlTypes } from './graphql.ts';
 
 /** An action the workflow's organization can call (the API's ActionOption). */
 export interface ActionChoice {
@@ -126,6 +127,10 @@ export interface EditorContext {
 	/** Lists loaded so far, by `server/connection` (see `mcpListKey`):
 	 * shared by the step panels and expression autocomplete. */
 	mcpLists?: Record<string, McpToolList>;
+	/** GraphQL APIs' schemas read so far, by organization, API and
+	 * connection (see `graphqlSchemaKey`): for `output.data` autocomplete
+	 * (sc-375). */
+	graphqlSchemas?: Record<string, GraphqlTypes>;
 	/** Evaluates an expression against the workflow's latest run, if offered. */
 	preview?: (expression: unknown) => Promise<PreviewResult>;
 	/** The server's problems with a document (not saved), if offered. */

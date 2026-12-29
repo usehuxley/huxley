@@ -50,3 +50,42 @@ The editor's **Browse Operations** asks the API for its schema (`GET /api/v1/int
 - `api`/`connection` are additions to the HWF model: older documents stay valid, and the schema only grows.
 - Usage, dependency lists, pack bindings and Git sync see the API like an integration an action step names.
 - Not done, as options: subscriptions (GraphQL over WebSocket), persisted queries, a cached schema for autocomplete, per-operation actions generated from the schema, and a test button on the integration page.
+
+## Addendum (sc-375, 2026-12-28): follow-ups
+
+### Test Connection
+
+The API's page has **Test Connection** (`POST /api/v1/integrations/graphql/test`). It sends `{ __typename }`, which every GraphQL server answers without a schema, through the connection a workflow in the organization would use. It takes the same path as a `graphql.request` step with `api`: the connection's credentials, the egress policy, and persisted queries when they're on. It calls the API with the connection's credentials, so it needs `workflow:write` or `connection:manage` there, like the database test (ADR-143).
+
+### Automatic persisted queries, per integration
+
+A GraphQL API document takes `persisted_queries: true` (the definition's `graphql.persistedQueries`). With it on, every request from a step, a Relay page or Test is first sent with only `extensions.persistedQuery: { version: 1, sha256Hash }`. When the answer's errors say `PersistedQueryNotFound` or `PersistedQueryNotSupported` (by message or `extensions.code`), it's sent again with the query and the hash, and the server registers it. It's set on the integration, not the step, because it's a property of the server. Managers turn it on or off from the page (`PUT /api/v1/integrations/{id}/graphql/settings`), which imports the stored document again with the flag as the next version, so packs, Git sync and rollback carry it.
+
+### SDK
+
+`graphql(id, target, query, options?)` in `@usehuxley/sdk` makes the step. `target` is `{ api, connection? }` or `{ url }`, and the types refuse both at once, like validation does.
+
+### A step's own `url` with `api`: still refused
+
+We considered letting a step with `api` give a path under the API's base URL. We decided against it. GraphQL APIs have one endpoint, so a path has no real use. Any URL a workflow (or an expression in one) can choose weakens the guarantee that a connection's credentials go only to the address the integration's managers set. Normalisation, `..` segments, encoded slashes and redirects under a shared prefix are the usual ways such checks fail. An API that really serves GraphQL on two paths can be added twice. `with.url` stays refused when `api` is set.
+
+### One action per operation
+
+A GraphQL API's document takes `operations`: a query or mutation each, with its variables' GraphQL types, an optional output schema and Relay `paginate`. Each becomes an action, as an OpenAPI endpoint does, with a `graphql` call (`kind`, `query`, `operationName`) in place of a path. That reuses the actions machinery whole: `integration.action`, inputs checked against a schema made from the variable types, overlays (names, groups, hiding, pagination), `all_pages`/`each_page`, lookups (a query counts as read-only), usage, diffs and breaking-change checks, codegen and the editor's action picker. The call is the step's inputs as `variables`, POSTed to the API's URL and sent like a `graphql.request` step's: persisted queries, the egress policy, and `errors` failing it. Subscriptions can't be operations.
+
+**Make Actions from Operations** (`PUT /api/v1/integrations/{id}/graphql/operations`) writes them from the schema, as the next version. Each gets the template Browse Operations would use. The schema is read through a connection of the API's own organization (or a shared one above it), never a client's, because the operations become part of an integration every organization below it sees. We wrote them into the document rather than keeping them alongside it, so packs, Git sync, rollback and hand edits all carry them.
+
+### Autocomplete, and a schema kept per organization and connection
+
+This replaces "Nothing is kept" above. A read schema now also lists each object and interface type's fields with their types (up to 30,000), and the root type names. The editor parses a step's query (aliases, inline and named fragments) and offers `steps.<id>.output.data.…` as deep as the query selects, stopping at lists, with each field's type. Without a schema it offers only the top-level fields.
+
+So that reopening a workflow completes without calling the API, the engine keeps what it read in memory for an hour, keyed by the **organization the read was for and the connection it went through**. That's at most 64 schemas, the oldest dropped first. It's never in the database and never used by runs. `cachedOnly=true` reads only that, with the same `workflow:write` check, and the editor asks it for the GraphQL steps in a document when it opens. Another organization's read never counts, even through the same shared connection, because per-client credentials or role-based schemas can show different things. The editor keys what it holds the same way.
+
+### Subscriptions, bounded
+
+A step can now run a subscription with `subscription: { events, seconds, init }` on `graphql.request`. It collects at most 1000 events, for at most 120 seconds, both well inside the step timeout. Then it stops, says why (`ended`), and returns the events' `data` as a list. A step that never ends would hold a run and a worker forever, with no output to hand on. Workflows that need a stream should be triggered by webhooks instead.
+
+- **Protocol.** It speaks only graphql-transport-ws, the protocol of the maintained `graphql-ws` library and what current servers such as Apollo Server, Hasura and GraphQL Yoga offer. The older subscriptions-transport-ws is unmaintained, so it's refused with a message saying so instead of half-working.
+- **Egress.** The handshake is an HTTP/1.1 upgrade sent by an HTTP/1.1-only copy of the engine's egress-guarded reqwest client: the same address check, guarded DNS, no proxy and no redirects. `tokio-tungstenite` (MIT, no default features, so it never connects or resolves anything itself) only frames the upgraded connection, with the message and frame size capped at the response limit.
+- **Credentials.** They go as handshake headers, as for queries. `init` covers servers that read them from `connection_init`.
+- **What doesn't apply.** Persisted queries, paging and actions. A subscription operation can't be an action.

@@ -537,7 +537,37 @@ pub async fn publish(
     )
     .await
     .map_err(db)?;
-    get(conn, id).await
+    let script = get(&mut *conn, id).await?;
+    // Where the Huxley Agent is set up (a provider above has its root),
+    // devices run a version only once approvers sign it: say one waits,
+    // for workflows to tell them (sc-333).
+    let agents: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_roots r JOIN organizations a ON a.id = r.org_id \
+                          JOIN organizations o ON a.path @> o.path WHERE o.id = $1)",
+    )
+    .bind(org_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !agents {
+        return Ok(script);
+    }
+    huxley_db::outbox::emit(
+        &mut *conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "agent.script_approval_needed",
+            org_id: Some(org_id),
+            subject_type: "script",
+            subject_id: id,
+            payload: json!({
+                "scriptId": id, "key": script.summary.key, "name": script.summary.name,
+                "language": script.summary.language, "version": version,
+                "publishedById": ctx.actor.id(), "link": format!("/scripts/{id}"),
+            }),
+        },
+    )
+    .await
+    .map_err(db)?;
+    Ok(script)
 }
 
 /// Makes `source` and `parameters` the draft and publishes them, unless

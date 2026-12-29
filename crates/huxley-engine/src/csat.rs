@@ -284,7 +284,28 @@ impl Engine {
     /// organization and below for today. Output: `{ companies, declining:
     /// [{ org_id, name, score, previous, reasons }], sentiment_falling:
     /// [{ org_id, name, recent, previous, explanations }] }`.
-    pub(crate) async fn health_compute(&self, org_id: Uuid) -> Result<Json, Json> {
+    pub(crate) async fn health_compute(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        let number = |key: &str, max: i64, default: i64| -> Result<i64, Json> {
+            match &input[key] {
+                Json::Null => Ok(default),
+                v => v
+                    .as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+                    .filter(|n| (1..=max).contains(n))
+                    .ok_or_else(|| {
+                        error("input", format!("{key} is a whole number from 1 to {max}"))
+                    }),
+            }
+        };
+        let rule = huxley_cx::health::Decline {
+            points: i16::try_from(number(
+                "decline_points",
+                100,
+                i64::from(huxley_cx::health::DECLINE),
+            )?)
+            .unwrap_or(huxley_cx::health::DECLINE),
+            window_days: number("window_days", 90, 7)?,
+        };
         let mut tx = begin_scoped(self.db(), &OrgScope::System)
             .await
             .map_err(internal)?;
@@ -299,7 +320,7 @@ impl Engine {
         }
         let ctx = RequestContext::system(Via::Workflow);
         let today = time::OffsetDateTime::now_utc().date();
-        let computed = huxley_cx::health::compute(&mut tx, &ctx, org_id, today)
+        let computed = huxley_cx::health::compute_with(&mut tx, &ctx, org_id, today, rule)
             .await
             .map_err(internal)?;
         tx.commit().await.map_err(internal)?;

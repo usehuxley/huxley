@@ -52,6 +52,8 @@
 			'Bounce reports aren’t read, so addresses that bounce keep getting campaign email.',
 		'huxley/client-health':
 			'Client health isn’t scored, and nobody is told when a client is declining.',
+		'huxley/compliance-requests':
+			'Clients aren’t emailed when you ask them for evidence, a sign-off, a risk acceptance or a policy attestation.',
 		// sc-374
 		'huxley/contract-renewals':
 			'Nobody is reminded when an agreement is due to renew, or told when it renews.',

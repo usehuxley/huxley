@@ -334,13 +334,70 @@ impl Engine {
         tx.commit().await.map_err(internal)?;
         let status = input["status"].as_str();
         let os = input["os"].as_str();
+        // Devices not seen for this long (sc-333): `agent.device_offline`
+        // comes after ten minutes; a scheduled workflow picks its own wait.
+        let unseen = match &input["offline_minutes"] {
+            Json::Null => None,
+            v => Some(
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+                    .filter(|m| (1..=525_600).contains(m))
+                    .ok_or_else(|| {
+                        error(
+                            "input",
+                            "offline_minutes is a whole number from 1 to 525600",
+                        )
+                    })?,
+            ),
+        };
+        let cutoff = unseen.map(|m| OffsetDateTime::now_utc() - Duration::minutes(m));
         let devices: Vec<Json> = devices
             .iter()
             .filter(|d| status.is_none_or(|s| d.status.as_str() == s))
             .filter(|d| os.is_none_or(|o| d.os == o))
+            .filter(|d| cutoff.is_none_or(|c| d.last_seen_at.is_none_or(|seen| seen < c)))
             .map(|d| serde_json::to_value(d).unwrap_or(Json::Null))
             .collect();
         Ok(json!({ "devices": devices }))
+    }
+
+    /// `core.agent.revoke_device` and `core.agent.quarantine_device`: a
+    /// device at the run's organization or below stops being trusted (for
+    /// incident response, e.g. from an EDR alert). There's no approve step:
+    /// only staff bring a device back (sc-333). Output: the device.
+    pub(crate) async fn agent_contain_device(
+        &self,
+        org_id: Uuid,
+        input: &Json,
+        revoke: bool,
+    ) -> Result<Json, Json> {
+        let device =
+            id(input, "device_id")?.ok_or_else(|| error("input", "device_id is required"))?;
+        let reason = match &input["reason"] {
+            Json::Null => None,
+            Json::String(s) => Some(s.clone()),
+            _ => return Err(error("input", "reason is text")),
+        };
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        registry::get_device(&mut tx, device)
+            .await
+            .map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::System)
+            .await
+            .map_err(internal)?;
+        let ctx = RequestContext::system(Via::Workflow);
+        let done = if revoke {
+            registry::revoke_device(&mut tx, &ctx, device, reason.as_deref()).await
+        } else {
+            registry::quarantine_device(&mut tx, &ctx, device, reason.as_deref()).await
+        }
+        .map_err(agent_error)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(serde_json::to_value(done).unwrap_or(Json::Null))
     }
 
     /// `core.agent.get_inventory`.

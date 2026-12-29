@@ -1,18 +1,22 @@
-//! The `development` module's steps (`core.story.*`): moving a story to
-//! another state and changing its fields, for workflows such as the
-//! built-in Development Git pack's "a merged pull request finishes the
-//! story" (sc-333; it was a fixed rule in the Git webhook before).
+//! The `development` module's steps (`core.story.*`): making, finding and
+//! reading stories, commenting on them, moving them to another state and
+//! changing their fields, for workflows such as the built-in Development
+//! Git pack's "a merged pull request finishes the story" (sc-333; it was a
+//! fixed rule in the Git webhook before), or "a bug ticket becomes a
+//! story".
 
 use huxley_core::{RequestContext, Via};
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_dev::DevError;
+use huxley_dev::collab::{self, CommentInput};
 use huxley_dev::config::StateCategory;
-use huxley_dev::stories::{self, Move, StoryInput, StoryType};
+use huxley_dev::stories::{self, Move, StoryFilter, StoryInput, StoryType};
 use serde_json::{Value as Json, json};
 use time::Date;
 use uuid::Uuid;
 
 use crate::Engine;
+use crate::hooks::{given, parse};
 use crate::triage::{id, internal};
 use crate::walk::error;
 
@@ -210,5 +214,118 @@ impl Engine {
             .map_err(map)?;
         tx.commit().await.map_err(internal)?;
         Ok(json!(updated))
+    }
+
+    /// `core.story.create`: a story at the run's organization (or `org_id`
+    /// below it). Output: the story.
+    pub(crate) async fn story_create(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        let target = id(input, "org_id")?.unwrap_or(org_id);
+        let subtree = self.subtree(org_id).await?;
+        if !subtree.contains(&target) {
+            return Err(error(
+                "input",
+                "org_id must be the run's organization or one below it",
+            ));
+        }
+        if !self.module_on(huxley_dev::MODULE, target).await? {
+            return Err(error("module_disabled", "Development is turned off"));
+        }
+        let wanted: StoryInput = parse(given(
+            input,
+            &[
+                "story_type",
+                "title",
+                "description",
+                "state_id",
+                "epic_id",
+                "iteration_id",
+                "owner_ids",
+                "label_ids",
+                "estimate",
+                "deadline",
+                "billable",
+            ],
+        ))?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let ctx = RequestContext::system(Via::Workflow);
+        let story = stories::create(&mut tx, &ctx, target, &wanted)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!(story))
+    }
+
+    /// `core.story.get`: a story by `story_id` or `number` (`42` or
+    /// `DEV-42`), at the run's organization or below.
+    pub(crate) async fn story_get(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        let mut input = input.clone();
+        if input["story_id"].is_null() {
+            let number = match &input["number"] {
+                Json::Number(n) => n.as_i64(),
+                Json::String(s) => stories::number_of(s),
+                _ => None,
+            }
+            .ok_or_else(|| error("input", "story_id or number is required"))?;
+            let subtree = self.subtree(org_id).await?;
+            let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+                .await
+                .map_err(internal)?;
+            let found = stories::by_number(&mut tx, number).await.map_err(map)?;
+            tx.commit().await.map_err(internal)?;
+            let found = found.ok_or_else(|| error("not_found", "there's no such story here"))?;
+            input["story_id"] = json!(found);
+        }
+        let (tx, story) = self.story_tx(org_id, &input).await?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!(story))
+    }
+
+    /// `core.story.find`: stories at the run's organization or below, by
+    /// `search` (title words or a number), `org_id`, `state_id`,
+    /// `epic_id`, `iteration_id`, `owner_id`, `label_id`, `story_type` and
+    /// `archived`; at most `limit` (default 100, at most 500). Output: `{
+    /// stories }`.
+    pub(crate) async fn story_find(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        if !self.module_on(huxley_dev::MODULE, org_id).await? {
+            return Err(error("module_disabled", "Development is turned off"));
+        }
+        let mut filter: StoryFilter = parse(given(
+            input,
+            &[
+                "search",
+                "org_id",
+                "state_id",
+                "epic_id",
+                "iteration_id",
+                "owner_id",
+                "label_id",
+                "story_type",
+                "archived",
+                "limit",
+            ],
+        ))?;
+        filter.limit = Some(filter.limit.unwrap_or(100).clamp(1, 500));
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(internal)?;
+        let found = stories::list(&mut tx, &filter).await.map_err(map)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!({ "stories": found }))
+    }
+
+    /// `core.story.comment`: a comment (`body`, markdown) on a story, as
+    /// the workflow; `mentions` (user ids) are told. Output: the comment.
+    pub(crate) async fn story_comment(&self, org_id: Uuid, input: &Json) -> Result<Json, Json> {
+        let wanted: CommentInput = parse(given(input, &["body", "parent_id", "mentions"]))?;
+        let (mut tx, story) = self.story_tx(org_id, input).await?;
+        let ctx = RequestContext::system(Via::Workflow);
+        let comment = collab::comment(&mut tx, &ctx, story.id, &wanted)
+            .await
+            .map_err(map)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(json!(comment))
     }
 }

@@ -425,11 +425,26 @@ pub async fn create_iteration(
     .fetch_one(&mut *conn)
     .await?;
     audit(
-        conn,
+        &mut *conn,
         ctx,
         AuditRecord::new("dev.iteration.created")
             .target("dev_iteration", it.id)
             .details(json!({ "name": n })),
+    )
+    .await?;
+    // For workflows (sc-333). Iterations belong to the instance.
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "iteration.created",
+            org_id: None,
+            subject_type: "dev_iteration",
+            subject_id: it.id,
+            payload: json!({
+                "iterationId": it.id, "name": it.name, "startsOn": it.starts_on.to_string(),
+                "endsOn": it.ends_on.to_string(),
+            }),
+        },
     )
     .await?;
     Ok(it)
@@ -460,11 +475,26 @@ pub async fn update_iteration(
         return Err(DevError::VersionConflict);
     };
     audit(
-        conn,
+        &mut *conn,
         ctx,
         AuditRecord::new("dev.iteration.updated")
             .target("dev_iteration", id)
             .details(json!({ "name": n })),
+    )
+    .await?;
+    // For workflows (sc-333). Iterations belong to the instance.
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "iteration.updated",
+            org_id: None,
+            subject_type: "dev_iteration",
+            subject_id: it.id,
+            payload: json!({
+                "iterationId": it.id, "name": it.name, "startsOn": it.starts_on.to_string(),
+                "endsOn": it.ends_on.to_string(),
+            }),
+        },
     )
     .await?;
     Ok(it)

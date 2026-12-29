@@ -706,6 +706,20 @@ pub async fn run(
         })),
     )
     .await?;
+    huxley_db::outbox::emit(
+        &mut *conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "billing_run.completed",
+            org_id: Some(input.org_id),
+            subject_type: "billing_run",
+            subject_id: id,
+            payload: json!({
+                "runId": id, "orgId": input.org_id, "from": input.from.to_string(),
+                "to": input.to.to_string(), "invoices": made, "link": "/billing",
+            }),
+        },
+    )
+    .await?;
     get_run(conn, id).await
 }
 
@@ -776,6 +790,8 @@ async fn draft(
     )
     .await?;
     crate::review::refresh(&mut *conn, id).await?;
+    let made = crate::invoices::get(&mut *conn, id).await?;
+    crate::invoices::emit(conn, "invoice.created", &made).await?;
     Ok(id)
 }
 

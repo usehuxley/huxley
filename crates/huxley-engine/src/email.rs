@@ -2,7 +2,11 @@
 //! instance's email (SMTP or Microsoft Graph, set up under Settings →
 //! Email). Each recipient gets their own copy, so they don't see each other.
 //! With a `link`, it's Huxley's simple layout with a button; a path links
-//! into the client portal of the run's organization.
+//! into the client portal of the run's organization. Besides addresses,
+//! `to` takes `contact:<id>` (a contact at the run's organization or below)
+//! and `client_approvers` (the run's company's client approvers and client
+//! admins in the portal), so a workflow can write to a client without
+//! looking their address up.
 
 use huxley_db::{OrgScope, begin_scoped};
 use serde_json::{Value as Json, json};
@@ -29,23 +33,35 @@ fn address(text: &str) -> Option<&str> {
     ok.then_some(text)
 }
 
-fn recipients(to: &Json) -> Result<Vec<String>, Json> {
+fn recipients(to: &Json, resolved: &[(String, Vec<String>)]) -> Result<Vec<String>, Json> {
     let given: Vec<&Json> = match to {
         Json::Array(items) => items.iter().collect(),
         one => vec![one],
     };
     let mut out = Vec::new();
-    for item in given {
-        let text = item.as_str().unwrap_or_default();
-        let Some(address) = address(text) else {
-            return Err(error("input", format!("{text:?} isn't an email address")));
-        };
+    let mut add = |address: &str| {
         if !out.iter().any(|a: &String| a.eq_ignore_ascii_case(address)) {
             out.push(address.to_owned());
         }
+    };
+    for item in given {
+        let text = item.as_str().unwrap_or_default().trim();
+        if let Some((_, found)) = resolved.iter().find(|(name, _)| name == text) {
+            for a in found {
+                add(a);
+            }
+            continue;
+        }
+        let Some(address) = address(text) else {
+            return Err(error("input", format!("{text:?} isn't an email address")));
+        };
+        add(address);
     }
     if out.is_empty() {
-        return Err(error("input", "`to` needs at least one address"));
+        return Err(error(
+            "input",
+            "`to` needs at least one address (the contacts or client approvers named have none)",
+        ));
     }
     if out.len() > MAX_RECIPIENTS {
         return Err(error(
@@ -56,7 +72,80 @@ fn recipients(to: &Json) -> Result<Vec<String>, Json> {
     Ok(out)
 }
 
+/// The `contact:<id>` and `client_approvers` entries of `to`.
+fn named(to: &Json) -> Vec<String> {
+    let given: Vec<&Json> = match to {
+        Json::Array(items) => items.iter().collect(),
+        one => vec![one],
+    };
+    given
+        .into_iter()
+        .filter_map(|v| v.as_str().map(str::trim))
+        .filter(|t| *t == "client_approvers" || t.starts_with("contact:"))
+        .map(str::to_owned)
+        .collect()
+}
+
 impl Engine {
+    /// The addresses of the contacts and client approvers `to` names, each
+    /// with what named them. A contact must be at the run's organization
+    /// or below; client approvers are the run's company's (client
+    /// approvers and client admins with portal access).
+    async fn email_contacts(
+        &self,
+        org_id: Uuid,
+        to: &Json,
+    ) -> Result<Vec<(String, Vec<String>)>, Json> {
+        let names = named(to);
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let internal = |e: sqlx::Error| error("internal", e.to_string());
+        let subtree = self.subtree(org_id).await?;
+        let mut tx = begin_scoped(self.db(), &OrgScope::Orgs(subtree))
+            .await
+            .map_err(|e| error("internal", e.to_string()))?;
+        let mut out = Vec::new();
+        for name in names {
+            let found: Vec<Option<String>> =
+                if name == "client_approvers" {
+                    sqlx::query_scalar(
+                        "SELECT a.email FROM portal_accounts a WHERE a.org_id = $1 \
+                        AND a.status IN ('invited', 'active') \
+                        AND a.role IN ('client_approver', 'client_admin') ORDER BY a.email",
+                    )
+                    .bind(org_id)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(internal)?
+                } else {
+                    let id = name["contact:".len()..]
+                        .trim()
+                        .parse::<Uuid>()
+                        .map_err(|_| error("input", format!("{name:?}: expected contact:<id>")))?;
+                    let email: Option<Option<String>> =
+                        sqlx::query_scalar("SELECT email FROM crm_contacts WHERE id = $1")
+                            .bind(id)
+                            .fetch_optional(&mut *tx)
+                            .await
+                            .map_err(internal)?;
+                    vec![email.ok_or_else(|| {
+                        error("not_found", format!("{name}: no such contact here"))
+                    })?]
+                };
+            let found: Vec<String> = found
+                .into_iter()
+                .flatten()
+                .filter_map(|e| address(&e).map(str::to_owned))
+                .collect();
+            out.push((name, found));
+        }
+        tx.commit()
+            .await
+            .map_err(|e| error("internal", e.to_string()))?;
+        Ok(out)
+    }
+
     /// Where an email's button goes: an `https://` (or `http://`) address
     /// as it is, or a path in `org_id`'s client portal.
     async fn email_link(&self, org_id: Uuid, link: &str) -> Result<String, Json> {
@@ -98,7 +187,8 @@ impl Engine {
                 "email isn't set up on this instance (Settings → Email)",
             ));
         };
-        let to = recipients(&input["to"])?;
+        let resolved = self.email_contacts(org_id, &input["to"]).await?;
+        let to = recipients(&input["to"], &resolved)?;
         let subject = input["subject"].as_str().unwrap_or_default().trim();
         if subject.is_empty() || subject.contains(['\r', '\n']) {
             return Err(error("input", "`subject` is one line of text"));
@@ -165,7 +255,7 @@ mod tests {
     #[test]
     fn addresses_are_checked() {
         assert_eq!(
-            recipients(&json!(["a@example.com", "A@example.com", "b@x.io"])).unwrap(),
+            recipients(&json!(["a@example.com", "A@example.com", "b@x.io"]), &[]).unwrap(),
             vec!["a@example.com", "b@x.io"]
         );
         for bad in [
@@ -177,9 +267,9 @@ mod tests {
             json!([]),
             json!(null),
         ] {
-            assert!(recipients(&bad).is_err(), "{bad}");
+            assert!(recipients(&bad, &[]).is_err(), "{bad}");
         }
         let many: Vec<String> = (0..21).map(|i| format!("u{i}@example.com")).collect();
-        assert!(recipients(&json!(many)).is_err());
+        assert!(recipients(&json!(many), &[]).is_err());
     }
 }

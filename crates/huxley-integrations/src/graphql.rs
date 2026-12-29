@@ -10,6 +10,11 @@
 //!   description: Tickets and customers
 //!   auth:                       # OpenAPI security schemes
 //!     token: { type: http, scheme: bearer }
+//!   persisted_queries: true     # automatic persisted queries (sc-375)
+//!   operations:                 # optional: one action each (sc-375)
+//!     - key: ticket
+//!       query: "query Ticket($id: ID!) { ticket(id: $id) { id subject } }"
+//!       variables: { id: "ID!" }
 //! ```
 //!
 //! It becomes a [`Definition`] with `source_format: graphql`, the URL as
@@ -19,6 +24,8 @@
 //! credentials; the step never names the URL itself, so the credentials
 //! can't be sent anywhere else.
 
+use std::collections::BTreeMap;
+
 use huxley_hwf::{Diagnostic, Step, Workflow};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
@@ -27,7 +34,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::mcp::McpConnectionOption;
-use crate::{Definition, ImportError, Imported};
+use crate::{Action, Definition, ImportError, Imported, Pagination};
 
 /// The `source_format` of a GraphQL API's versions.
 pub const SOURCE_FORMAT: &str = "graphql";
@@ -35,6 +42,288 @@ pub const SOURCE_FORMAT: &str = "graphql";
 /// Whether a definition is a GraphQL API's.
 pub fn is_graphql(definition: &Definition) -> bool {
     definition.source_format == SOURCE_FORMAT
+}
+
+/// How a GraphQL API's requests are sent (`Definition::graphql`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = GraphqlProfile)]
+pub struct Profile {
+    /// Automatic persisted queries (sc-375): each request first sends only
+    /// the query's SHA-256 hash, and the query itself only when the server
+    /// hasn't seen it yet (Apollo's `persistedQuery` extension).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub persisted_queries: bool,
+}
+
+/// Whether an operation reads or changes things.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = GraphqlOperationKind)]
+pub enum OperationKind {
+    Query,
+    Mutation,
+}
+
+/// What a GraphQL API's action sends (`Action::graphql`): the query, and
+/// which operation in it. The action's inputs are its variables.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = GraphqlCall)]
+pub struct Call {
+    pub kind: OperationKind,
+    pub query: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_name: Option<String>,
+}
+
+/// The most operations a document may make actions of.
+pub const MAX_OPERATIONS: usize = 2000;
+
+/// One of a document's `operations`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationDoc {
+    /// The action's key; default from the operation's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// For grouping on the integration's page; default `Queries` or
+    /// `Mutations`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// One query or mutation, in GraphQL.
+    pub query: String,
+    /// Which operation in `query`, when it has several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_name: Option<String>,
+    /// Its variables' GraphQL types, e.g. `{ id: "ID!" }`: the action's
+    /// inputs. `!` (without a default in the query) makes one required.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variables: BTreeMap<String, String>,
+    /// A JSON schema of the response (`{ data: … }`), for autocomplete
+    /// and typed SDK code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Json>,
+    /// How to follow its pages, as `paginate` on a step (e.g. Relay).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paginate: Option<Pagination>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deprecated: bool,
+}
+
+/// A query's top-level words and braces: names, `{`, `}` and `(`/`)`,
+/// with comments and strings left out.
+fn top_tokens(query: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = query.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '#' => while chars.next_if(|c| *c != '\n').is_some() {},
+            '"' => {
+                let mut escaped = false;
+                for c in chars.by_ref() {
+                    if escaped {
+                        escaped = false;
+                    } else if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        break;
+                    }
+                }
+            }
+            '{' | '}' | '(' | ')' => out.push(c.to_string()),
+            c if c.is_ascii_alphabetic() || c == '_' => {
+                let mut word = c.to_string();
+                while let Some(c) = chars.next_if(|c| c.is_ascii_alphanumeric() || *c == '_') {
+                    word.push(c);
+                }
+                out.push(word);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The kind and name of the first operation in a query (or the one
+/// named): `None` for a subscription, or text with no operation.
+fn operation_of(query: &str, wanted: Option<&str>) -> Option<(OperationKind, Option<String>)> {
+    let tokens = top_tokens(query);
+    let mut depth = 0usize;
+    let mut in_fragment = false;
+    let mut i = 0;
+    while i < tokens.len() {
+        let token = tokens[i].as_str();
+        match token {
+            "{" | "(" => {
+                if depth == 0 && token == "{" && !in_fragment && wanted.is_none() {
+                    // A bare `{ … }`: a query.
+                    return Some((OperationKind::Query, None));
+                }
+                depth += 1;
+            }
+            "}" | ")" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    in_fragment = false;
+                }
+            }
+            "query" | "mutation" | "subscription" if depth == 0 => {
+                let name = tokens
+                    .get(i + 1)
+                    .filter(|n| n.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+                    .cloned();
+                if wanted.is_none_or(|w| name.as_deref() == Some(w)) {
+                    return match token {
+                        "query" => Some((OperationKind::Query, name)),
+                        "mutation" => Some((OperationKind::Mutation, name)),
+                        _ => None,
+                    };
+                }
+                // Not this one: skip past its header to its body.
+                i += 1;
+                continue;
+            }
+            // `fragment Name on Type { … }`: not an operation.
+            "fragment" if depth == 0 => in_fragment = true,
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// A GraphQL type's JSON schema, for an action's inputs: built-in scalars
+/// by type, lists as arrays, anything else (enums, input objects, custom
+/// scalars) as any value.
+fn input_schema_of(notation: &str) -> Json {
+    let inner = notation.trim().trim_end_matches('!');
+    if let Some(item) = inner.strip_prefix('[').and_then(|i| i.strip_suffix(']')) {
+        return json!({ "type": "array", "items": input_schema_of(item) });
+    }
+    match inner {
+        "ID" | "String" => json!({ "type": "string" }),
+        "Int" => json!({ "type": "integer" }),
+        "Float" => json!({ "type": "number" }),
+        "Boolean" => json!({ "type": "boolean" }),
+        other => json!({ "description": other }),
+    }
+}
+
+/// Whether the query gives variable `name` a default (`$name: Int = 10`).
+fn has_default(query: &str, name: &str) -> bool {
+    let marker = format!("${name}");
+    query.match_indices(&marker).any(|(at, _)| {
+        let rest = &query[at + marker.len()..];
+        rest.starts_with(|c: char| c == ':' || c.is_whitespace())
+            && rest
+                .split([',', ')'])
+                .next()
+                .is_some_and(|declared| declared.contains('='))
+    })
+}
+
+/// The actions of a document's `operations`.
+fn operation_actions(operations: &Json, auth: &[String]) -> Result<Vec<Action>, ImportError> {
+    let bad = |m: String| ImportError::NotGraphql(m);
+    let list: Vec<OperationDoc> = match operations {
+        Json::Null => return Ok(Vec::new()),
+        Json::Array(_) => serde_json::from_value(operations.clone())
+            .map_err(|e| bad(format!("graphql.operations: {e}")))?,
+        _ => return Err(bad("graphql.operations is a list".into())),
+    };
+    if list.len() > MAX_OPERATIONS {
+        return Err(bad(format!(
+            "graphql.operations has {} operations: at most {MAX_OPERATIONS}",
+            list.len()
+        )));
+    }
+    let mut actions: Vec<Action> = Vec::with_capacity(list.len());
+    for (i, op) in list.into_iter().enumerate() {
+        let at = format!("graphql.operations[{i}]");
+        let (kind, found_name) =
+            operation_of(&op.query, op.operation_name.as_deref()).ok_or_else(|| {
+                bad(format!(
+                    "{at}.query must be a query or a mutation (subscriptions aren't actions)"
+                ))
+            })?;
+        let name = op
+            .name
+            .clone()
+            .or_else(|| op.operation_name.clone())
+            .or(found_name)
+            .unwrap_or_else(|| format!("Operation {}", i + 1));
+        let key = crate::import::identifier(op.key.as_deref().unwrap_or(&name));
+        if key.is_empty() {
+            return Err(bad(format!("{at}.key: a key of letters, digits and _")));
+        }
+        if actions.iter().any(|a| a.key == key) {
+            return Err(bad(format!("{at}.key: {key:?} is used twice")));
+        }
+        let properties: Map<String, Json> = op
+            .variables
+            .iter()
+            .map(|(n, t)| (n.clone(), input_schema_of(t)))
+            .collect();
+        let required: Vec<&String> = op
+            .variables
+            .iter()
+            .filter(|(n, t)| t.trim().ends_with('!') && !has_default(&op.query, n))
+            .map(|(n, _)| n)
+            .collect();
+        actions.push(Action {
+            key,
+            name,
+            description: op.description,
+            group: Some(op.group.unwrap_or_else(|| {
+                match kind {
+                    OperationKind::Query => "Queries",
+                    OperationKind::Mutation => "Mutations",
+                }
+                .to_owned()
+            })),
+            method: "POST".into(),
+            path: String::new(),
+            parameters: Vec::new(),
+            body: None,
+            input_schema: json!({ "type": "object", "properties": properties, "required": required }),
+            output_schema: op.output,
+            auth: auth.to_vec(),
+            deprecated: op.deprecated,
+            hidden: false,
+            pagination: op.paginate,
+            graphql: Some(Call {
+                kind,
+                query: op.query,
+                operation_name: op.operation_name,
+            }),
+        });
+    }
+    Ok(actions)
+}
+
+/// An API's document with these operations as its actions (replacing any
+/// it had; none takes them all away). `None` when it isn't a GraphQL API
+/// document.
+pub fn with_operations(document: &Json, operations: &[OperationDoc]) -> Option<Json> {
+    if !is_document(document) {
+        return None;
+    }
+    let mut document = document.clone();
+    let graphql = document["graphql"].as_object_mut()?;
+    if operations.is_empty() {
+        graphql.remove("operations");
+    } else {
+        graphql.insert(
+            "operations".into(),
+            serde_json::to_value(operations).expect("operations always serialize"),
+        );
+    }
+    Some(document)
 }
 
 /// Whether a parsed document is a GraphQL API document.
@@ -86,9 +375,25 @@ pub(crate) fn import(doc: &Json) -> Result<Imported, ImportError> {
         "components": { "securitySchemes": auth },
         "paths": {},
     });
+    let persisted_queries = match &graphql["persisted_queries"] {
+        Json::Null => false,
+        Json::Bool(on) => *on,
+        _ => {
+            return Err(ImportError::NotGraphql(
+                "graphql.persisted_queries is true or false".into(),
+            ));
+        }
+    };
     let mut imported = crate::import::import_value(openapi)?;
     imported.definition.source_format = SOURCE_FORMAT.into();
-    imported.definition.actions.clear();
+    let auth: Vec<String> = imported
+        .definition
+        .auth_schemes
+        .iter()
+        .map(|s| s.key.clone())
+        .collect();
+    imported.definition.actions = operation_actions(&graphql["operations"], &auth)?;
+    imported.definition.graphql = Some(Profile { persisted_queries });
     for warning in &mut imported.warnings {
         if let Some(rest) = warning.pointer.strip_prefix("/components/securitySchemes") {
             warning.pointer = format!("/graphql/auth{rest}");
@@ -137,7 +442,13 @@ fn scope_map(scopes: &[String]) -> Map<String, Json> {
 }
 
 /// The document for a new GraphQL API.
-pub fn document(url: &str, title: &str, description: Option<&str>, auth: &GraphqlAuth) -> Json {
+pub fn document(
+    url: &str,
+    title: &str,
+    description: Option<&str>,
+    auth: &GraphqlAuth,
+    persisted_queries: bool,
+) -> Json {
     let schemes = match auth {
         GraphqlAuth::None => Json::Null,
         GraphqlAuth::Bearer => json!({ "token": { "type": "http", "scheme": "bearer" } }),
@@ -170,7 +481,26 @@ pub fn document(url: &str, title: &str, description: Option<&str>, auth: &Graphq
     if !schemes.is_null() {
         graphql["auth"] = schemes;
     }
+    if persisted_queries {
+        graphql["persisted_queries"] = json!(true);
+    }
     json!({ "graphql": graphql })
+}
+
+/// An API's document with persisted queries turned on or off: the rest
+/// is kept as it is. `None` when it isn't a GraphQL API document.
+pub fn with_persisted_queries(document: &Json, on: bool) -> Option<Json> {
+    if !is_document(document) {
+        return None;
+    }
+    let mut document = document.clone();
+    let graphql = document["graphql"].as_object_mut()?;
+    if on {
+        graphql.insert("persisted_queries".into(), json!(true));
+    } else {
+        graphql.remove("persisted_queries");
+    }
+    Some(document)
 }
 
 /// A GraphQL API a workflow in some organization can call: for pickers.
@@ -286,6 +616,7 @@ mod tests {
             "Example",
             Some("Tickets"),
             &GraphqlAuth::Bearer,
+            false,
         );
         let imported = crate::import_value(doc).unwrap();
         let d = &imported.definition;
@@ -296,18 +627,55 @@ mod tests {
         assert!(d.actions.is_empty(), "{:?}", d.actions);
         assert!(matches!(d.auth_schemes[0].kind, AuthKind::Bearer { .. }));
         assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+        assert_eq!(d.graphql, Some(Profile::default()));
+    }
+
+    #[test]
+    fn persisted_queries_are_a_setting_of_the_document() {
+        let doc = document(
+            "https://x.example/graphql",
+            "X",
+            None,
+            &GraphqlAuth::None,
+            true,
+        );
+        assert_eq!(doc["graphql"]["persisted_queries"], true);
+        let on = crate::import_value(doc.clone()).unwrap().definition;
+        assert!(on.graphql.unwrap().persisted_queries);
+        let off = with_persisted_queries(&doc, false).unwrap();
+        assert!(off["graphql"].get("persisted_queries").is_none());
+        assert_eq!(off["graphql"]["url"], "https://x.example/graphql");
+        assert!(
+            !crate::import_value(off)
+                .unwrap()
+                .definition
+                .graphql
+                .unwrap()
+                .persisted_queries
+        );
+        assert!(with_persisted_queries(&json!({ "openapi": "3.1.0" }), true).is_none());
+        assert!(matches!(
+            crate::import("graphql: { url: 'https://x.example', persisted_queries: 'yes' }"),
+            Err(ImportError::NotGraphql(_))
+        ));
     }
 
     #[test]
     fn every_auth_kind_imports() {
         let kind = |auth: GraphqlAuth| {
-            crate::import_value(document("https://x.example/graphql", "X", None, &auth))
-                .unwrap()
-                .definition
-                .auth_schemes
-                .into_iter()
-                .map(|s| s.kind)
-                .collect::<Vec<_>>()
+            crate::import_value(document(
+                "https://x.example/graphql",
+                "X",
+                None,
+                &auth,
+                false,
+            ))
+            .unwrap()
+            .definition
+            .auth_schemes
+            .into_iter()
+            .map(|s| s.kind)
+            .collect::<Vec<_>>()
         };
         let none = kind(GraphqlAuth::None);
         assert!(none.is_empty(), "{none:?}");
@@ -349,5 +717,108 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn operations_become_actions() {
+        let doc = json!({ "graphql": {
+            "url": "https://x.example/graphql",
+            "auth": { "token": { "type": "http", "scheme": "bearer" } },
+            "operations": [
+                {
+                    "key": "ticket",
+                    "description": "One ticket",
+                    "query": "# a ticket\nquery Ticket($id: ID!, $first: Int = 5) { ticket(id: $id) { id } }",
+                    "variables": { "id": "ID!", "first": "Int!" },
+                    "output": { "type": "object" }
+                },
+                {
+                    "query": "fragment F on Ticket { id } mutation CloseTicket($ids: [ID!]!) { close(ids: $ids) { ...F } }",
+                    "variables": { "ids": "[ID!]!" },
+                    "paginate": { "style": "relay", "page_info": "data.close.pageInfo" }
+                },
+                { "key": "bare", "query": "{ version }" }
+            ]
+        }});
+        let d = crate::import_value(doc.clone()).unwrap().definition;
+        let keys: Vec<_> = d.actions.iter().map(|a| a.key.as_str()).collect();
+        assert_eq!(keys, ["ticket", "CloseTicket", "bare"]);
+        let ticket = &d.actions[0];
+        assert_eq!(ticket.method, "POST");
+        assert_eq!(ticket.group.as_deref(), Some("Queries"));
+        assert_eq!(ticket.auth, ["token"]);
+        let call = ticket.graphql.as_ref().unwrap();
+        assert_eq!(call.kind, OperationKind::Query);
+        // `first` has a default in the query: not required.
+        assert_eq!(ticket.input_schema["required"], json!(["id"]));
+        assert_eq!(
+            ticket.input_schema["properties"]["first"]["type"],
+            "integer"
+        );
+        assert_eq!(ticket.output_schema, Some(json!({ "type": "object" })));
+        let close = &d.actions[1];
+        assert_eq!(close.name, "CloseTicket");
+        assert_eq!(close.group.as_deref(), Some("Mutations"));
+        assert_eq!(
+            close.graphql.as_ref().unwrap().kind,
+            OperationKind::Mutation
+        );
+        assert_eq!(
+            close.input_schema["properties"]["ids"],
+            json!({ "type": "array", "items": { "type": "string" } })
+        );
+        assert!(close.pagination.is_some());
+        assert_eq!(
+            d.actions[2].graphql.as_ref().unwrap().kind,
+            OperationKind::Query
+        );
+
+        // Written back and read again, the same actions.
+        let ops: Vec<OperationDoc> =
+            serde_json::from_value(doc["graphql"]["operations"].clone()).unwrap();
+        let again = with_operations(&doc, &ops).unwrap();
+        assert_eq!(
+            crate::import_value(again).unwrap().definition.actions,
+            d.actions
+        );
+        let none = with_operations(&doc, &[]).unwrap();
+        assert!(none["graphql"].get("operations").is_none());
+        assert_eq!(
+            crate::import_value(none).unwrap().definition.actions,
+            Vec::<Action>::new()
+        );
+
+        for bad in [
+            json!([{ "query": "subscription { ticketAdded { id } }" }]),
+            json!([{ "query": "not graphql" }]),
+            json!([{ "key": "a", "query": "{ a }" }, { "key": "a", "query": "{ b }" }]),
+            json!([{ "query": "{ a }", "nope": 1 }]),
+            json!({ "a": 1 }),
+        ] {
+            let mut doc = doc.clone();
+            doc["graphql"]["operations"] = bad.clone();
+            assert!(
+                matches!(crate::import_value(doc), Err(ImportError::NotGraphql(_))),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_operation_named_is_found() {
+        let q = "query A { a } mutation B { b }";
+        assert_eq!(
+            operation_of(q, Some("B")),
+            Some((OperationKind::Mutation, Some("B".into())))
+        );
+        assert_eq!(
+            operation_of(q, None),
+            Some((OperationKind::Query, Some("A".into())))
+        );
+        assert_eq!(
+            operation_of("fragment F on T { a } { b }", None).map(|o| o.0),
+            Some(OperationKind::Query)
+        );
+        assert_eq!(operation_of(q, Some("C")), None);
     }
 }

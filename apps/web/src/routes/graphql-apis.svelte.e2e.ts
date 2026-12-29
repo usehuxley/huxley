@@ -21,7 +21,9 @@ async function signIn(browser: Browser): Promise<Page> {
 
 const t = (kind: string, name: string | null, ofType: unknown = null) => ({ kind, name, ofType });
 
-/** Answers introspection with one query, `ticket(id: ID!)`; needs the token. */
+/** Answers introspection with one query, `ticket(id: ID!)`, and
+ * `__typename`; needs the token. A persisted query sent without its text
+ * is never known, so it's sent again with it. */
 function graphqlServer(token: string): Server {
 	return createServer((req, res) => {
 		if (req.headers.authorization !== `Bearer ${token}`) {
@@ -31,7 +33,13 @@ function graphqlServer(token: string): Server {
 		let body = '';
 		req.on('data', (chunk: Buffer) => (body += chunk.toString()));
 		req.on('end', () => {
-			const { query } = JSON.parse(body) as { query: string };
+			const { query } = JSON.parse(body) as { query?: string };
+			if (!query) {
+				res
+					.writeHead(200, { 'content-type': 'application/json' })
+					.end(JSON.stringify({ errors: [{ message: 'PersistedQueryNotFound' }] }));
+				return;
+			}
 			const data = query.includes('__schema')
 				? {
 						__schema: {
@@ -61,7 +69,9 @@ function graphqlServer(token: string): Server {
 							]
 						}
 					}
-				: { ticket: { id: '7', subject: 'Printer' } };
+				: query.includes('__typename')
+					? { __typename: 'Query' }
+					: { ticket: { id: '7', subject: 'Printer' } };
 			res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data }));
 		});
 	});
@@ -106,6 +116,27 @@ test.describe('GraphQL APIs', () => {
 		await connections.getByLabel('Token').fill('gql-e2e-t0ken');
 		await connections.getByRole('button', { name: 'Create Connection' }).click();
 		await expect(page.getByText('Connection Main desk created.')).toBeVisible();
+
+		// Test sends { __typename } through the connection.
+		await page.getByRole('button', { name: 'Test Connection' }).click();
+		await expect(page.getByRole('status').filter({ hasText: 'Connected in' })).toContainText(
+			'its Query type'
+		);
+		// Persisted queries: a new version; the test still works (the hash
+		// is missed, then the query is sent).
+		await page.getByRole('button', { name: 'Turn On Persisted Queries' }).click();
+		await expect(page.getByRole('button', { name: 'Turn Off Persisted Queries' })).toBeVisible();
+		await expect(page.getByText('· version 2')).toBeVisible();
+		await page.getByRole('button', { name: 'Test Connection' }).click();
+		await expect(page.getByRole('status').filter({ hasText: 'Connected in' })).toBeVisible();
+
+		// One action per operation, read from the schema.
+		await page.getByRole('button', { name: 'Make Actions from Operations' }).click();
+		await expect(page.getByText('· version 3')).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Queries actions' })).toContainText(
+			'ticket · GraphQL query'
+		);
+		await expect(page.getByRole('button', { name: 'Refresh Actions' })).toBeVisible();
 
 		// A workflow step names the API, then picks one of its operations.
 		await gotoHydrated(page, '/workflows');

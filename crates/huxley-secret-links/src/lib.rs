@@ -740,6 +740,33 @@ pub async fn views(conn: &mut PgConnection, id: Uuid) -> LinkResult<Vec<View>> {
 }
 
 /// Deletes a live link's payload: it can't be opened any more.
+/// Raises a secret link event for workflows (sc-333). Never with the
+/// secret: only which link, and what happened.
+pub(crate) async fn announce(
+    conn: &mut PgConnection,
+    event: &'static str,
+    id: Uuid,
+    org_id: Uuid,
+    details: serde_json::Value,
+) -> LinkResult<()> {
+    let mut payload = json!({ "linkId": id, "link": format!("/secret-links/{id}") });
+    if let (Some(p), serde_json::Value::Object(more)) = (payload.as_object_mut(), details) {
+        p.extend(more);
+    }
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: event,
+            org_id: Some(org_id),
+            subject_type: "secret_link",
+            subject_id: id,
+            payload,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 async fn burn(
     conn: &mut PgConnection,
     ctx: &RequestContext,
@@ -758,12 +785,20 @@ async fn burn(
     .rows_affected();
     if done == 1 {
         audit::record(
-            conn,
+            &mut *conn,
             ctx,
             AuditRecord::new("secret_link.expired")
                 .org(org_id)
                 .target("secret_link", id)
                 .details(json!({ "reason": reason })),
+        )
+        .await?;
+        announce(
+            conn,
+            "secret_link.burned",
+            id,
+            org_id,
+            json!({ "reason": reason }),
         )
         .await?;
     }
@@ -1008,6 +1043,19 @@ pub async fn open(
                 "of": link.max_views,
                 "portalAccountId": viewer.map(|v| v.account_id),
             })),
+    )
+    .await?;
+    announce(
+        &mut *conn,
+        "secret_link.viewed",
+        found.id,
+        link.org_id,
+        json!({
+            "view": views,
+            "of": link.max_views,
+            "viewsLeft": (link.max_views - views).max(0),
+            "portalAccountId": viewer.map(|v| v.account_id),
+        }),
     )
     .await?;
     if views >= link.max_views {

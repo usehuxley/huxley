@@ -60,6 +60,8 @@ pub(crate) struct Endpoint {
     /// never shared between organizations, even through a shared
     /// connection.
     pub(crate) for_org: Uuid,
+    /// A GraphQL API's: send automatic persisted queries (sc-375).
+    pub(crate) persisted_queries: bool,
 }
 
 /// How long an unused session is kept.
@@ -985,6 +987,7 @@ fn endpoint(
         connection_id,
         org_id,
         for_org,
+        persisted_queries: false,
     })
 }
 
@@ -1072,8 +1075,10 @@ impl Engine {
                 format!("no {} {server:?} here or above", kind.noun()),
             )));
         };
-        let (source_format,): (String,) = sqlx::query_as(
-            "SELECT source_format FROM integration_versions \
+        let (source_format, persisted_queries): (String, bool) = sqlx::query_as(
+            "SELECT source_format, \
+                    coalesce((definition -> 'graphql' ->> 'persistedQueries')::boolean, false) \
+               FROM integration_versions \
               WHERE integration_id = $1 AND version = $2",
         )
         .bind(integration_id)
@@ -1149,7 +1154,11 @@ impl Engine {
             connection_id,
             view.org_id,
             org_id,
-        ))
+        )
+        .map(|endpoint| Endpoint {
+            persisted_queries: kind == EndpointKind::Graphql && persisted_queries,
+            ..endpoint
+        }))
     }
 
     /// Runs an `mcp.call` step: `Ok` holds `{content, structured, text}`
@@ -1390,6 +1399,7 @@ mod tests {
             connection_id: Uuid::nil(),
             org_id: Uuid::nil(),
             for_org,
+            persisted_queries: false,
         }
     }
 

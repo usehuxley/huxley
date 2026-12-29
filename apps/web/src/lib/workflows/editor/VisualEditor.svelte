@@ -17,6 +17,8 @@
 		Problem
 	} from './context.ts';
 	import { mcpListKey, mcpStepsIn } from './mcp.ts';
+	import { graphqlSchemaKey, graphqlStepsIn, type GraphqlTypes } from './graphql.ts';
+	import { resolve } from '$app/paths';
 
 	let {
 		draft,
@@ -104,6 +106,33 @@
 		}
 	});
 
+	// GraphQL APIs' schemas, by organization, API and connection: Browse
+	// Operations fills it, and so does what the server kept from a recent
+	// read for this organization (without calling the API), so later steps
+	// can autocomplete `output.data` (sc-375).
+	let graphqlSchemas = $state<Record<string, GraphqlTypes>>({});
+	const graphqlAsked: Record<string, true> = {};
+	$effect(() => {
+		if (!orgId || readonly) return;
+		for (const [api, connection] of graphqlStepsIn(doc)) {
+			const key = graphqlSchemaKey(orgId, api, connection);
+			if (graphqlAsked[key]) continue;
+			graphqlAsked[key] = true;
+			const query = new URLSearchParams({
+				orgId,
+				api,
+				cachedOnly: 'true',
+				...(connection ? { connection } : {})
+			});
+			fetch(`${resolve('/(app)/integrations/graphql/schema')}?${query}`)
+				.then((r) => (r.ok ? r.json() : null))
+				.then((found: { schema: GraphqlTypes | null } | null) => {
+					if (found?.schema && !graphqlSchemas[key]) graphqlSchemas[key] = found.schema;
+				})
+				.catch(() => {});
+		}
+	});
+
 	let byStep = $derived.by(() => {
 		const map: Record<string, string[]> = {};
 		for (const d of diagnostics) {
@@ -184,6 +213,9 @@
 		},
 		get mcpLists() {
 			return mcpLists;
+		},
+		get graphqlSchemas() {
+			return graphqlSchemas;
 		}
 	};
 </script>

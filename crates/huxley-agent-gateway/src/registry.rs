@@ -940,6 +940,50 @@ pub async fn approve_device(
     get_device(conn, id).await
 }
 
+/// Quarantines a pending or active device: its certificate stops working
+/// on its next call (only active devices are identified), until someone
+/// approves it again. Workflows can quarantine and revoke, never approve
+/// (sc-333).
+pub async fn quarantine_device(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    id: Uuid,
+    reason: Option<&str>,
+) -> RegistryResult<DeviceView> {
+    let device = get_device(&mut *conn, id).await?;
+    match device.status {
+        DeviceStatus::Pending | DeviceStatus::Active => {}
+        DeviceStatus::Quarantined => return Ok(device),
+        DeviceStatus::Revoked => {
+            return Err(RegistryError::Invalid(
+                "a revoked device can't be quarantined".into(),
+            ));
+        }
+    }
+    let reason = reason
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(|r| r.chars().take(500).collect::<String>());
+    sqlx::query(
+        "UPDATE agent_devices SET status = 'quarantined', status_reason = $2 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&reason)
+    .execute(&mut *conn)
+    .await?;
+    audit::record(
+        &mut *conn,
+        ctx,
+        AuditRecord::new("agent.device_quarantined")
+            .org(device.org_id)
+            .target("agent_device", id)
+            .details(json!({ "hostname": device.hostname, "reason": reason, "was": device.status.as_str() })),
+    )
+    .await
+    .map_err(db)?;
+    get_device(conn, id).await
+}
+
 /// Revokes a device: its certificate stops working on its next call.
 pub async fn revoke_device(
     conn: &mut PgConnection,

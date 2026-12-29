@@ -887,6 +887,144 @@ pub enum Step {
     /// module).
     #[serde(rename = "core.ticket.email_reply")]
     TicketEmailReply(TicketEmailReplyStep),
+    /// Read one contact (the `crm` module).
+    #[serde(rename = "core.contact.get")]
+    ContactGet(ContactGetStep),
+    /// Ask a client for evidence of a control (the `grc` module).
+    #[serde(rename = "core.grc.request_evidence")]
+    GrcRequestEvidence(GrcRequestEvidenceStep),
+    /// Ask a client to sign off a program's control matrix (the `grc` module).
+    #[serde(rename = "core.grc.request_signoff")]
+    GrcRequestSignoff(GrcRequestSignoffStep),
+    /// Ask a client contact to accept a risk (the `grc` module).
+    #[serde(rename = "core.grc.request_risk_acceptance")]
+    GrcRequestRiskAcceptance(GrcRequestRiskAcceptanceStep),
+    /// Ask people to read a published policy and confirm it (the `grc` module).
+    #[serde(rename = "core.grc.request_attestation")]
+    GrcRequestAttestation(GrcRequestAttestationStep),
+    /// Capture a sales lead (the `sales` module).
+    #[serde(rename = "core.lead.create")]
+    LeadCreate(LeadCreateStep),
+    /// Change a sales lead (the `sales` module).
+    #[serde(rename = "core.lead.update")]
+    LeadUpdate(LeadUpdateStep),
+    /// Open a sales opportunity (the `sales` module).
+    #[serde(rename = "core.opportunity.create")]
+    OpportunityCreate(OpportunityCreateStep),
+    /// Change a sales opportunity's details (the `sales` module).
+    #[serde(rename = "core.opportunity.update")]
+    OpportunityUpdate(OpportunityUpdateStep),
+    /// Move a sales opportunity to another stage (the `sales` module).
+    #[serde(rename = "core.opportunity.move")]
+    OpportunityMove(OpportunityMoveStep),
+    /// Add a sales task, call, meeting or note (the `sales` module).
+    #[serde(rename = "core.sales.activity.create")]
+    SalesActivityCreate(SalesActivityCreateStep),
+    /// Read a quote, with its lines and totals (the `sales` module).
+    #[serde(rename = "core.quote.get")]
+    QuoteGet(QuoteGetStep),
+    /// Draft a quote (the `sales` module).
+    #[serde(rename = "core.quote.create_draft")]
+    QuoteCreateDraft(QuoteCreateDraftStep),
+    /// Find the sales follow-ups due today (the `sales` module).
+    #[serde(rename = "core.sales.follow_ups")]
+    SalesFollowUps(SalesFollowUpsStep),
+    /// Draft the quote for a storefront request (the `storefront` module).
+    #[serde(rename = "core.storefront.draft_quote")]
+    StorefrontDraftQuote(StorefrontDraftQuoteStep),
+    /// Send an approved invoice to the accounting system (the `billing` module).
+    #[serde(rename = "core.invoice.request_sync")]
+    InvoiceRequestSync(InvoiceRequestSyncStep),
+    /// Submit a draft invoice for review (the `billing` module).
+    #[serde(rename = "core.invoice.submit_for_review")]
+    InvoiceSubmitForReview(InvoiceSubmitForReviewStep),
+    /// Run billing: draft invoices for what's billable (the `billing` module).
+    #[serde(rename = "core.billing.run")]
+    BillingRun(BillingRunStep),
+    /// Send an approved expense report to the accounting system (the `expenses` module).
+    #[serde(rename = "core.expense.request_sync")]
+    ExpenseRequestSync(ExpenseRequestSyncStep),
+    /// Import company card transactions, e.g. from a bank integration (the `expenses` module).
+    #[serde(rename = "core.expense.import_card_transactions")]
+    ExpenseImportCardTransactions(ExpenseImportCardTransactionsStep),
+    /// Find the leads of a person's teams.
+    #[serde(rename = "core.team.leads")]
+    TeamLeads(TeamLeadsStep),
+    /// Read an agreement (the `contracts` module).
+    #[serde(rename = "core.contract.get")]
+    ContractGet(ContractGetStep),
+    /// What time fell under an agreement, and its totals (the `contracts` module).
+    #[serde(rename = "core.contract.usage")]
+    ContractUsage(ContractUsageStep),
+    /// Add contacts to a static marketing list (the `marketing` module).
+    #[serde(rename = "core.marketing.add_to_list")]
+    MarketingAddToList(MarketingAddToListStep),
+    /// Take contacts off a static marketing list (the `marketing` module).
+    #[serde(rename = "core.marketing.remove_from_list")]
+    MarketingRemoveFromList(MarketingRemoveFromListStep),
+    /// Add a marketing campaign (the `marketing` module).
+    #[serde(rename = "core.campaign.create")]
+    CampaignCreate(CampaignCreateStep),
+    /// Change a marketing campaign's status (the `marketing` module).
+    #[serde(rename = "core.campaign.update_status")]
+    CampaignUpdateStatus(CampaignUpdateStatusStep),
+    /// Schedule a campaign email (the `marketing` module).
+    #[serde(rename = "core.marketing.schedule_email")]
+    MarketingScheduleEmail(MarketingScheduleEmailStep),
+    /// Who a campaign email went to, e.g. who didn't open it (the `marketing` module).
+    #[serde(rename = "core.marketing.email_recipients")]
+    MarketingEmailRecipients(MarketingEmailRecipientsStep),
+    /// Opt contacts out of marketing (the `marketing` module). Workflows can't opt anyone in.
+    #[serde(rename = "core.marketing.opt_out")]
+    MarketingOptOut(MarketingOptOutStep),
+    /// Find vendors in the directory (the `inventory` or `grc` module).
+    #[serde(rename = "core.vendor.find")]
+    VendorFind(VendorFindStep),
+    /// Add a vendor to the directory, or update it by name (the `inventory` or `grc` module).
+    #[serde(rename = "core.vendor.upsert")]
+    VendorUpsert(VendorUpsertStep),
+    /// Ask a client for a password or file through a one-time link (the `secret_links` module).
+    #[serde(rename = "core.secret_request.create")]
+    SecretRequestCreate(SecretRequestCreateStep),
+    /// Revoke a Huxley Agent device: it must enrol again to come back.
+    #[serde(rename = "core.agent.revoke_device")]
+    AgentRevokeDevice(AgentRevokeDeviceStep),
+    /// Quarantine a Huxley Agent device until staff approve it again.
+    #[serde(rename = "core.agent.quarantine_device")]
+    AgentQuarantineDevice(AgentQuarantineDeviceStep),
+    /// Remind an envelope's signers (the `sign` module).
+    #[serde(rename = "core.sign.remind")]
+    SignRemind(SignRemindStep),
+    /// Make a story (the `development` module).
+    #[serde(rename = "core.story.create")]
+    StoryCreate(StoryCreateStep),
+    /// Get a story (the `development` module).
+    #[serde(rename = "core.story.get")]
+    StoryGet(StoryGetStep),
+    /// Find stories (the `development` module).
+    #[serde(rename = "core.story.find")]
+    StoryFind(StoryFindStep),
+    /// Comment on a story (the `development` module).
+    #[serde(rename = "core.story.comment")]
+    StoryComment(StoryCommentStep),
+    /// Change a business review (the `advisory` module).
+    #[serde(rename = "core.advisory.review.update")]
+    AdvisoryReviewUpdate(AdvisoryReviewUpdateStep),
+    /// Turn an approved recommendation into work (the `advisory` module).
+    #[serde(rename = "core.advisory.recommendation.convert")]
+    AdvisoryRecommendationConvert(AdvisoryRecommendationConvertStep),
+    /// Make a project, from a template if given (the `projects` module).
+    #[serde(rename = "core.project.create")]
+    ProjectCreate(ProjectCreateStep),
+    /// Get a project (the `projects` module).
+    #[serde(rename = "core.project.get")]
+    ProjectGet(ProjectGetStep),
+    /// Change a project (the `projects` module).
+    #[serde(rename = "core.project.update")]
+    ProjectUpdate(ProjectUpdateStep),
+    /// Mark a project milestone reached (the `projects` module).
+    #[serde(rename = "core.project.milestone")]
+    ProjectMilestone(ProjectMilestoneStep),
     /// Ask the organization's AI provider; the answer is text.
     #[serde(rename = "ai.prompt")]
     AiPrompt(AiPromptStep),
@@ -1832,6 +1970,236 @@ step!(MarketingProcessBounceStep {
     pub bounce: MarketingProcessBounce,
 });
 
+step!(ContactGetStep {
+    #[serde(rename = "with")]
+    pub contact: ContactGet,
+});
+
+step!(GrcRequestEvidenceStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestEvidence,
+});
+
+step!(GrcRequestSignoffStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestSignoff,
+});
+
+step!(GrcRequestRiskAcceptanceStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestRiskAcceptance,
+});
+
+step!(GrcRequestAttestationStep {
+    #[serde(rename = "with")]
+    pub request: GrcRequestAttestation,
+});
+
+step!(LeadCreateStep {
+    #[serde(rename = "with")]
+    pub lead: LeadCreate,
+});
+
+step!(LeadUpdateStep {
+    #[serde(rename = "with")]
+    pub lead: LeadUpdate,
+});
+
+step!(OpportunityCreateStep {
+    #[serde(rename = "with")]
+    pub opportunity: OpportunityCreate,
+});
+
+step!(OpportunityUpdateStep {
+    #[serde(rename = "with")]
+    pub opportunity: OpportunityUpdate,
+});
+
+step!(OpportunityMoveStep {
+    #[serde(rename = "with")]
+    pub opportunity: OpportunityMove,
+});
+
+step!(SalesActivityCreateStep {
+    #[serde(rename = "with")]
+    pub activity: SalesActivityCreate,
+});
+
+step!(QuoteGetStep {
+    #[serde(rename = "with")]
+    pub quote: QuoteGet,
+});
+
+step!(QuoteCreateDraftStep {
+    #[serde(rename = "with")]
+    pub quote: QuoteCreateDraft,
+});
+
+step!(SalesFollowUpsStep {
+    #[serde(default, rename = "with")]
+    pub follow_ups: SalesFollowUps,
+});
+
+step!(StorefrontDraftQuoteStep {
+    #[serde(rename = "with")]
+    pub request: StorefrontDraftQuote,
+});
+
+step!(InvoiceRequestSyncStep {
+    #[serde(rename = "with")]
+    pub invoice: InvoiceRequestSync,
+});
+
+step!(InvoiceSubmitForReviewStep {
+    #[serde(rename = "with")]
+    pub invoice: InvoiceSubmitForReview,
+});
+
+step!(BillingRunStep {
+    #[serde(default, rename = "with")]
+    pub run: BillingRun,
+});
+
+step!(ExpenseRequestSyncStep {
+    #[serde(rename = "with")]
+    pub report: ExpenseRequestSync,
+});
+
+step!(ExpenseImportCardTransactionsStep {
+    #[serde(rename = "with")]
+    pub import: ExpenseImportCardTransactions,
+});
+
+step!(TeamLeadsStep {
+    #[serde(rename = "with")]
+    pub user: TeamLeads,
+});
+
+step!(ContractGetStep {
+    #[serde(rename = "with")]
+    pub agreement: ContractGet,
+});
+
+step!(ContractUsageStep {
+    #[serde(rename = "with")]
+    pub usage: ContractUsage,
+});
+
+step!(MarketingAddToListStep {
+    #[serde(rename = "with")]
+    pub list: MarketingListMembers,
+});
+
+step!(MarketingRemoveFromListStep {
+    #[serde(rename = "with")]
+    pub list: MarketingListMembers,
+});
+
+step!(CampaignCreateStep {
+    #[serde(rename = "with")]
+    pub campaign: CampaignCreate,
+});
+
+step!(CampaignUpdateStatusStep {
+    #[serde(rename = "with")]
+    pub campaign: CampaignUpdateStatus,
+});
+
+step!(MarketingScheduleEmailStep {
+    #[serde(default, rename = "with")]
+    pub email: MarketingScheduleEmail,
+});
+
+step!(MarketingEmailRecipientsStep {
+    #[serde(rename = "with")]
+    pub email: MarketingEmailRecipients,
+});
+
+step!(MarketingOptOutStep {
+    #[serde(rename = "with")]
+    pub contacts: MarketingOptOut,
+});
+
+step!(VendorFindStep {
+    #[serde(default, rename = "with")]
+    pub find: VendorFind,
+});
+
+step!(VendorUpsertStep {
+    #[serde(rename = "with")]
+    pub vendor: VendorUpsert,
+});
+
+step!(SecretRequestCreateStep {
+    #[serde(rename = "with")]
+    pub request: SecretRequestCreate,
+});
+
+step!(AgentRevokeDeviceStep {
+    #[serde(rename = "with")]
+    pub device: AgentDeviceAction,
+});
+
+step!(AgentQuarantineDeviceStep {
+    #[serde(rename = "with")]
+    pub device: AgentDeviceAction,
+});
+
+step!(SignRemindStep {
+    #[serde(rename = "with")]
+    pub remind: SignRemind,
+});
+
+step!(StoryCreateStep {
+    #[serde(rename = "with")]
+    pub story: StoryCreate,
+});
+
+step!(StoryGetStep {
+    #[serde(default, rename = "with")]
+    pub story: StoryGet,
+});
+
+step!(StoryFindStep {
+    #[serde(default, rename = "with")]
+    pub find: StoryFind,
+});
+
+step!(StoryCommentStep {
+    #[serde(rename = "with")]
+    pub comment: StoryComment,
+});
+
+step!(AdvisoryReviewUpdateStep {
+    #[serde(rename = "with")]
+    pub review: AdvisoryReviewUpdate,
+});
+
+step!(AdvisoryRecommendationConvertStep {
+    #[serde(rename = "with")]
+    pub convert: AdvisoryRecommendationConvert,
+});
+
+step!(ProjectCreateStep {
+    #[serde(rename = "with")]
+    pub project: ProjectCreate,
+});
+
+step!(ProjectGetStep {
+    #[serde(rename = "with")]
+    pub project: ProjectRef,
+});
+
+step!(ProjectUpdateStep {
+    #[serde(rename = "with")]
+    pub project: ProjectUpdate,
+});
+
+step!(ProjectMilestoneStep {
+    #[serde(rename = "with")]
+    pub milestone: ProjectMilestone,
+});
+
 step!(AiPromptStep {
     #[serde(rename = "with")]
     pub ai: AiPrompt,
@@ -2088,6 +2456,52 @@ impl Step {
             StoryUpdate,
             SalesOrderFromQuote,
             MarketingProcessBounce,
+            ProjectMilestone,
+            ProjectUpdate,
+            ProjectGet,
+            ProjectCreate,
+            AdvisoryRecommendationConvert,
+            AdvisoryReviewUpdate,
+            StoryComment,
+            StoryFind,
+            StoryGet,
+            StoryCreate,
+            SignRemind,
+            AgentQuarantineDevice,
+            AgentRevokeDevice,
+            SecretRequestCreate,
+            VendorUpsert,
+            VendorFind,
+            MarketingOptOut,
+            MarketingEmailRecipients,
+            MarketingScheduleEmail,
+            CampaignUpdateStatus,
+            CampaignCreate,
+            MarketingRemoveFromList,
+            MarketingAddToList,
+            ContractUsage,
+            ContractGet,
+            TeamLeads,
+            ExpenseImportCardTransactions,
+            ExpenseRequestSync,
+            BillingRun,
+            InvoiceSubmitForReview,
+            InvoiceRequestSync,
+            StorefrontDraftQuote,
+            SalesFollowUps,
+            QuoteCreateDraft,
+            QuoteGet,
+            SalesActivityCreate,
+            OpportunityMove,
+            OpportunityUpdate,
+            OpportunityCreate,
+            LeadUpdate,
+            LeadCreate,
+            GrcRequestAttestation,
+            GrcRequestRiskAcceptance,
+            GrcRequestSignoff,
+            GrcRequestEvidence,
+            ContactGet,
             TicketEmailReply,
             TicketCreate,
             TicketGet,
@@ -2233,6 +2647,52 @@ impl Step {
             Self::StoryUpdate(_) => "core.story.update",
             Self::SalesOrderFromQuote(_) => "core.sales_order.from_quote",
             Self::MarketingProcessBounce(_) => "core.marketing.process_bounce",
+            Self::ProjectMilestone(_) => "core.project.milestone",
+            Self::ProjectUpdate(_) => "core.project.update",
+            Self::ProjectGet(_) => "core.project.get",
+            Self::ProjectCreate(_) => "core.project.create",
+            Self::AdvisoryRecommendationConvert(_) => "core.advisory.recommendation.convert",
+            Self::AdvisoryReviewUpdate(_) => "core.advisory.review.update",
+            Self::StoryComment(_) => "core.story.comment",
+            Self::StoryFind(_) => "core.story.find",
+            Self::StoryGet(_) => "core.story.get",
+            Self::StoryCreate(_) => "core.story.create",
+            Self::SignRemind(_) => "core.sign.remind",
+            Self::AgentQuarantineDevice(_) => "core.agent.quarantine_device",
+            Self::AgentRevokeDevice(_) => "core.agent.revoke_device",
+            Self::SecretRequestCreate(_) => "core.secret_request.create",
+            Self::VendorUpsert(_) => "core.vendor.upsert",
+            Self::VendorFind(_) => "core.vendor.find",
+            Self::MarketingOptOut(_) => "core.marketing.opt_out",
+            Self::MarketingEmailRecipients(_) => "core.marketing.email_recipients",
+            Self::MarketingScheduleEmail(_) => "core.marketing.schedule_email",
+            Self::CampaignUpdateStatus(_) => "core.campaign.update_status",
+            Self::CampaignCreate(_) => "core.campaign.create",
+            Self::MarketingRemoveFromList(_) => "core.marketing.remove_from_list",
+            Self::MarketingAddToList(_) => "core.marketing.add_to_list",
+            Self::ContractUsage(_) => "core.contract.usage",
+            Self::ContractGet(_) => "core.contract.get",
+            Self::TeamLeads(_) => "core.team.leads",
+            Self::ExpenseImportCardTransactions(_) => "core.expense.import_card_transactions",
+            Self::ExpenseRequestSync(_) => "core.expense.request_sync",
+            Self::BillingRun(_) => "core.billing.run",
+            Self::InvoiceSubmitForReview(_) => "core.invoice.submit_for_review",
+            Self::InvoiceRequestSync(_) => "core.invoice.request_sync",
+            Self::StorefrontDraftQuote(_) => "core.storefront.draft_quote",
+            Self::SalesFollowUps(_) => "core.sales.follow_ups",
+            Self::QuoteCreateDraft(_) => "core.quote.create_draft",
+            Self::QuoteGet(_) => "core.quote.get",
+            Self::SalesActivityCreate(_) => "core.sales.activity.create",
+            Self::OpportunityMove(_) => "core.opportunity.move",
+            Self::OpportunityUpdate(_) => "core.opportunity.update",
+            Self::OpportunityCreate(_) => "core.opportunity.create",
+            Self::LeadUpdate(_) => "core.lead.update",
+            Self::LeadCreate(_) => "core.lead.create",
+            Self::GrcRequestAttestation(_) => "core.grc.request_attestation",
+            Self::GrcRequestRiskAcceptance(_) => "core.grc.request_risk_acceptance",
+            Self::GrcRequestSignoff(_) => "core.grc.request_signoff",
+            Self::GrcRequestEvidence(_) => "core.grc.request_evidence",
+            Self::ContactGet(_) => "core.contact.get",
             Self::TicketCreate(_) => "core.ticket.create",
             Self::TicketGet(_) => "core.ticket.get",
             Self::TicketFind(_) => "core.ticket.find",
@@ -2419,7 +2879,36 @@ pub struct GraphqlRequest {
     /// Treat a response with `errors` as success (the output keeps them).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_errors: bool,
+    /// Run `query` as a subscription (sc-375): over a WebSocket
+    /// (graphql-transport-ws) to the same URL, collecting events until
+    /// `events` have come or `seconds` have passed. Output: `{ events,
+    /// count, ended, errors }`, `events` being each event's `data`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscription: Option<GraphqlSubscription>,
 }
+
+/// How long a GraphQL subscription step listens (sc-375).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GraphqlSubscription {
+    /// Stop after this many events (default 1, at most 1000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<u32>,
+    /// Stop after this many seconds, with the events so far (default 30,
+    /// at most 120).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    /// The `connection_init` message's payload, for servers that read
+    /// credentials there rather than from the headers (values may be
+    /// expressions, e.g. `{ authToken: "{{ secrets.token }}" }`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub init: Option<Value>,
+}
+
+/// The most events a GraphQL subscription step collects.
+pub const MAX_SUBSCRIPTION_EVENTS: u32 = 1000;
+/// The longest a GraphQL subscription step listens, in seconds.
+pub const MAX_SUBSCRIPTION_SECONDS: u32 = 120;
 
 /// A feed to read (`feed.read`): RSS 2.0, RSS 1.0 (RDF), Atom or JSON
 /// Feed, fetched with a GET like `http.request` (same egress policy and
@@ -2979,14 +3468,21 @@ pub struct NpsSend {
 /// the run's organization and below gets a score, 0 to 100, from weighted
 /// factors (satisfaction, NPS, SLA misses, reopened tickets, ticket volume,
 /// renewals, sentiment), with the reasons; those that dropped 10 points or
-/// more from a week before emit `client.health_declining`, and those whose
+/// more from a week before (or as set below) emit `client.health_declining`, and those whose
 /// messages turned negative emit `client.sentiment_declining` (at most
-/// weekly). It takes nothing. Output: `{ companies, declining: [{ org_id,
-/// name, score, previous, reasons }], sentiment_falling: [{ org_id, name,
-/// recent, previous, explanations }] }`.
+/// weekly). `decline_points` (1 to 100, default 10) and `window_days` (1
+/// to 90, default 7) change what counts as declining. Output: `{
+/// companies, declining: [{ org_id, name, score, previous, reasons }],
+/// sentiment_falling: [{ org_id, name, recent, previous, explanations }]
+/// }`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct HealthCompute {}
+pub struct HealthCompute {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decline_points: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_days: Option<Value>,
+}
 
 /// A client message's sentiment to record (`core.sentiment.record`): the
 /// ticket (in the run's organization or below), the note judged (none: the
@@ -3905,7 +4401,9 @@ pub struct AgentGetTask {
 
 /// Huxley Agent devices (`core.agent.list_devices`) in the run's
 /// organization and below, optionally only those with a `status` (e.g.
-/// `active`) or `os` (`windows`, `macos`, `linux`). Output: `{ devices }`.
+/// `active`) or `os` (`windows`, `macos`, `linux`), or not seen for
+/// `offline_minutes` (`agent.device_offline` comes after ten; a scheduled
+/// workflow can wait longer). Output: `{ devices }`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentListDevices {
@@ -3913,6 +4411,8 @@ pub struct AgentListDevices {
     pub status: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offline_minutes: Option<Value>,
 }
 
 /// A Huxley Agent device's inventory into the CMDB
@@ -4486,11 +4986,920 @@ pub struct AiExtract {
     pub model: Option<String>,
 }
 
+/// A contact to read (`core.contact.get`): `contact_id`, at the run's
+/// organization or below. Output: the contact (`name`, `first_name`,
+/// `last_name`, `email`, `phone`, `mobile`, `org_id`, `companies`…).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContactGet {
+    pub contact_id: Value,
+}
+
+/// Evidence to ask a client for (`core.grc.request_evidence`): in
+/// `program_id` (at the run's organization or below), for `control_id`,
+/// with a `title`, optional `instructions` and `due_on` (`YYYY-MM-DD`).
+/// `contact_id` (a contact of the program's company) answers it; left out,
+/// any of its client approvers or admins can. Shown in their portal, and
+/// raises `evidence.requested`. Output: the request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestEvidence {
+    pub program_id: Value,
+    pub control_id: Value,
+    pub title: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<Value>,
+}
+
+/// A sign-off to ask for (`core.grc.request_signoff`): the client of
+/// `program_id` (at the run's organization or below) signs off its control
+/// matrix in their portal. Raises `grc.signoff_requested`. Output: the
+/// program's sign-off status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestSignoff {
+    pub program_id: Value,
+}
+
+/// A risk acceptance to ask for (`core.grc.request_risk_acceptance`):
+/// `contact_id` (a contact of the risk's company) reads `statement` (the
+/// risk and what not fixing it means, in business terms) and accepts or
+/// declines `risk_id` (at the run's organization or below) in their
+/// portal, until `expires_on` (`YYYY-MM-DD`, in the future). One request
+/// per risk waits at a time. Raises `risk_acceptance.requested`. Output:
+/// the acceptance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestRiskAcceptance {
+    pub risk_id: Value,
+    pub contact_id: Value,
+    pub statement: Value,
+    pub expires_on: Value,
+}
+
+/// A policy attestation to ask for (`core.grc.request_attestation`):
+/// people read the published version of `policy_id` (at the run's
+/// organization or below) and confirm it. Name at least one of
+/// `contact_ids` (contacts of the policy's company), `all_portal_contacts`
+/// (true: every one of its contacts with portal access), `user_ids` and
+/// `team_ids` (staff). People already asked are left as they are. Raises
+/// `policy.attestation_requested`. Output: `{ asked }`, how many were
+/// newly asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GrcRequestAttestation {
+    pub policy_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_portal_contacts: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_ids: Option<Value>,
+}
+
+/// A lead to capture (`core.lead.create`) at `org_id` (the run's
+/// organization or below; default the run's): `company_name`, and
+/// optionally `first_name`, `last_name`, `email`, `phone`, `source`,
+/// `notes`, `owner_id`, `campaign_id` and `status` (`new`, the default, or
+/// `working`). Raises `sales.lead.created`. Output: the lead.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LeadCreate {
+    pub company_name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+}
+
+/// Changes to a lead (`core.lead.update`), at the run's organization or
+/// below: `company_name`, `first_name`, `last_name`, `email`, `phone`,
+/// `source`, `notes`, `owner_id`, `campaign_id` and `status` (`new` or
+/// `working`); what's left out stays as it is. A converted lead can't
+/// change. Output: the lead.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LeadUpdate {
+    pub lead_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+}
+
+/// An opportunity to open (`core.opportunity.create`) for the client
+/// `org_id` (the run's organization or below; default the run's): a
+/// `name`, and optionally `description`, `stage_id` (default the first
+/// open stage), `amount` and `recurring` (monthly), `currency` (default
+/// USD), `probability` (overrides the stage's), `close_date`
+/// (`YYYY-MM-DD`), `forecast` (`pipeline`, `best_case`, `commit`,
+/// `omitted`), `owner_id`, `contact_id`, `source` and `campaign_id`.
+/// Output: the opportunity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpportunityCreate {
+    pub name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurring: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probability: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_date: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+}
+
+/// Changes to an opportunity (`core.opportunity.update`), at the run's
+/// organization or below: `name`, `description`, `amount`, `recurring`,
+/// `currency`, `probability`, `close_date`, `forecast`, `owner_id`,
+/// `contact_id`, `source` and `campaign_id`; what's left out stays as it
+/// is. Move it between stages with `core.opportunity.move`. Output: the
+/// opportunity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpportunityUpdate {
+    pub opportunity_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurring: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probability: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_date: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+}
+
+/// A stage to move an opportunity to (`core.opportunity.move`), at the
+/// run's organization or below: `stage_id`, or `stage` (its name). A won
+/// or lost stage closes it, optionally with a `reason_id` and
+/// `reason_note`. Raises `sales.opportunity.stage_changed` (and `won` or
+/// `lost`). Output: the opportunity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpportunityMove {
+    pub opportunity_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_note: Option<Value>,
+}
+
+/// A sales activity to add (`core.sales.activity.create`): `kind`
+/// (`task`, `call`, `meeting` or `note`) and `subject`, on a `lead_id`,
+/// `opportunity_id`, `quote_id` or `contact_id` at the run's organization
+/// or below; optionally `body`, `owner_id`, `due_at`, `starts_at`,
+/// `ends_at` (RFC 3339 times), `duration_minutes`, `outcome`, `location`
+/// and `done` (true for a call or meeting that happened). A meeting over
+/// one of its owner's ticket appointments is refused. Output: the
+/// activity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SalesActivityCreate {
+    pub kind: Value,
+    pub subject: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opportunity_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_minutes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<Value>,
+}
+
+/// A quote to read (`core.quote.get`): `quote_id`, at the run's
+/// organization or below. Output: the quote, with its `status`, lines and
+/// totals.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteGet {
+    pub quote_id: Value,
+}
+
+/// A draft quote (`core.quote.create_draft`) for the client `org_id` (the
+/// run's organization or below; default the opportunity's, else the
+/// run's): a `title`, and optionally `opportunity_id`, `currency`,
+/// `valid_until` (`YYYY-MM-DD`), `contact_id`, `owner_id`, `intro`,
+/// `terms` and `lines` (each with `product_id`, or a `name`; `quantity`,
+/// `unit_price`, `billing` (`one_time`, `monthly`, `quarterly`, `annual`),
+/// `description`, `discount_pct`, `optional`…). People review and send it.
+/// Raises `sales.quote.created`. Output: the quote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteCreateDraft {
+    pub title: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opportunity_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terms: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Value>,
+}
+
+/// What to follow up today (`core.sales.follow_ups`), in the run's
+/// organization and below. Run daily, each comes up once: sent quotes
+/// expiring in exactly `quotes_expiring_days` days (default 7), open
+/// tasks that fell due in the last day (`overdue_tasks`, default true),
+/// and open opportunities whose close date was yesterday (`past_close`,
+/// default true). Output: `{ follow_ups: [...], total }`, each with a
+/// `kind` (`quote_expiring`, `task_overdue`, `past_close`), `title`, `on`,
+/// `link` and the owner as a `recipient`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SalesFollowUps {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quotes_expiring_days: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overdue_tasks: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub past_close: Option<Value>,
+}
+
+/// A storefront request to quote (`core.storefront.draft_quote`):
+/// `request_id`, at the run's organization or below, once it's reached
+/// sales (not waiting for approval, rejected or cancelled). Its lines
+/// (products at their catalog price, the rest at the estimate) and
+/// anything not listed become a draft quote for the request's opportunity
+/// and requester. Output: the quote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorefrontDraftQuote {
+    pub request_id: Value,
+}
+
+/// An invoice to send to accounting (`core.invoice.request_sync`):
+/// `invoice_id`, an approved (or sent) invoice at the run's organization
+/// or below. Raises `invoice.sync_requested` for the sync workflow, or
+/// fails saying what to map first. For syncing on a condition instead of
+/// on every approval. Output: its sync status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoiceRequestSync {
+    pub invoice_id: Value,
+}
+
+/// A draft invoice to submit for review (`core.invoice.submit_for_review`):
+/// `invoice_id`, at the run's organization or below. Raises
+/// `invoice.submitted_for_review` for the review workflow. Output: its
+/// review status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoiceSubmitForReview {
+    pub invoice_id: Value,
+}
+
+/// A billing run (`core.billing.run`) for the provider `org_id` (the
+/// run's organization or below; default the run's): draft invoices for
+/// what's billable between `from` and `to` (`YYYY-MM-DD`; default the
+/// start of this month to today), one per client and currency; only
+/// `client_ids`' when given. Raises `invoice.created` for each and
+/// `billing_run.completed`. Output: the run, with how many `invoices` it
+/// made.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BillingRun {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ids: Option<Value>,
+}
+
+/// An expense report to send to accounting (`core.expense.request_sync`):
+/// `report_id`, an approved report at the run's organization or below. It
+/// goes as a bill to the person: raises `expense_report.sync_requested`
+/// for the sync workflow, or fails saying what to map first. Output: its
+/// accounting status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpenseRequestSync {
+    pub report_id: Value,
+}
+
+/// Card transactions to import (`core.expense.import_card_transactions`)
+/// for the MSP `org_id` (the run's organization or below; default the
+/// run's): `rows` (at most 5,000), each with `posted_on` (`YYYY-MM-DD`),
+/// `description`, `amount`, and optionally `merchant`, `currency`,
+/// `card_last4`, `external_id` (the bank's ID: a row imported before is
+/// skipped) and `user_id` (whose card). Each is matched to an expense
+/// where it clearly fits. Output: `{ imported, skipped, matched }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExpenseImportCardTransactions {
+    pub rows: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+}
+
+/// A person whose team leads to find (`core.team.leads`): `user_id`.
+/// Output: `{ leads, recipients, total }`: the active leads of their
+/// teams (not them), as user ids and as `user:<id>` recipients for
+/// `core.notify` or an approval. Empty when they have none: fall back as
+/// you like (e.g. `role:admin`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TeamLeads {
+    pub user_id: Value,
+}
+
+/// An agreement to read (`core.contract.get`): `agreement_id`, at the
+/// run's organization or below. Output: the agreement, with its status,
+/// term, allowances (`monthlyMinutes`, `blockMinutes`) and lines.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractGet {
+    pub agreement_id: Value,
+}
+
+/// An agreement's usage (`core.contract.usage`): `agreement_id`, at the
+/// run's organization or below, between `from` and `to` (`YYYY-MM-DD`;
+/// default the start of this month to today); with `approved_only`,
+/// only time on approved timesheets. Output: `{ entries, coveredMinutes,
+/// billableMinutes, amount, currency, from, to }`, to compare with its
+/// allowances (e.g. on a schedule, for block-hour alerts).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractUsage {
+    pub agreement_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_only: Option<Value>,
+}
+
+/// Contacts to put on, or take off, a static marketing list
+/// (`core.marketing.add_to_list`, `core.marketing.remove_from_list`):
+/// `list_id`, at the run's organization or below, and `contact_ids` (one id
+/// or a list), in the list's organizations. A dynamic list's contacts come
+/// from its filter, so it's refused. Output: `{ added }` or `{ removed }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingListMembers {
+    pub list_id: Value,
+    pub contact_ids: Value,
+}
+
+/// A campaign to add (`core.campaign.create`) at the provider `org_id`
+/// (the run's organization or below; default the run's, which must then
+/// be a provider): `name`, and optionally `kind` (`email`, `event`,
+/// `webinar`, `advertising`, `content`, `other`), `status` (`planned`,
+/// `active`, `completed`, `cancelled`), `starts_on`, `ends_on`
+/// (`YYYY-MM-DD`), `owner_id`, `description`, `budget`,
+/// `expected_revenue` and `currency`. Output: the campaign.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CampaignCreate {
+    pub name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revenue: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+}
+
+/// A campaign's new status (`core.campaign.update_status`): `campaign_id`,
+/// at the run's organization or below, and `status` (`planned`, `active`,
+/// `completed`, `cancelled`). Raises `marketing.campaign.status_changed`
+/// when it changes. Output: the campaign.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CampaignUpdateStatus {
+    pub campaign_id: Value,
+    pub status: Value,
+}
+
+/// A campaign email to schedule (`core.marketing.schedule_email`): a
+/// draft's `email_id`, or a new one for `campaign_id` with `subject`,
+/// `body` (Markdown; `{{ }}` is a workflow expression here, so for merge
+/// fields write a draft in Marketing and give its `email_id`) and
+/// optionally `statuses` (the member statuses that get it; default every
+/// member still reachable).
+/// Sent at `at` (RFC 3339; default now, at most a year ahead). Consent,
+/// unsubscribes and suppressions apply as for any campaign email. Raises
+/// `marketing.email.sent` when it's been sent. Output: the email.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingScheduleEmail {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statuses: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Value>,
+}
+
+/// A campaign email's recipients (`core.marketing.email_recipients`):
+/// `email_id`, at the run's organization or below; only those it was sent
+/// to unless `sent_only` is false; with `opened` or `clicked` (true or
+/// false), only those who did or didn't. Output: `{ total, contact_ids }`,
+/// e.g. to follow up people who didn't open it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingEmailRecipients {
+    pub email_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clicked: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_only: Option<Value>,
+}
+
+/// Contacts to opt out of marketing (`core.marketing.opt_out`):
+/// `contact_ids` (one id or a list, at most 1,000), at the run's
+/// organization or below, with an optional `note`. Recorded with the
+/// source `workflow`. There's no opt-in step: consent comes from the
+/// person or from staff. Output: `{ opted_out, already }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketingOptOut {
+    pub contact_ids: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Value>,
+}
+
+/// Vendors to find (`core.vendor.find`): those the run's organization can
+/// see (at a provider, its directory; at a client, the vendors it uses),
+/// by exact `name` (ignoring case) or `q` (name contains), optionally only
+/// those `client_id` uses, and with `include_inactive`. Output: `{ vendor,
+/// vendors }` (`vendor`: the first, or null).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VendorFind {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_inactive: Option<Value>,
+}
+
+/// A vendor to add or update (`core.vendor.upsert`): the run's provider
+/// organization's vendor by `name` (ignoring case) gets what's given (what
+/// you leave out stays as it is), or is added. Not from a client run: the
+/// directory is the provider's. With `client_id` (a client below the run's
+/// organization), marks it as using the vendor. Output: `{ vendor, created
+/// }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VendorUpsert {
+    pub name: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_number: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<Value>,
+    /// Three letters, e.g. `USD` (the default for a new vendor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_terms: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<Value>,
+}
+
+/// A secret request to make (`core.secret_request.create`): asks the run's
+/// organization (or `org_id` below it) to send a password or file through
+/// a one-time link in the client portal. `message` is shown to them,
+/// `label` only to staff; `contact_id` limits answering to that contact
+/// signed in to the portal; `allow_file` lets them send a file;
+/// `expires_in` is how long it waits (a duration, e.g. `72h`). Output: `{
+/// id, url, expires_at }`: the link to send them, sealed in the run's
+/// history. What they send never reaches the workflow: staff open it, or
+/// save it to the vault, from the request.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretRequestCreate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_file: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<Value>,
+}
+
+/// A Huxley Agent device to revoke or quarantine
+/// (`core.agent.revoke_device`, `core.agent.quarantine_device`), at the
+/// run's organization or below, with an optional `reason`. Its certificate
+/// stops working on its next call. A quarantined device comes back only
+/// when staff approve it; a revoked one must enrol again. No step approves
+/// a device. Output: the device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentDeviceAction {
+    pub device_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Value>,
+}
+
+/// An envelope whose signers to remind (`core.sign.remind`): emails the
+/// current step's signers (or only `recipient_id`) their link again, as
+/// Remind does; each is reminded at most once an hour. The envelope is at
+/// the run's organization or below. Output: `{ reminded }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignRemind {
+    pub envelope_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_id: Option<Value>,
+}
+
+/// A story to make (`core.story.create`) at the run's organization (or
+/// `org_id` below it): `title`, and optionally `description` (markdown),
+/// `story_type` (`feature`, `bug` or `chore`), `state_id` (default: the
+/// first not-started state), `epic_id`, `iteration_id`, `owner_ids`,
+/// `label_ids`, `estimate` (points), `deadline` (YYYY-MM-DD) and
+/// `billable`. Raises `story.created`. Output: the story.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryCreate {
+    pub title: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_type: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_ids: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billable: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+}
+
+/// A story to read (`core.story.get`), by `story_id` or `number` (`42` or
+/// `DEV-42`), at the run's organization or below. Output: the story.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryGet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<Value>,
+}
+
+/// Stories to find (`core.story.find`) at the run's organization or
+/// below: by `search` (title words, or a number such as `DEV-42`),
+/// `org_id`, `state_id`, `epic_id`, `iteration_id`, `owner_id`,
+/// `label_id`, `story_type` and `archived`; at most `limit` (default 100,
+/// at most 500). Output: `{ stories }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryFind {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epic_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_type: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Value>,
+}
+
+/// A comment on a story (`core.story.comment`), at the run's organization
+/// or below: `body` (markdown, up to 10,000 characters), optionally a
+/// reply to `parent_id`, telling `mentions` (user ids). Raises
+/// `story.commented`. Output: the comment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoryComment {
+    pub story_id: Value,
+    pub body: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<Value>,
+}
+
+/// A business review to change (`core.advisory.review.update`), at the
+/// run's organization or below: what's given of `title`, `period_start`,
+/// `period_end` (YYYY-MM-DD), `owner_id`, `due_on`, `meeting_at` (RFC
+/// 3339), `location`, `summary`, `talking_points`, `notes` and `shared`
+/// replaces the review's; the rest stays. Once delivered, only its notes
+/// and sharing change. Output: the review.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdvisoryReviewUpdate {
+    pub review_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_start: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_end: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_at: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talking_points: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<Value>,
+}
+
+/// An approved recommendation to turn into work
+/// (`core.advisory.recommendation.convert`), at the run's organization or
+/// below: `into` a `ticket`, a `project` (from `template_id`, starting
+/// `start_on`, YYYY-MM-DD, default today) or an `opportunity`, with that
+/// module on at the client. Output: `{ into, id, link }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdvisoryRecommendationConvert {
+    pub recommendation_id: Value,
+    pub into: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_on: Option<Value>,
+}
+
+/// A project to make (`core.project.create`) for a client company
+/// (`org_id`, the run's organization or below; default the run's):
+/// `name`, `start_on` (YYYY-MM-DD), and optionally `description`,
+/// `manager_user_id`, `end_on`, `budget_hours`, `billing_method`,
+/// `template_id` (its phases, milestones and task tickets),
+/// `assignees` (a template task's key → a user id), `thresholds` and
+/// `agreement_id`. Output: the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectCreate {
+    pub name: Value,
+    pub start_on: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager_user_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_hours: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_method: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignees: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thresholds: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement_id: Option<Value>,
+}
+
+/// A project (`core.project.get`) at the run's organization or below, by
+/// `project_id`. Output: the project, with its budget burn, health,
+/// progress, phases, milestones and tasks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRef {
+    pub project_id: Value,
+}
+
+/// A project to change (`core.project.update`), at the run's organization
+/// or below: what's given of `name`, `description`, `manager_user_id`,
+/// `status` (`planned`, `active`, `on_hold`, `completed` or `cancelled`),
+/// `end_on`, `budget_hours`, `billing_method`, `thresholds`,
+/// `portal_visible`, `agreement_id`, `fee_amount`, `cost_budget` and
+/// `qc_required` changes; the rest stays. Output: the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUpdate {
+    pub project_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager_user_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_on: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_hours: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_method: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thresholds: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portal_visible: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_amount: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_budget: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qc_required: Option<Value>,
+}
+
+/// A project milestone to mark (`core.project.milestone`): `milestone_id`,
+/// or the `milestone`'s name, on `project_id` (at the run's organization
+/// or below), reached, or not with `reached: false`. Reaching one raises
+/// `project.milestone_reached`. Output: the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectMilestone {
+    pub project_id: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone_id: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<Value>,
+}
+
 /// An email to send (`core.email`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EmailMessage {
     /// An address or a list of them (at most 20); each gets their own copy.
+    /// Also `contact:<id>` (a contact at the run's organization or below)
+    /// and `client_approvers` (the run's company's client approvers and
+    /// client admins with portal access).
     pub to: Value,
     pub subject: String,
     /// The plain-text body.

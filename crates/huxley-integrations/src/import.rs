@@ -96,6 +96,7 @@ pub fn import_value(doc: Json) -> Result<Imported, ImportError> {
         ai: None,
         database: None,
         storage: None,
+        graphql: None,
     };
     definition.events = events(&doc, &definition, &mut r);
     definition.tenant = tenant(&doc, &definition, &mut r);
@@ -419,7 +420,7 @@ fn security(value: &Json, keys: &BTreeMap<String, Vec<String>>) -> Vec<String> {
 }
 
 /// An identifier from an operation id or a method and path.
-fn identifier(raw: &str) -> String {
+pub(crate) fn identifier(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut last_underscore = true;
     for c in raw.chars() {
@@ -639,6 +640,7 @@ fn action(
         deprecated: op["deprecated"].as_bool() == Some(true),
         hidden: false,
         pagination: None,
+        graphql: None,
     };
     // Pagination the spec makes certain (a next-page link, a Link header,
     // a pageInfo) is set; likelier guesses wait for a person (ADR-128).

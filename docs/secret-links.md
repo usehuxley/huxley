@@ -83,6 +83,8 @@ When they answer, you're told (a **Secret request answered** notification, from 
 
 A request takes one answer. One no one answers ends when its time is up. An answer is deleted if no one saves it or closes the request in time: after 30 days, unless **Keep answered requests (days)** in Settings → Secret Links says otherwise. The request shows the date. You need `secret_link:create` to make requests and see your own, and `secret_link:manage` to see everyone's.
 
+A workflow can ask too, with **Ask for a secret** (`core.secret_request.create`): give the `message`, and optionally a `label`, `contact_id`, `ticket_id`, `allow_file` and `expires_in`. Its output's `url` (sealed in the run's history) is the link to send them. What they send never reaches the workflow: as for any request, only a person can reveal it or save it to the vault.
+
 ## Follow your links
 
 **Desk → Secret Links** lists your links (and everyone's, with `secret_link:manage`), newest first, with whether each is **Live**, **Opened**, **Expired** or expired by hand, and its views. Switch on **Live only** or **Mine only** to narrow it.
@@ -142,6 +144,8 @@ Someone impersonating a staff member can see their links and requests but not ma
 `secret_link.created`, `secret_link.opened` (with the IP address and browser), `secret_link.expired` (with why: `views`, `time`, `manual` or `passphrase`), `secret_link.deleted` and `secret_link.settings_changed` are in the audit log, and for requests `secret_request.created`, `secret_request.received` (with the IP address and browser), `secret_request.revealed`, `secret_request.closed` (with why: `time`, `manual`, `saved` or `purged`) and `secret_request.deleted`. The secret is never in it.
 
 ### Events
+
+`secret_link.viewed` (`linkId`, `view`, `of`, `viewsLeft`, `portalAccountId`, `link`) is raised each time a link is opened, and `secret_link.burned` (`linkId`, `reason`: `views`, `time`, `manual` or `passphrase`, `link`) when its secret is gone. `secret_request.created` (`requestId`, `label`, `createdById`, `contactId`, `ticketId`, `vaultItemId`, `allowFile`, `expiresAt`, `link`) and `secret_request.expired` (`requestId`, `link`, when one ran out unanswered) are raised for requests. None of them has the secret or the link's token.
 
 `secret_request.answered` is raised when a client answers a request, for [workflows](workflows.md) to start on. It says only that an answer came: `requestId`, `label`, `createdById` (who asked), `contactId`, `ticketId`, `hasFile`, `portalAccountId` and `link`. The answer is never in it, and no workflow step can reveal it or save it to the vault: only a person can, from the request.
 

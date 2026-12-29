@@ -4,7 +4,15 @@
  * writes them as files for `huxley workflows push`.
  */
 
-import type { Branch, HuxleyWorkflowFormatV1, Metadata, Settings, Step, Trigger } from './hwf.ts';
+import type {
+	Branch,
+	GraphqlRequest,
+	HuxleyWorkflowFormatV1,
+	Metadata,
+	Settings,
+	Step,
+	Trigger
+} from './hwf.ts';
 import { isRef, pathOf, refAt, type Ref } from './ref.ts';
 
 export type * from './hwf.ts';
@@ -105,6 +113,59 @@ export function attempt(
 ): Extract<Step, { type: 'try' }> {
 	const { catch: onError, finally: always, ...more } = options ?? {};
 	return step(id, 'try', { ...more, steps, catch: onError, finally: always } as StepFields<'try'>);
+}
+
+/** Where a GraphQL request goes: a GraphQL API added under Integrations,
+ * by its key (and optionally which connection), or a URL; not both. */
+export type GraphqlTarget =
+	| { api: string; connection?: string; url?: never }
+	| { url: string; api?: never; connection?: never };
+
+/** A GraphQL request's other fields: its variables and headers, paging,
+ * and the common step fields. */
+export type GraphqlOptions = Omit<GraphqlRequest, 'url' | 'query'> &
+	Pick<StepFields<'graphql.request'>, 'paginate' | 'max_pages' | 'each_page'> &
+	Common;
+
+/**
+ * `graphql.request`: `graphql('find', { api: 'github' }, 'query { viewer { login } }')`
+ * sends the query to the GraphQL API `github` with a connection's
+ * credentials (the URL comes from the API); `{ url }` sends it to any
+ * endpoint, with credentials in `headers`. `subscription: { events, seconds }`
+ * runs a subscription over a WebSocket, collecting events until either.
+ */
+export function graphql(
+	id: string,
+	target: GraphqlTarget,
+	query: string,
+	options?: GraphqlOptions
+): Extract<Step, { type: 'graphql.request' }> {
+	const { paginate, max_pages, each_page, description, continue_on_error, retry, timeout, name } =
+		options ?? {};
+	const condition = options?.if;
+	const request: GraphqlRequest = {
+		url: 'url' in target ? target.url : undefined,
+		query,
+		variables: options?.variables,
+		operation_name: options?.operation_name,
+		headers: options?.headers,
+		allow_errors: options?.allow_errors,
+		subscription: options?.subscription
+	};
+	return step(id, 'graphql.request', {
+		description,
+		continue_on_error,
+		retry,
+		timeout,
+		if: condition,
+		name,
+		api: 'api' in target ? target.api : undefined,
+		connection: 'api' in target ? target.connection : undefined,
+		with: request,
+		paginate,
+		max_pages,
+		each_page
+	});
 }
 
 /** Triggers: `trigger.schedule({ cron: '0 9 * * *' })`, or `trigger.of('event', {…})`. */

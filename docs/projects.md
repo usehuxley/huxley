@@ -170,6 +170,7 @@ Workflows can start on these events. The subject is the project, at the client c
 | `project.status_report` | A report is saved | `reportId`, `projectName`, `health`, `clientVisible`, `author` |
 
 Every project event also carries `projectId`, `templateId`, `managerUserId` (the project's manager, if it has one) and `link`. A template's workflows are those on a project event whose trigger filter names the template, for example `{{ event.payload.templateId == '<id>' }}`.
+Workflow steps: **Create a project** (`core.project.create`, from a template if given), **Get a project** (`core.project.get`), **Update a project** (`core.project.update`), **Mark a milestone reached** (`core.project.milestone`), **Gather project status** (`core.project.status`) and **Save a status report** (`core.project.report`). See [Workflows](workflows.md).
 
 **Budget thresholds** are 50, 75, 90 and 100% by default. Each fires once, when time logged on a task first reaches it. If the burn drops back under a threshold (time deleted, or a bigger budget), it can fire again. With the built-in **Project budget alerts** pack (installed for you when the module is turned on), the project's manager is told each time (without a manager, the people who manage projects there), and when someone else marks a milestone reached. Copy its workflow and add a trigger filter (for example `{{ event.payload.threshold >= 75 }}`) to hear about fewer. See [Packs](packs.md#built-in-packs).
 

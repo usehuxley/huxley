@@ -606,7 +606,7 @@ pub async fn assign_to(
     .execute(&mut *conn)
     .await?;
     audit::record(
-        conn,
+        &mut *conn,
         ctx,
         AuditRecord::new("role.assigned")
             .org(org_id)
@@ -614,6 +614,7 @@ pub async fn assign_to(
             .details(json!({ "role": role.key, "inherit": inherit, "assignmentId": id })),
     )
     .await?;
+    granted(&mut *conn, ctx, &role, assignee, id, org_id, inherit).await?;
     let org_name: (String,) = sqlx::query_as("SELECT name FROM organizations WHERE id = $1")
         .bind(org_id)
         .fetch_one(&mut *conn)
@@ -727,6 +728,40 @@ pub async fn unassign(
                     .unwrap_or_default(),
             )
             .details(json!({ "role": assignment.role_key, "assignmentId": assignment_id })),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Raises `role.granted` for workflows (sc-333): onboarding, e.g. set
+/// someone up once they get a role. Telling them is a notification, not a
+/// workflow's.
+async fn granted(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    role: &Role,
+    assignee: Assignee,
+    assignment: Uuid,
+    org_id: Uuid,
+    inherit: bool,
+) -> AuthzResult<()> {
+    let (user_id, team_id) = match assignee {
+        Assignee::User(id) => (Some(id), None),
+        Assignee::Team(id) => (None, Some(id)),
+    };
+    huxley_db::outbox::emit(
+        conn,
+        huxley_db::outbox::DomainEvent {
+            event_type: "role.granted",
+            org_id: Some(org_id),
+            subject_type: assignee.kind(),
+            subject_id: assignee.id(),
+            payload: json!({
+                "assignmentId": assignment, "role": role.key, "roleName": role.name,
+                "inherit": inherit, "userId": user_id, "teamId": team_id,
+                "grantedById": ctx.actor.id(),
+            }),
+        },
     )
     .await?;
     Ok(())
