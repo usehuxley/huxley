@@ -494,6 +494,44 @@
 							});
 						}}
 					/>
+					{#if data.topology.blocked.length > 0}
+						<section class="mt-4" aria-label="Removed From the CMDB">
+							<h3 class="mb-0.5 text-sm font-bold text-fg">
+								Removed From the CMDB ({data.topology.blocked.length})
+							</h3>
+							<p class="mb-1.5 text-xs text-fg-subtle">
+								Someone deleted these relationships, so scans don't add them back.
+							</p>
+							<ul class="divide-y divide-border rounded-control border border-border text-[13px]">
+								{#each data.topology.blocked as b (b.id)}
+									<li class="flex items-center justify-between gap-3 px-2.5 py-1.5">
+										<span class="text-fg">
+											{b.aName} ↔ {b.bName}
+											<span class="text-xs text-fg-subtle">
+												· removed {seen(b.createdAt)}{b.createdByName
+													? ` by ${b.createdByName}`
+													: ''}
+											</span>
+										</span>
+										{#if data.canWriteAssets}
+											<form method="POST" action="?/allowRelationship" use:enhance={done()}>
+												<input type="hidden" name="id" value={b.id} />
+												<input type="hidden" name="name" value="{b.aName} and {b.bName}" />
+												<Button
+													type="submit"
+													size="sm"
+													variant="ghost"
+													aria-label="Allow {b.aName} and {b.bName} Again"
+												>
+													Allow Again
+												</Button>
+											</form>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						</section>
+					{/if}
 				{/if}
 			{:else if value === 'scans'}
 				{#if data.scans.length === 0}

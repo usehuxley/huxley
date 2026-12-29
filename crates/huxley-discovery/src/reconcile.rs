@@ -179,7 +179,7 @@ pub async fn reconcile(
             _ => {}
         }
     }
-    result.links = crate::topology::build(conn, scan, &seen).await?;
+    result.links = crate::topology::build(conn, ctx, scan, &seen).await?;
     if mode != CreateMissing::Never && !waiting.is_empty() {
         outbox::emit(
             conn,

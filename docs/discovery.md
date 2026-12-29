@@ -90,7 +90,11 @@ Without SNMP there are no links: scans that only ping and listen see devices, no
 
 Links between two devices that are both assets become **connects to** relationships on the assets, marked **Found by discovery**, with the ports, VLAN and how the link was seen. Huxley keeps them up to date. They're added when a scan sees the link or a device is approved, and removed when the link hasn't been seen for 7 days or a device is ignored.
 
-Relationships people make are never changed. If someone has already related two assets with **connects to**, in either direction, discovery leaves that pair alone. Removing a relationship discovery made is only lasting if the link goes away; while switches still report it, the next scan adds it back.
+Relationships people make are never changed. If someone has already related two assets with **connects to**, in either direction, discovery leaves that pair alone.
+
+Deleting a relationship discovery made is lasting: discovery doesn't add that pair back, even while switches still report the link. On the map the link is drawn dotted and labelled **Not in CMDB**, and the pair is listed under **Removed From the CMDB** below the map. **Allow Again** there (with `asset:write` at the client) lets discovery relate them again, at once if the link is still seen.
+
+Each time discovery adds or removes relationships, the audit log gets one `discovery.relationships_changed` record: how many were added and removed, how many linked pairs were left out because someone removed them, and the first 50 changes by asset name. It names the scan or the device decision that caused them. Deleting a discovery relationship is audited as `asset.unrelated` with `"blocked": true`, and allowing it again as `asset.relationship_allowed`.
 
 ## In workflows
 
@@ -212,7 +216,8 @@ Client admins with `portal.agent:read` see whether discovery is on, which of the
 | `POST /api/v1/discovery/devices/{id}/restore` | Bring an ignored device back. |
 | `POST /api/v1/discovery/devices/bulk` | Approve or ignore up to 200 devices: `ids`, `action` (`approve` or `ignore`), `typeKey`, `reason`. |
 | `GET /api/v1/assets/{id}/network` | An asset's Network card: its discovered devices, identifiers, and the `connections` from links (`asset:read`). |
-| `GET /api/v1/discovery/topology?orgId=` | A client's map (`discovery:read` there): its devices that aren't ignored (at most 2,000, most recently seen first), the links between them, a node for each MAC address no device has (`status` `ghost`, id `mac:<address>`), and its sites. Filter by `siteId`. |
+| `GET /api/v1/discovery/topology?orgId=` | A client's map (`discovery:read` there): its devices that aren't ignored (at most 2,000, most recently seen first), the links between them, a node for each MAC address no device has (`status` `ghost`, id `mac:<address>`), and its sites. Filter by `siteId`. Each link says whether it's `blocked`, and `blocked` lists the client's pairs that discovery leaves out of the CMDB. |
+| `DELETE /api/v1/discovery/topology/blocks/{id}` | Lets discovery relate a blocked pair again (`asset:write` at the client). |
 | `POST /api/v1/discovery/scans` | Scan now with one collector, without a profile (`discovery:manage` at the device's organization): `deviceId`, `ranges`, and optionally `exclude`, `methods` (`neighbours`, `nudge`, `icmp`, `tcp`, `mdns`, `ssdp`, `netbios`; SNMP needs a profile), `tcpPorts`, `httpHead`, `ratePps` (default 25), `maxDurationSecs` (default 900). |
 | `GET /api/v1/discovery/scans` | Scans you can see, newest first. Filter by `orgId`, `profileId`, `deviceId` and `status`. |
 | `GET /api/v1/discovery/scans/{id}` | One scan: its status, stats, refused ranges, and what reconciling it did. `reissuedAs` names the scan it was handed on to. |

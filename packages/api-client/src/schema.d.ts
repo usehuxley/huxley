@@ -7487,6 +7487,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/discovery/topology/blocks/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Lets discovery relate a pair again (`asset:write` where the block
+		 *     belongs): someone deleted the relationship it made, so it was left out
+		 *     of the CMDB. The relationship comes back at once if the link is still
+		 *     seen.
+		 */
+		delete: operations['allow_discovery_relationship'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/dispatch/board': {
 		parameters: {
 			query?: never;
@@ -23011,6 +23033,26 @@ export interface components {
 			 */
 			source?: string | null;
 		};
+		/**
+		 * @description A pair a source may not relate again: someone removed the
+		 *     relationship it made.
+		 */
+		AssetRelationshipBlock: {
+			/** Format: uuid */
+			aId: string;
+			aName: string;
+			/** Format: uuid */
+			bId: string;
+			bName: string;
+			/** Format: date-time */
+			createdAt: string;
+			/** @description Who removed the relationship. */
+			createdByName?: string | null;
+			/** Format: uuid */
+			id: string;
+			kind: string;
+			source: string;
+		};
 		AssetRelationshipInput: {
 			kind: string;
 			/**
@@ -27318,6 +27360,12 @@ export interface components {
 		};
 		/** @description An organization's (or one site's) map. */
 		DiscoveryTopology: {
+			/**
+			 * @description Pairs whose discovery relationship someone removed: discovery
+			 *     leaves them out of the CMDB until they're allowed again (the whole
+			 *     organization's, newest first).
+			 */
+			blocked: components['schemas']['AssetRelationshipBlock'][];
 			links: components['schemas']['DiscoveryTopologyLink'][];
 			nodes: components['schemas']['DiscoveryTopologyNode'][];
 			/** @description The organization's sites with devices, to pick from. */
@@ -27327,6 +27375,11 @@ export interface components {
 		};
 		/** @description A link on the map: `source`'s port to `target`. */
 		DiscoveryTopologyLink: {
+			/**
+			 * @description Someone removed this pair's CMDB relationship, so discovery doesn't
+			 *     add it back (see [`Topology::blocked`]).
+			 */
+			blocked: boolean;
 			/** Format: uuid */
 			id: string;
 			/** Format: date-time */
@@ -56460,6 +56513,33 @@ export interface operations {
 				content: {
 					'application/json': components['schemas']['DiscoveryTopology'];
 				};
+			};
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	allow_discovery_relationship: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 			404: {
 				headers: {

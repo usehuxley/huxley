@@ -22,7 +22,8 @@ const link = (source: string, target: string, sourcePort?: string, vlan?: number
 	targetPort: null,
 	vlan: vlan ?? null,
 	via: 'fdb',
-	lastSeen: '2026-12-28T00:00:00Z'
+	lastSeen: '2026-12-28T00:00:00Z',
+	blocked: source === 'core' && target === 'gw'
 });
 
 describe('topology layout', () => {
@@ -46,7 +47,8 @@ describe('topology layout', () => {
 			...pcs.map((p, i) => link('access', p.id, `Gi1/0/${20 + i}`))
 		],
 		sites: [],
-		truncated: false
+		truncated: false,
+		blocked: []
 	};
 
 	it('puts devices in rows under what they connect to', () => {
@@ -61,6 +63,9 @@ describe('topology layout', () => {
 		expect([up[0].source, up[0].target]).toEqual(['core', 'access']);
 		expect(edges.find((e) => e.target === 'ap')!.label).toBe('Gi1/0/12 · VLAN 20');
 		expect(edges.find((e) => e.target.startsWith('mac:'))!.ghost).toBe(true);
+		// A pair someone removed from the CMDB is marked.
+		expect(edges.find((e) => e.id === 'core|gw')!.blocked).toBe(true);
+		expect(edges.find((e) => e.target === 'ap')!.blocked).toBe(false);
 		expect(unlinked.map((n) => n.id)).toEqual(['lonely']);
 	});
 

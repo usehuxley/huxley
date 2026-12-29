@@ -2,7 +2,8 @@
 //! links from LLDP and forwarding tables, approving devices mirrors the
 //! links between assets into the CMDB (never touching a relationship
 //! someone made by hand), a rescan moves and resolves links, and stale
-//! links stop being mirrored.
+//! links stop being mirrored. A relationship someone deletes stays
+//! deleted until it's allowed again, and the changes are audited.
 
 use huxley_agent_proto::discovery::Host;
 use huxley_core::{RequestContext, Via};
@@ -261,7 +262,9 @@ async fn links_are_built_mirrored_and_kept_up_to_date() {
         .await
         .unwrap();
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    topology::mirror(&mut tx, org).await.unwrap();
+    topology::mirror(&mut tx, &RequestContext::system(Via::Workflow), org, None)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let rel = relationships(&pools, org).await;
     assert_eq!(
@@ -269,4 +272,121 @@ async fn links_are_built_mirrored_and_kept_up_to_date() {
         vec![(pc_asset, access_asset, None, None)],
         "only the manual one"
     );
+}
+
+/// `(details)` of the org's `discovery.relationships_changed` records,
+/// oldest first.
+async fn changes(pools: &TestPools, org: Uuid) -> Vec<Json> {
+    sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE org_id = $1 AND action = 'discovery.relationships_changed' \
+          ORDER BY occurred_at, id",
+    )
+    .bind(org)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // one story, step by step
+async fn deleted_relationships_stay_deleted_until_allowed_again() {
+    let Some(pools) = pools().await else { return };
+    let root = ensure_root(&pools).await;
+    let org = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO organizations (id, parent_id, kind, name, path) VALUES ($1, $2, 'client'::org_kind, $3, '')",
+    )
+    .bind(org)
+    .bind(root)
+    .bind(unique("Topology blocks client"))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    scan(&pools, org, &network("Gi1/0/5", false)).await;
+    let core_asset = approve(&pools, device(&pools, org, CORE).await, None).await;
+    let access_asset = approve(&pools, device(&pools, org, ACCESS).await, None).await;
+    let rel = relationships(&pools, org).await;
+    assert_eq!(rel.len(), 1, "{rel:?}");
+
+    // The approval that related them is in the audit log, by name.
+    let audited = changes(&pools, org).await;
+    assert_eq!(audited.len(), 1, "{audited:?}");
+    assert_eq!(audited[0]["added"], 1);
+    assert_eq!(audited[0]["removed"], 0);
+    assert_eq!(audited[0]["changes"][0]["change"], "added");
+    assert_eq!(audited[0]["changes"][0]["fromId"], json!(core_asset));
+    assert_eq!(audited[0]["changes"][0]["toId"], json!(access_asset));
+    assert!(audited[0]["changes"][0]["toName"].is_string());
+
+    // Someone deletes it: a block is kept, and a rescan that sees the same
+    // link doesn't add it back (and audits nothing: nothing changed).
+    let id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM cmdb_relationships WHERE org_id = $1 AND kind = 'connects_to'",
+    )
+    .bind(org)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    let ctx = RequestContext::system(Via::Workflow);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_cmdb::relationships::remove(&mut tx, &ctx, id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let r = scan(&pools, org, &network("Gi1/0/5", false)).await;
+    assert_eq!(r.links, 5);
+    assert_eq!(relationships(&pools, org).await, vec![]);
+    assert_eq!(changes(&pools, org).await.len(), 1);
+
+    // The map still shows the link, marked, and lists the block.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let map = topology::map(&mut tx, org, None).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(map.blocked.len(), 1, "{:?}", map.blocked);
+    let block = &map.blocked[0];
+    assert_eq!(
+        (block.a_id, block.b_id),
+        (core_asset.min(access_asset), core_asset.max(access_asset))
+    );
+    assert_eq!(block.source, "huxley_discovery");
+    assert_eq!(
+        map.links.iter().filter(|l| l.blocked).count(),
+        2,
+        "the LLDP link, seen from both switches"
+    );
+    assert!(map.links.iter().any(|l| !l.blocked));
+
+    // A manual relationship deleted leaves no block.
+    let manual = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO cmdb_relationships (id, org_id, from_id, to_id, kind) VALUES ($1, $2, $3, $4, 'depends_on')",
+    )
+    .bind(manual)
+    .bind(org)
+    .bind(core_asset)
+    .bind(access_asset)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    huxley_cmdb::relationships::remove(&mut tx, &ctx, manual)
+        .await
+        .unwrap();
+    let blocks = huxley_cmdb::relationships::blocks(&mut tx, org, "huxley_discovery")
+        .await
+        .unwrap();
+    assert_eq!(blocks.len(), 1);
+
+    // Allowed again: the next mirror relates them, and says so.
+    huxley_cmdb::relationships::unblock(&mut tx, &ctx, block.id)
+        .await
+        .unwrap();
+    let m = topology::mirror(&mut tx, &ctx, org, None).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(m.added, vec![(core_asset, access_asset)]);
+    assert_eq!(m.blocked, 0);
+    assert_eq!(relationships(&pools, org).await.len(), 1);
+    let audited = changes(&pools, org).await;
+    assert_eq!(audited.len(), 2, "{audited:?}");
+    assert_eq!(audited[1]["added"], 1);
 }

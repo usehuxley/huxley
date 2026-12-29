@@ -24,12 +24,17 @@
 //! `source = huxley_discovery` and `details {fromPort, toPort, vlan, via}`.
 //! A pair someone already related by hand is left alone, and people's
 //! relationships are never changed. Discovery's own relationships whose
-//! links are gone are removed.
+//! links are gone are removed. A pair someone deleted discovery's
+//! relationship for is blocked (`cmdb_relationship_blocks`, sc-393) and
+//! isn't added again until it's allowed again. What was added and removed
+//! goes in the audit log (`discovery.relationships_changed`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
 
 use huxley_agent_proto::discovery::{Mac, Neighbour, Snmp};
+use huxley_core::RequestContext;
+use huxley_db::audit::{self, AuditRecord};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgConnection;
@@ -52,6 +57,8 @@ pub const ACCESS_PORT_MACS: usize = 2;
 pub const MAX_LINKS: usize = 20_000;
 /// Nodes one map shows, at most.
 pub const MAX_NODES: i64 = 2000;
+/// Changes one audit record lists by name, at most (the counts are whole).
+pub const AUDIT_CHANGES: usize = 50;
 
 /// Where a link was seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -326,6 +333,7 @@ pub fn links(seen: &[(Uuid, &Observed)], dir: &Directory) -> (Vec<Link>, BTreeSe
 /// Returns the links seen.
 pub async fn build(
     conn: &mut PgConnection,
+    ctx: &RequestContext,
     scan: ScanRef,
     seen: &[(Uuid, Observed)],
 ) -> DiscoveryResult<usize> {
@@ -424,7 +432,7 @@ pub async fn build(
     .bind(KEEP_DAYS)
     .execute(&mut *conn)
     .await?;
-    mirror(conn, scan.org_id).await?;
+    mirror(conn, ctx, scan.org_id, Some(("discovery_scan", scan.id))).await?;
     Ok(found.len())
 }
 
@@ -447,10 +455,30 @@ const fn via_rank(via: &str) -> u8 {
     }
 }
 
+/// What a mirror changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Mirrored {
+    /// Discovery's relationships now.
+    pub kept: usize,
+    /// Pairs related, `(from, to)`.
+    pub added: Vec<(Uuid, Uuid)>,
+    /// Pairs no longer related, `(from, to)`.
+    pub removed: Vec<(Uuid, Uuid)>,
+    /// Linked pairs left out because someone removed their relationship.
+    pub blocked: usize,
+}
+
 /// Mirrors an organization's links between assets into
-/// `cmdb_relationships` (`connects_to`, `source = huxley_discovery`).
-/// Returns how many discovery relationships there are now.
-pub async fn mirror(conn: &mut PgConnection, org: Uuid) -> DiscoveryResult<usize> {
+/// `cmdb_relationships` (`connects_to`, `source = huxley_discovery`),
+/// leaving out blocked pairs, and audits what it added and removed (as
+/// `ctx`, about `target`: the scan or device that caused it).
+#[allow(clippy::too_many_lines)] // links to pairs, then each pair, then the audit
+pub async fn mirror(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org: Uuid,
+    target: Option<(&str, Uuid)>,
+) -> DiscoveryResult<Mirrored> {
     let rows: Vec<AssetLink> = sqlx::query_as(
         "SELECT da.asset_id AS a_asset, db.asset_id AS b_asset, l.a_port, l.b_port, l.vlan, l.via, l.last_seen \
            FROM network_links l \
@@ -476,8 +504,22 @@ pub async fn mirror(conn: &mut PgConnection, org: Uuid) -> DiscoveryResult<usize
     .bind(org)
     .fetch_all(&mut *conn)
     .await?;
+    let blocks: HashSet<(Uuid, Uuid)> = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT a_id, b_id FROM cmdb_relationship_blocks WHERE org_id = $1 AND kind = 'connects_to' AND source = $2",
+    )
+    .bind(org)
+    .bind(SOURCE)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let mut out = Mirrored::default();
     let mut kept: Vec<Uuid> = Vec::new();
-    for (_, mut links) in pairs {
+    for (pair, mut links) in pairs {
+        if blocks.contains(&pair) {
+            out.blocked += 1;
+            continue;
+        }
         links.sort_by(|x, y| {
             via_rank(&x.via)
                 .cmp(&via_rank(&y.via))
@@ -536,19 +578,74 @@ pub async fn mirror(conn: &mut PgConnection, org: Uuid) -> DiscoveryResult<usize
                 .rows_affected();
                 if added > 0 {
                     kept.push(id);
+                    out.added.push((from, to));
                 }
             }
         }
     }
-    sqlx::query(
-        "DELETE FROM cmdb_relationships WHERE org_id = $1 AND kind = 'connects_to' AND source = $2 AND id <> ALL ($3)",
+    out.removed = sqlx::query_as(
+        "DELETE FROM cmdb_relationships WHERE org_id = $1 AND kind = 'connects_to' AND source = $2 AND id <> ALL ($3) \
+         RETURNING from_id, to_id",
     )
     .bind(org)
     .bind(SOURCE)
     .bind(&kept)
-    .execute(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(kept.len())
+    out.kept = kept.len();
+    if !out.added.is_empty() || !out.removed.is_empty() {
+        audit_changes(conn, ctx, org, target, &out).await?;
+    }
+    Ok(out)
+}
+
+/// One audit record for a mirror's changes: the counts, and the first
+/// [`AUDIT_CHANGES`] pairs by name.
+async fn audit_changes(
+    conn: &mut PgConnection,
+    ctx: &RequestContext,
+    org: Uuid,
+    target: Option<(&str, Uuid)>,
+    out: &Mirrored,
+) -> DiscoveryResult<()> {
+    let listed: Vec<(&str, Uuid, Uuid)> = out
+        .added
+        .iter()
+        .map(|(f, t)| ("added", *f, *t))
+        .chain(out.removed.iter().map(|(f, t)| ("removed", *f, *t)))
+        .take(AUDIT_CHANGES)
+        .collect();
+    let ids: Vec<Uuid> = listed.iter().flat_map(|(_, f, t)| [*f, *t]).collect();
+    let names: HashMap<Uuid, String> =
+        sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM assets WHERE id = ANY ($1)")
+            .bind(&ids)
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .collect();
+    let changes: Vec<serde_json::Value> = listed
+        .iter()
+        .map(|(change, from, to)| {
+            json!({
+                "change": change, "kind": "connects_to",
+                "fromId": from, "fromName": names.get(from), "toId": to, "toName": names.get(to),
+            })
+        })
+        .collect();
+    let mut record = AuditRecord::new("discovery.relationships_changed")
+        .org(org)
+        .details(json!({
+            "added": out.added.len(),
+            "removed": out.removed.len(),
+            "blocked": out.blocked,
+            "changes": changes,
+            "truncated": out.added.len() + out.removed.len() > AUDIT_CHANGES,
+        }));
+    if let Some((kind, id)) = target {
+        record = record.target(kind, id);
+    }
+    audit::record(conn, ctx, record).await?;
+    Ok(())
 }
 
 /// A device on the map, or a MAC no device has yet (a ghost).
@@ -587,6 +684,9 @@ pub struct MapLink {
     pub via: String,
     #[serde(with = "time::serde::rfc3339")]
     pub last_seen: OffsetDateTime,
+    /// Someone removed this pair's CMDB relationship, so discovery doesn't
+    /// add it back (see [`Topology::blocked`]).
+    pub blocked: bool,
 }
 
 /// A site that has discovered devices.
@@ -609,6 +709,10 @@ pub struct Topology {
     pub sites: Vec<Site>,
     /// More devices than the map shows.
     pub truncated: bool,
+    /// Pairs whose discovery relationship someone removed: discovery
+    /// leaves them out of the CMDB until they're allowed again (the whole
+    /// organization's, newest first).
+    pub blocked: Vec<huxley_cmdb::relationships::Block>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -695,7 +799,7 @@ pub async fn map(
     .fetch_all(&mut *conn)
     .await?;
     let mut ghosts: BTreeMap<String, Node> = BTreeMap::new();
-    let links = rows
+    let mut links: Vec<MapLink> = rows
         .into_iter()
         .filter_map(|r| {
             let target = match (r.b_device, &r.b_mac) {
@@ -734,10 +838,26 @@ pub async fn map(
                 vlan: r.vlan,
                 via: r.via,
                 last_seen: r.last_seen,
+                blocked: false,
             })
         })
         .collect();
     nodes.extend(ghosts.into_values());
+    let blocked = huxley_cmdb::relationships::blocks(&mut *conn, org, SOURCE).await?;
+    let pairs: HashSet<(Uuid, Uuid)> = blocked
+        .iter()
+        .filter(|b| b.kind == "connects_to")
+        .map(|b| (b.a_id, b.b_id))
+        .collect();
+    let assets: HashMap<&str, Uuid> = nodes
+        .iter()
+        .filter_map(|n| Some((n.id.as_str(), n.asset_id?)))
+        .collect();
+    for l in &mut links {
+        if let (Some(a), Some(b)) = (assets.get(l.source.as_str()), assets.get(l.target.as_str())) {
+            l.blocked = pairs.contains(&((*a).min(*b), (*a).max(*b)));
+        }
+    }
     let sites: Vec<Site> = sqlx::query_as(
         "SELECT DISTINCT s.id, s.name FROM discovered_devices d JOIN crm_sites s ON s.id = d.site_id \
           WHERE d.org_id = $1 ORDER BY s.name, s.id",
@@ -750,6 +870,7 @@ pub async fn map(
         links,
         sites,
         truncated,
+        blocked,
     })
 }
 
