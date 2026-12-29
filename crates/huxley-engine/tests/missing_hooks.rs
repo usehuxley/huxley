@@ -97,9 +97,9 @@ impl H {
 
     /// Runs one step at `org`: its output, or the run's error.
     async fn step(&self, org: Uuid, kind: &str, with: Json) -> Result<Json, Json> {
-        let (status, out, error) = self
-            .run(org, one_step(kind, with), json!({}), json!({}))
-            .await;
+        // Boxed: a run's future is big, and the test's own holds it.
+        let (status, out, error) =
+            Box::pin(self.run(org, one_step(kind, with), json!({}), json!({}))).await;
         if status == RunStatus::Succeeded {
             Ok(out["out"].clone())
         } else {
@@ -1044,4 +1044,193 @@ async fn platform_steps_keep_their_limits() {
         .await
         .unwrap_err();
     assert_eq!(err["kind"], "input", "{err}");
+}
+
+// ---- 6f: stories, advisory, projects ----
+
+#[tokio::test]
+async fn work_steps_run_from_a_client_run() {
+    let Some(h) = harness(
+        "hooks_work",
+        &["crm", "servicedesk", "projects", "development", "advisory"],
+    )
+    .await
+    else {
+        return;
+    };
+
+    // Stories: made at the client, found, read by number, commented on.
+    let story = h
+        .step(
+            h.client,
+            "core.story.create",
+            json!({ "title": "Printer drops jobs", "story_type": "bug", "estimate": 3 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(story["storyType"], "bug", "{story}");
+    let story_id: Uuid = story["id"].as_str().unwrap().parse().unwrap();
+    let found = h
+        .step(h.client, "core.story.find", json!({ "search": "printer" }))
+        .await
+        .unwrap();
+    assert_eq!(found["stories"][0]["id"], story_id.to_string(), "{found}");
+    let got = h
+        .step(
+            h.client,
+            "core.story.get",
+            json!({ "number": story["reference"] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(got["id"], story_id.to_string(), "{got}");
+    let comment = h
+        .step(
+            h.client,
+            "core.story.comment",
+            json!({ "story_id": story_id, "body": "Seen on the 3rd floor too." }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(comment["body"], "Seen on the 3rd floor too.", "{comment}");
+    // Not a story elsewhere, nor one made there.
+    let err = h
+        .step(h.other, "core.story.get", json!({ "story_id": story_id }))
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+    let err = h
+        .step(
+            h.client,
+            "core.story.create",
+            json!({ "title": "x", "org_id": h.other }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "input", "{err}");
+
+    // Projects: made, changed, a milestone reached.
+    let project = h
+        .step(
+            h.client,
+            "core.project.create",
+            json!({ "name": "Office move", "start_on": "2027-01-04" }),
+        )
+        .await
+        .unwrap();
+    let project_id: Uuid = project["id"].as_str().unwrap().parse().unwrap();
+    let milestone = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO prj_milestones (id, project_id, org_id, name, position) VALUES ($1, $2, $3, 'Cabling done', 0)",
+    )
+    .bind(milestone)
+    .bind(project_id)
+    .bind(h.client)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let changed = h
+        .step(
+            h.client,
+            "core.project.update",
+            json!({ "project_id": project_id, "status": "active", "budget_hours": 40 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed["status"], "active", "{changed}");
+    assert_eq!(changed["name"], "Office move", "{changed}");
+    let reached = h
+        .step(
+            h.client,
+            "core.project.milestone",
+            json!({ "project_id": project_id, "milestone": "cabling done" }),
+        )
+        .await
+        .unwrap();
+    assert!(
+        reached["milestones"][0]["reachedAt"].is_string(),
+        "{reached}"
+    );
+    let (_, _, event) = h.event("project.milestone_reached", project_id).await;
+    assert_eq!(event["milestone"], "Cabling done", "{event}");
+    let err = h
+        .step(
+            h.other,
+            "core.project.get",
+            json!({ "project_id": project_id }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "not_found", "{err}");
+
+    // Advisory: a review's owner changed, a recommendation made a ticket
+    // (only once, and only when approved).
+    let review = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO adv_business_reviews (id, org_id, template_id, title, period_start, period_end) \
+         SELECT $1, $2, id, 'Q1 review', '2027-01-01', '2027-03-31' FROM adv_review_templates LIMIT 1",
+    )
+    .bind(review)
+    .bind(h.client)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let updated = h
+        .step(
+            h.client,
+            "core.advisory.review.update",
+            json!({ "review_id": review, "summary": "A good quarter.", "due_on": "2027-04-10" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated["summary"], "A good quarter.", "{updated}");
+    assert_eq!(updated["title"], "Q1 review", "{updated}");
+    let rec = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO adv_recommendations (id, org_id, title, status) VALUES ($1, $2, 'Replace the firewall', 'proposed')",
+    )
+    .bind(rec)
+    .bind(h.client)
+    .execute(&h.pools.owner)
+    .await
+    .unwrap();
+    let convert = json!({ "recommendation_id": rec, "into": "ticket" });
+    let err = h
+        .step(
+            h.client,
+            "core.advisory.recommendation.convert",
+            convert.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "conflict", "{err}");
+    sqlx::query("UPDATE adv_recommendations SET status = 'approved' WHERE id = $1")
+        .bind(rec)
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    let made = h
+        .step(
+            h.client,
+            "core.advisory.recommendation.convert",
+            convert.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(made["into"], "ticket", "{made}");
+    let ticket: Option<Uuid> =
+        sqlx::query_scalar("SELECT ticket_id FROM adv_recommendations WHERE id = $1")
+            .bind(rec)
+            .fetch_one(&h.pools.owner)
+            .await
+            .unwrap();
+    assert_eq!(
+        ticket.map(|t| t.to_string()),
+        made["id"].as_str().map(str::to_owned)
+    );
+    let err = h
+        .step(h.client, "core.advisory.recommendation.convert", convert)
+        .await
+        .unwrap_err();
+    assert_eq!(err["kind"], "conflict", "{err}");
 }

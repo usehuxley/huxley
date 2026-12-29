@@ -80,6 +80,7 @@ mod tickets;
 mod timesheets;
 mod triage;
 mod walk;
+mod work_actions;
 mod worker;
 
 use std::sync::Arc;

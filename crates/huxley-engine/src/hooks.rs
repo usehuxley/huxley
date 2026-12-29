@@ -118,6 +118,18 @@ impl Engine {
     ) -> Result<Json, Json> {
         match step_type {
             "core.sign.remind" => self.sign_remind(org_id, input).await,
+            "core.story.create" => self.story_create(org_id, input).await,
+            "core.story.get" => self.story_get(org_id, input).await,
+            "core.story.find" => self.story_find(org_id, input).await,
+            "core.story.comment" => self.story_comment(org_id, input).await,
+            "core.advisory.review.update" => self.advisory_review_update(org_id, input).await,
+            "core.advisory.recommendation.convert" => {
+                self.advisory_recommendation_convert(org_id, input).await
+            }
+            "core.project.create" => self.project_create(org_id, input).await,
+            "core.project.get" => self.project_get(org_id, input).await,
+            "core.project.update" => self.project_update(org_id, input).await,
+            "core.project.milestone" => self.project_milestone(org_id, input).await,
             "core.vendor.find" => self.vendor_find(org_id, input).await,
             "core.vendor.upsert" => self.vendor_upsert(org_id, input).await,
             "core.secret_request.create" => self.secret_request_create(org_id, input).await,

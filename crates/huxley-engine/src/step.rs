@@ -484,6 +484,16 @@ impl Engine {
             // sc-333 slice 6e/6f: one arm (and one boxed future) for them
             // all, so this function's frame doesn't grow with each.
             Step::SignRemind(_)
+            | Step::StoryCreate(_)
+            | Step::StoryGet(_)
+            | Step::StoryFind(_)
+            | Step::StoryComment(_)
+            | Step::AdvisoryReviewUpdate(_)
+            | Step::AdvisoryRecommendationConvert(_)
+            | Step::ProjectCreate(_)
+            | Step::ProjectGet(_)
+            | Step::ProjectUpdate(_)
+            | Step::ProjectMilestone(_)
             | Step::VendorFind(_)
             | Step::VendorUpsert(_)
             | Step::SecretRequestCreate(_)

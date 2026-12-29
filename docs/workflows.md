@@ -412,6 +412,8 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Ask to read a policy** | `core.grc.request_attestation` | Ask client contacts and staff to read a published policy and confirm it. | Compliance |
 | **Record a standards check** | `core.advisory.record_check` | Keep what an automatic check found as a client's alignment with a standard; a drift to misaligned raises standard.misaligned. | Advisory |
 | **Find business reviews due** | `core.advisory.reviews_due` | Create the next QBR, EBR or security review for clients whose tier's cadence says one is due, and find overdue action items. | Advisory |
+| **Update a business review** | `core.advisory.review.update` | Change a business review’s owner, dates, meeting, summary or notes; what you leave empty stays as it is. | Advisory |
+| **Turn a recommendation into work** | `core.advisory.recommendation.convert` | Make an approved recommendation into a ticket, a project or an opportunity. | Advisory |
 | **Log a sales email** | `core.sales.log_email` | File an email on the contacts and leads it is to or from, and on their client's open opportunity. | Sales |
 | **Capture a lead** | `core.lead.create` | Add a sales lead. | Sales |
 | **Update a lead** | `core.lead.update` | Change a sales lead; what you leave empty stays as it is. | Sales |
@@ -446,6 +448,10 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | **Put an appointment in a calendar** | `core.calendar.write` | Write a ticket's appointment or a sales meeting to its person's calendar, or update or remove it. | Workforce |
 | **Gather project status** | `core.project.status` | What happened on a project (or every active one) lately, for a status report. | Projects |
 | **Save a status report** | `core.project.report` | Save a status report on a project, optionally shared with the client. | Projects |
+| **Create a project** | `core.project.create` | Start a project for a client, laid out from a template if you pick one. | Projects |
+| **Get a project** | `core.project.get` | A project with its budget burn, health, progress, phases, milestones and tasks. | Projects |
+| **Update a project** | `core.project.update` | Change a project’s status, manager, dates, budget or billing; what you leave empty stays as it is. | Projects |
+| **Mark a milestone reached** | `core.project.milestone` | Mark a project milestone reached (or not), by its ID or name. | Projects |
 | **Email a report** | `core.report.send` | Email a report as a PDF (or a record’s PDF, such as an invoice), or a dashboard as a PDF, Excel or CSV attachment, with this organization’s numbers. |  |
 | **Draft a knowledge article** | `core.kb.draft` | Draft an article (tagged ai-draft) and submit it for review, linked to a ticket if you like. | Knowledge base |
 | **Suggest time** | `core.time.suggest` | Suggest a time entry to whoever worked a ticket (unless they logged time on it); they log or dismiss it from My time. | Service desk |
@@ -499,6 +505,10 @@ Every step type, as the editor's **Add a step** panel lists them. This list is g
 | `core.discovery.missing_devices` | Marks discovered devices that no scan has seen for `days` (1 to 365, default 14) as missing, at the run's organization and below (or `org_id` and below), and raises `discovery.device_missing` for each, once. A device seen again is no longer missing. Ignored devices and agents' own are left out. Output: `{ count, devices: [{ id, orgId, siteId, status, assetId, displayName, ips, lastSeen }] }`. Needs Assets. |
 | **Move a story** | `core.story.move` | Move a Development story to a state, or to the first state of a category. | Development |
 | **Update a story** | `core.story.update` | Change a Development story’s title, description, type, owners, labels, estimate or deadline. | Development |
+| **Create a story** | `core.story.create` | Add a Development story, for example from a bug ticket. | Development |
+| **Get a story** | `core.story.get` | A Development story by its ID or number (DEV-42). | Development |
+| **Find stories** | `core.story.find` | Development stories by title words, state, epic, iteration, owner or label. | Development |
+| **Comment on a story** | `core.story.comment` | Add a comment to a Development story, telling the people mentioned. | Development |
 | **Record a warranty** | `core.asset.set_warranty` | Record a warranty a vendor lookup found for an asset; the same reference is updated, not repeated. | Assets |
 | **Find expiring warranties** | `core.asset.expiring_warranties` | Warranties of assets in use ending within some days, once each; each raises asset.warranty_expiring. | Assets |
 | **Find expiring certifications** | `core.workforce.expiring_certifications` | Certifications people hold that expire within some days, once each, with the person and their leads to tell. | Workforce |
@@ -663,6 +673,10 @@ These need the [Service desk](servicedesk.md) module.
 | `core.project.scope.decide` | Records a project scope change's decision (`scope_change_id`, `decision`, `by`, `comment`). An approved change's hours are added to the budget (see [Projects](projects.md)). Output: the scope change. |
 | `core.project.status` | What happened on one project (`project_id`) or every active one over the last `days` (default 7): health, budget burn, tasks, milestones, scope changes and a `manager_recipient` for `core.notify`. Output: `{ projects: [...] }`. |
 | `core.project.report` | Saves a status report on a project: `project_id`, `body` (Markdown), `client_visible` (default false), `period_start`, `period_end`, `author`. Raises `project.status_report`. Output: the report. |
+| `core.project.create` | Makes a [project](projects.md) for a client company (`org_id`, the run's organization or below; default the run's): `name`, `start_on` (YYYY-MM-DD), and optionally `description`, `manager_user_id`, `end_on`, `budget_hours`, `billing_method`, `template_id` (its phases, milestones and task tickets), `assignees` (a template task's key → a user id), `thresholds` and `agreement_id`. Raises `project.created`. Output: the project. |
+| `core.project.get` | A project (`project_id`) at the run's organization or below, with its budget burn, health, progress, phases, milestones and tasks. |
+| `core.project.update` | Changes a project (`project_id`); what's left out stays: `name`, `description`, `manager_user_id`, `status`, `end_on`, `budget_hours`, `billing_method`, `thresholds`, `portal_visible`, `agreement_id`, `fee_amount`, `cost_budget` and `qc_required`. Output: the project. |
+| `core.project.milestone` | Marks a milestone (`milestone_id`, or by its `milestone` name) on `project_id` reached, or not with `reached: false`. Reaching one raises `project.milestone_reached`. Output: the project. |
 
 #### Billing and expenses
 
@@ -702,6 +716,8 @@ These need the [Service desk](servicedesk.md) module.
 | `core.grc.request_attestation` | Asks people to read the published version of `policy_id` and confirm it: `contact_ids`, `all_portal_contacts` (true), `user_ids` and `team_ids` (at least one). People already asked stay as they are. Raises `policy.attestation_requested`. Output: `{ asked }`, how many were newly asked. |
 | `core.advisory.record_check` | Keeps what an automatic check found about a client's (`org_id`) alignment with a standard (`standard`): `aligned`, `summary`, `data`. A drift to misaligned raises `standard.misaligned` (see [Advisory](advisory.md)). |
 | `core.advisory.reviews_due` | Creates the next QBR, EBR or security review for clients whose tier's cadence says one is due, and finds overdue action items. |
+| `core.advisory.review.update` | Changes a business review (`review_id`, at the run's organization or below); what's left out stays: `title`, `period_start`, `period_end`, `owner_id`, `due_on`, `meeting_at`, `location`, `summary`, `talking_points`, `notes` and `shared`. Once delivered, only its notes and sharing change. Output: the review. |
+| `core.advisory.recommendation.convert` | Turns an approved recommendation (`recommendation_id`) `into` a `ticket`, a `project` (from `template_id`, starting `start_on`) or an `opportunity`, with that module on at the client, and links it. Output: `{into, id, link}`. |
 
 #### Assets and the Huxley Agent
 
@@ -719,6 +735,10 @@ These need the [Service desk](servicedesk.md) module.
 | `core.agent.sync_inventory` | Merges a device's (`device_id`, at the run's organization or below) latest inventory into the CMDB, as asset sync does: matched to an asset of the device's organization by the device's id, then serial number, then hostname. `create_missing` (default `true`) makes a Server or Workstation asset for a device that matches none; `conflict` is `manual_wins` (default: values someone set by hand are kept) or `source_wins`. Output: `{ deviceId, assetId, outcome, problem, synced }`, `outcome` being `created`, `updated`, `unchanged`, `not_found`, `skipped` or `no_inventory`. The built-in **Agent inventory** pack runs it on `agent.inventory_changed`. Needs [Assets](assets.md). |
 | `core.story.move` | Moves a [Development](development.md) story (`story_id`, at the run's organization or below) to `state_id`, or to the first state of `category` (`unstarted`, `started` or `done`), at the bottom of its column. Raises `story.state_changed` when it moves. Output: the story. The built-in **Development Git** pack uses it to finish a story when its pull request merges. |
 | `core.story.update` | Changes a Development story (`story_id`); what's left out stays: `title`, `description`, `story_type` (`feature`, `bug`, `chore`), `owner_ids` and `label_ids` (lists, replacing them), `estimate`, `deadline` (`YYYY-MM-DD`), `epic_id`, `iteration_id`, `billable`, `archived`. An empty string clears `estimate`, `deadline`, `epic_id` or `iteration_id`. Output: the story. |
+| `core.story.create` | Makes a Development story at the run's organization (or `org_id` below it): `title`, and optionally `description`, `story_type`, `state_id`, `epic_id`, `iteration_id`, `owner_ids`, `label_ids`, `estimate`, `deadline` and `billable`. Output: the story. |
+| `core.story.get` | A story by `story_id` or `number` (`42` or `DEV-42`), at the run's organization or below. |
+| `core.story.find` | Stories at the run's organization or below by `search`, `org_id`, `state_id`, `epic_id`, `iteration_id`, `owner_id`, `label_id`, `story_type` and `archived`; at most `limit` (default 100, at most 500). Output: `{stories}`. |
+| `core.story.comment` | Comments `body` (Markdown) on a story (`story_id`), optionally replying to `parent_id` and telling `mentions` (user ids). Output: the comment. |
 
 #### Workforce and knowledge
 
