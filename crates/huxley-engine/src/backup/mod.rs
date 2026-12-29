@@ -22,6 +22,8 @@ pub mod archive;
 pub mod dump;
 pub mod incremental;
 pub mod keys;
+pub mod replace;
+pub mod source;
 pub mod test_restore;
 mod upload;
 
@@ -1769,6 +1771,19 @@ pub struct Restored {
     pub keys: Option<(u64, u64)>,
     /// The backup's `keys.age`, still sealed.
     sealed_keys: Option<Vec<u8>>,
+}
+
+/// age private keys from `text` (an identity file's contents: one
+/// `AGE-SECRET-KEY-…` a line, `#` comments).
+pub fn parse_identities(text: &str) -> Result<Identities, String> {
+    let identities = age::IdentityFile::from_buffer(std::io::BufReader::new(text.as_bytes()))
+        .map_err(|_| "that isn't an age private key (AGE-SECRET-KEY-…)".to_owned())?
+        .into_identities()
+        .map_err(|_| "that isn't an age private key (AGE-SECRET-KEY-…)".to_owned())?;
+    if identities.is_empty() {
+        return Err("paste the backup's private key (AGE-SECRET-KEY-…)".into());
+    }
+    Ok(Arc::new(identities))
 }
 
 /// The private keys a restore decrypts with, shared by the archives of a

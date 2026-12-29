@@ -93,6 +93,8 @@ uuid.workspace = true
 ring.workspace = true
 subtle.workspace = true
 
+secrecy.workspace = true
+
 [dev-dependencies]
 proptest.workspace = true
 jiff.workspace = true
@@ -113,7 +115,6 @@ huxley-testkit.workspace = true
 age.workspace = true
 http-body-util = "0.1"
 tokio-util.workspace = true
-secrecy.workspace = true
 
 [lints]
 workspace = true

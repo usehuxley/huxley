@@ -123,6 +123,9 @@ use crate::workforce_routes;
         crate::setup_routes::account,
         crate::setup_routes::modules,
         crate::setup_routes::complete,
+        crate::setup_restore::progress,
+        crate::setup_restore::public_state,
+        crate::setup_restore::start,
         security_routes::get_policy,
         security_routes::set_role,
         security_routes::set_org,
@@ -1626,6 +1629,8 @@ use crate::workforce_routes;
         crate::email_routes::SmtpSecurityKind,
         crate::setup_routes::SetupAccountRequest,
         crate::setup_routes::SetupModulesRequest,
+        crate::setup_restore::Progress,
+        crate::setup_restore::SetupRestoreRequest,
         huxley_orgs::setup::SetupState,
         SetModuleResponse,
         SetRequirementRequest,
@@ -2354,6 +2359,7 @@ pub struct ApiDoc;
 /// enrolment (it carries its own token), and probes.
 const PUBLIC: &[&str] = &[
     "healthz",
+    "get_setup_restore_state",
     "readyz",
     "methods",
     "staff_branding",

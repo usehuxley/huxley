@@ -60,6 +60,21 @@ test.describe('first-run setup', () => {
 		await page.getByLabel('New password again').fill(chosen!);
 		await page.getByRole('button', { name: 'Continue' }).click();
 
+		// Restore or start new (sc-328). Restoring checks what it's given
+		// before touching anything: a URL that isn't a bucket's, or a key
+		// that isn't one, goes no further.
+		await expect(page.getByRole('heading', { name: 'Restore or Start New' })).toBeVisible();
+		const restore = page.getByRole('form', { name: 'Restore From Backup' });
+		await restore.getByLabel('Backup URL').fill('https://example.com/backup.age');
+		await restore.getByLabel('Private Key').fill('AGE-SECRET-KEY-NOT-A-KEY');
+		await restore.getByRole('button', { name: 'Restore From Backup' }).click();
+		await expect(page.getByText('Tick this to replace everything here')).toBeVisible();
+		await restore.getByLabel('Private Key').fill('AGE-SECRET-KEY-NOT-A-KEY');
+		await restore.getByLabel('Replace everything here with the backup').check();
+		await restore.getByRole('button', { name: 'Restore From Backup' }).click();
+		await expect(page.getByText('An s3:// or az:// URL of the backup file.')).toBeVisible();
+		await page.getByRole('link', { name: 'Start New' }).click();
+
 		// The company keeps its name.
 		await expect(page.getByLabel('Company name')).toHaveValue('E2E MSP');
 		await page.getByRole('button', { name: 'Continue' }).click();

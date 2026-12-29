@@ -8,7 +8,16 @@ import { SESSION_COOKIE } from '#lib/session.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The wizard's steps, in order (ADR-119; email: ADR-121; passkey: ADR-124). */
-const STEPS = ['passkey', 'account', 'company', 'email', 'modules', 'packs', 'registry'] as const;
+const STEPS = [
+	'passkey',
+	'account',
+	'start',
+	'company',
+	'email',
+	'modules',
+	'packs',
+	'registry'
+] as const;
 type Step = (typeof STEPS)[number];
 
 function isStep(value: string | null): value is Step {
@@ -33,6 +42,8 @@ export const load: PageServerLoad = async (event) => {
 	const me = await client.GET('/api/v1/auth/me');
 	if (me.response.status === 401) {
 		event.cookies.delete(SESSION_COOKIE, { path: '/' });
+		// After Restore From Backup (sc-328) this session is gone with the
+		// database it was in: sign in with an account from the backup.
 		redirect(303, '/login?next=/setup');
 	}
 	if (!me.data) error(503, 'The Huxley API is unavailable. Try again shortly.');
@@ -58,14 +69,15 @@ export const load: PageServerLoad = async (event) => {
 	const emailSettings = emailRes.data ?? null;
 
 	const asked = event.url.searchParams.get('step');
-	// Nothing else until the owner has their own password.
+	// Nothing else until the owner has their own password. Then: restore
+	// from a backup, or start new (sc-328).
 	let step: Step | 'finish' = !accountDone
 		? 'account'
 		: asked === 'finish' || isStep(asked)
 			? asked === 'account' || asked === 'passkey'
-				? 'company'
+				? 'start'
 				: asked
-			: 'company';
+			: 'start';
 	// Nor past email until it's set up: Huxley can't send a password reset
 	// without it.
 	const pastEmail = step === 'finish' || STEPS.indexOf(step) > STEPS.indexOf('email');
@@ -75,6 +87,10 @@ export const load: PageServerLoad = async (event) => {
 	switch (step) {
 		case 'account':
 			return { ...base };
+		case 'start': {
+			const progress = (await client.GET('/api/v1/setup/restore')).data ?? null;
+			return { ...base, restore: progress };
+		}
 		case 'company':
 			return { ...base, company: await root(event) };
 		case 'email':
@@ -140,6 +156,52 @@ export const actions: Actions = {
 			return fail(response.status, { displayName, errors });
 		}
 		redirect(303, next('account'));
+	},
+
+	/** Restore From Backup (sc-328): this new instance becomes the backup's. */
+	restore: async (event) => {
+		const form = await event.request.formData();
+		const text = (k: string) => formString(form, k).trim();
+		const provider = text('provider');
+		const values = {
+			provider,
+			url: text('url'),
+			accessKeyId: text('accessKeyId'),
+			region: text('region'),
+			endpoint: text('endpoint'),
+			accountName: text('accountName')
+		};
+		if (form.get('confirm') !== 'on') {
+			return fail(400, {
+				restoreValues: values,
+				errors: { confirm: 'Tick this to replace everything here with the backup.' }
+			});
+		}
+		const azure = provider === 'azure';
+		const { response, error: problem } = await api(event).POST('/api/v1/setup/restore', {
+			body: {
+				url: values.url,
+				accessKeyId: azure ? '' : values.accessKeyId,
+				secretAccessKey: azure ? '' : formString(form, 'secretAccessKey'),
+				region: azure ? '' : values.region,
+				endpoint: azure ? '' : values.endpoint,
+				accountName: azure ? values.accountName : '',
+				accountKey: azure ? formString(form, 'accountKey') : '',
+				privateKey: formString(form, 'privateKey'),
+				includeFiles: form.has('includeFiles')
+			}
+		});
+		if (response.status !== 202) {
+			const errors: Record<string, string> = {};
+			if (isApiProblem(problem)) {
+				for (const e of problem.errors ?? []) errors[e.pointer.replace(/^\//, '')] = e.message;
+			}
+			if (Object.keys(errors).length === 0) {
+				errors.form = problemMessage(problem, 'Could not start the restore.');
+			}
+			return fail(response.status, { restoreValues: values, errors });
+		}
+		redirect(303, '?step=start');
 	},
 
 	company: async (event) => {

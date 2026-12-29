@@ -292,6 +292,12 @@ async fn spawn_api(
     }
     let state = huxley_api::AppState {
         custom_css: std::sync::Arc::new(custom_css),
+        // The setup wizard's Restore From Backup (sc-328) replaces the
+        // database, as its owner. Lazy: no connection until it's used.
+        owner_db: config
+            .database()
+            .ok()
+            .and_then(|d| huxley_db::connect_owner(d).ok()),
         ..state
     };
     // The engine's settings (egress above all) apply to what the API does

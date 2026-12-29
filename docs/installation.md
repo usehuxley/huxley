@@ -90,14 +90,15 @@ The first time the first owner signs in, Huxley opens **Set up Huxley**. Until i
 
 1. **Passkey.** Every password sign-in in Huxley also needs a passkey: your fingerprint, face, device PIN or a security key. Give it a **Passkey name**, type the **Password you were given**, click **Add a Passkey** and follow your browser's prompt. Save the **recovery codes** Huxley shows; they appear only once.
 2. **Your account.** Type **Your name**, the **Password you were given**, and a **New password** (twice). The new password must be different.
-3. **Company.** The **Company name** of the organization at the top of Huxley: your MSP, or the company that owns it. Your clients go below it.
-4. **Email.** How Huxley sends password resets, invitations and notifications: **An SMTP server** or **Microsoft 365 (Microsoft Graph)**. **Send Test Email** tries the settings without saving them. Click **Save and Continue**. You can't go past this step until email is set up. See [Email](operations.md#email) for what to enter.
-5. **Modules.** The features to turn on. The preset's are ticked, and modules another one needs are turned on with it.
-6. **Built-in packs.** Workflows and content that ship with Huxley, installed at your company. Their workflows arrive in the **System** folder, published with their triggers off, so nothing runs until you switch it on.
-7. **From a registry.** Integrations and other packs from your configured [pack registries](packs.md#from-a-registry). With none configured, the step explains how to add one; you can also upload a pack later under **Settings → Packs**.
-8. **You're set up.** Click **Go to Huxley**.
+3. **Start.** **Start New** carries on with the steps below. **Restore From Backup** makes this new instance the one in a backup instead (see [Restore from the setup wizard](backup.md#restore-from-the-setup-wizard)), and the wizard ends there.
+4. **Company.** The **Company name** of the organization at the top of Huxley: your MSP, or the company that owns it. Your clients go below it.
+5. **Email.** How Huxley sends password resets, invitations and notifications: **An SMTP server** or **Microsoft 365 (Microsoft Graph)**. **Send Test Email** tries the settings without saving them. Click **Save and Continue**. You can't go past this step until email is set up. See [Email](operations.md#email) for what to enter.
+6. **Modules.** The features to turn on. The preset's are ticked, and modules another one needs are turned on with it.
+7. **Built-in packs.** Workflows and content that ship with Huxley, installed at your company. Their workflows arrive in the **System** folder, published with their triggers off, so nothing runs until you switch it on.
+8. **From a registry.** Integrations and other packs from your configured [pack registries](packs.md#from-a-registry). With none configured, the step explains how to add one; you can also upload a pack later under **Settings → Packs**.
+9. **You're set up.** Click **Go to Huxley**.
 
-<Screenshot alt="The Set up Huxley wizard on its Email step: the row of steps at the top (Passkey, Your account, Company, Email, Modules, Built-in packs, From a registry) with Email highlighted, the Send through choice between An SMTP server and Microsoft 365 (Microsoft Graph), the From, Server, Port and Security fields, and the Send Test Email and Save and Continue buttons" />
+<Screenshot alt="The Set up Huxley wizard on its Email step: the row of steps at the top (Passkey, Your account, Start, Company, Email, Modules, Built-in packs, From a registry) with Email highlighted, the Send through choice between An SMTP server and Microsoft 365 (Microsoft Graph), the From, Server, Port and Security fields, and the Send Test Email and Save and Continue buttons" />
 
 Everything you choose here can be changed later under **Settings**. Passkeys are bound to the staff app's host name (`HUXLEY_DOMAIN`, or `HUXLEY_AUTH__PUBLIC_URL` outside Compose), so always sign in at that exact address, and choose it before anyone adds a passkey: changing it later means everyone adds their passkeys again.
 

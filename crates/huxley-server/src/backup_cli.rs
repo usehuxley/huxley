@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, bail};
 use clap::Subcommand;
-use huxley_engine::backup::{self, RestoreOptions, archive};
+use huxley_engine::backup::{self, RestoreOptions};
 
 use crate::config::Config;
 
@@ -161,26 +161,6 @@ fn identities(path: &PathBuf) -> anyhow::Result<backup::Identities> {
     Ok(std::sync::Arc::new(identities))
 }
 
-/// Where an earlier backup `name` is: next to `source`. None for standard
-/// input.
-fn beside(source: &str, name: &str) -> Option<String> {
-    if source == "-" || backup::incremental::parse_name(name).is_none() || name.contains('/') {
-        return None;
-    }
-    if source.contains("://") {
-        let (folder, _) = source.rsplit_once('/')?;
-        return Some(format!("{folder}/{name}"));
-    }
-    let path = std::path::Path::new(source);
-    Some(
-        path.parent()
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .join(name)
-            .to_string_lossy()
-            .into_owned(),
-    )
-}
-
 /// Opens the backup for reading on a blocking thread.
 async fn open(source: &str) -> anyhow::Result<Box<dyn Read + Send>> {
     if source == "-" {
@@ -191,31 +171,11 @@ async fn open(source: &str) -> anyhow::Result<Box<dyn Read + Send>> {
             std::fs::File::open(source).with_context(|| format!("couldn't open {source}"))?;
         return Ok(Box::new(file));
     }
-    let (folder, name) = source
-        .rsplit_once('/')
-        .filter(|(_, n)| !n.is_empty())
-        .with_context(|| format!("{source} doesn't name a file"))?;
-    let store = huxley_storage::Storage::from_config(&huxley_storage::StorageConfig {
-        url: format!("{folder}/"),
-        ..huxley_storage::StorageConfig::default()
-    })?;
-    let (size, mut stream) = store
-        .get_stream(name)
+    let (size, input) = backup::source::open_url(source, std::collections::BTreeMap::new())
         .await
-        .with_context(|| format!("couldn't read {source}"))?;
+        .map_err(|e| anyhow::anyhow!(e))?;
     eprintln!("Downloading {source} ({size} bytes) as it restores…");
-    let (tx, rx) = tokio::sync::mpsc::channel(8);
-    tokio::spawn(async move {
-        use futures_util::StreamExt as _;
-        while let Some(chunk) = stream.next().await {
-            let item = chunk.map_err(|e| e.to_string());
-            let stop = item.is_err();
-            if tx.send(item).await.is_err() || stop {
-                return;
-            }
-        }
-    });
-    Ok(Box::new(archive::ChannelReader::new(rx)))
+    Ok(input)
 }
 
 async fn restore(
@@ -235,7 +195,7 @@ async fn restore(
     let say = |line: String| eprintln!("{line}");
     let from = source.to_owned();
     let earlier = move |name: String| -> backup::Opening<'static> {
-        let at = beside(&from, &name);
+        let at = backup::source::beside(&from, &name);
         Box::pin(async move {
             let Some(at) = at else {
                 return Err("it can't be read from standard input".to_owned());
@@ -300,7 +260,7 @@ async fn restore(
 
 #[cfg(test)]
 mod tests {
-    use super::beside;
+    use huxley_engine::backup::source::beside;
 
     #[test]
     fn earlier_backups_are_next_to_the_newest() {

@@ -149,6 +149,7 @@ pub mod secret_link_routes;
 pub mod secret_request_routes;
 pub mod security_routes;
 pub mod session;
+pub mod setup_restore;
 pub mod setup_routes;
 pub mod sign_routes;
 pub mod sign_sources;
@@ -283,6 +284,10 @@ pub struct AppState {
     pub updates: Arc<huxley_updates::Checker>,
     /// The operator's custom stylesheets (`[ui]`), read at startup.
     pub custom_css: Arc<custom_css::CustomCss>,
+    /// The database owner's pool, for the setup wizard's Restore From Backup
+    /// (sc-328), which replaces the database. None: that restore is
+    /// `huxley backup restore` only.
+    pub owner_db: Option<PgPool>,
 }
 
 /// Requests to public form links one client address may make a minute.
@@ -335,6 +340,7 @@ impl AppState {
             scanner: None,
             updates: Arc::new(huxley_updates::Checker::off()),
             custom_css: Arc::new(custom_css::CustomCss::default()),
+            owner_db: None,
             analytics: Arc::new(huxley_analytics::Cache::default()),
             auth,
             crypto,
@@ -370,6 +376,13 @@ impl AppState {
     pub fn with_storage(mut self, storage: Storage) -> Self {
         self.engine = self.engine.with_storage(storage.clone());
         self.storage = storage;
+        self
+    }
+
+    /// Gives the setup wizard's Restore From Backup the owner's pool.
+    #[must_use]
+    pub fn with_owner_db(mut self, owner: PgPool) -> Self {
+        self.owner_db = Some(owner);
         self
     }
 }
