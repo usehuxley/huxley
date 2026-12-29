@@ -287,6 +287,22 @@
 					</Field>
 				</div>
 				<fieldset class="flex flex-col gap-2 sm:col-span-2">
+					<legend class="mb-1 text-sm font-medium text-fg">Encryption Keys</legend>
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="includeKeys" checked={b.settings.includeKeys} />
+						Include Encryption Keys
+					</label>
+					<p class="text-xs text-fg-muted">
+						Off: restoring needs this instance's key-encryption key too, kept apart from the
+						backups. On: each backup carries every data key, encrypted to the public keys above, so
+						it restores with any key-encryption key, for example after losing this one.
+						<strong class="text-fg">
+							Whoever holds one of the private keys can then read every secret in the backups
+						</strong>
+						(connection credentials, vault entries), with nothing else. Turning it on or off is audited.
+					</p>
+				</fieldset>
+				<fieldset class="flex flex-col gap-2 sm:col-span-2">
 					<legend class="mb-1 text-sm font-medium text-fg">Test Restores</legend>
 					<label class="flex items-center gap-2 text-sm">
 						<input type="checkbox" name="testRestores" checked={b.settings.testRestores} />

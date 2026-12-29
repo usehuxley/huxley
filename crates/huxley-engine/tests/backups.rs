@@ -137,7 +137,7 @@ async fn archive_with(
         }
         out
     });
-    let written = backup::write_archive(&pools.owner, plan, name, vec![recipient], tx)
+    let written = backup::write_archive(&pools.owner, plan, name, vec![recipient], None, tx)
         .await
         .unwrap();
     let bytes = collect.await.unwrap();
@@ -234,6 +234,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
         identities(&key),
         RestoreOptions::default(),
         None,
+        None,
         &|_| {},
     )
     .await
@@ -263,6 +264,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
         identities(&key),
         RestoreOptions::default(),
         None,
+        None,
         &|_| {},
     )
     .await;
@@ -276,6 +278,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
             replace: true,
             files: false,
         },
+        None,
         None,
         &|_| {},
     )
@@ -299,6 +302,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
             files: false,
         },
         None,
+        None,
         &|_| {},
     )
     .await;
@@ -316,6 +320,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
             replace: true,
             files: false,
         },
+        None,
         None,
         &|_| {},
     )
@@ -447,6 +452,7 @@ async fn an_incremental_chain_restores_every_file() {
         identities(&key),
         RestoreOptions::default(),
         Some(&earlier),
+        None,
         &|_| {},
     )
     .await
@@ -471,6 +477,7 @@ async fn an_incremental_chain_restores_every_file() {
             files: true,
         },
         None,
+        None,
         &|_| {},
     )
     .await;
@@ -484,6 +491,7 @@ async fn an_incremental_chain_restores_every_file() {
             replace: true,
             files: false,
         },
+        None,
         None,
         &|_| {},
     )
@@ -510,6 +518,7 @@ async fn an_incremental_chain_restores_every_file() {
             files: true,
         },
         Some(&gone),
+        None,
         &|_| {},
     )
     .await
@@ -558,6 +567,126 @@ async fn add_storage(
             .unwrap();
     tx.commit().await.unwrap();
     (integration.summary.id, connection.id)
+}
+
+/// sc-328: a backup with its encryption keys restores on an instance with
+/// another key-encryption key, and the secrets read there; without the
+/// keys they don't. The keys open only with the owners' key.
+#[tokio::test]
+async fn a_backup_with_its_keys_restores_under_another_kek() {
+    if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
+        return;
+    }
+    let _one = RESTORES.lock().await;
+    let Some(source) = isolated("backup_keys").await else {
+        return;
+    };
+    let root = fill(&source.pools).await;
+    let old =
+        huxley_crypto::Crypto::new(source.pools.app.clone(), huxley_crypto::testing::key_ring());
+    let binding = || huxley_crypto::Binding {
+        purpose: "backup_test_secret",
+        record: root,
+    };
+    let secret = old.encrypt(root, binding(), b"hunter2").await.unwrap();
+    let key = age::pq::Identity::generate();
+    let recipient = key.to_public().to_string();
+    let sealed = backup::keys::seal(&old, &source.pools.owner, std::slice::from_ref(&recipient))
+        .await
+        .unwrap();
+    let (tx, mut rx) = mpsc::channel::<Result<Bytes, String>>(8);
+    let collect = tokio::spawn(async move {
+        let mut out = Vec::new();
+        while let Some(chunk) = rx.recv().await {
+            out.extend_from_slice(&chunk.unwrap());
+        }
+        out
+    });
+    let name = backup::incremental::file_name(
+        time::OffsetDateTime::now_utc(),
+        backup::incremental::Kind::Full,
+    );
+    let written = backup::write_archive(
+        &source.pools.owner,
+        None,
+        &name,
+        vec![recipient],
+        Some(sealed),
+        tx,
+    )
+    .await
+    .unwrap();
+    assert!(written.manifest.keys);
+    let bytes = collect.await.unwrap();
+    // The keys are encrypted inside the archive too: no key bytes show.
+    let mut conn = source.pools.owner.acquire().await.unwrap();
+    let plain = old.export_keys(&mut conn).await.unwrap();
+    drop(conn);
+    assert!(!plain.is_empty());
+    for k in &plain {
+        assert!(!bytes.windows(k.key.len()).any(|w| w == &k.key[..]));
+    }
+
+    // Restored without adopting: the new instance can't read the secret.
+    let new_ring = || huxley_crypto::KeyRing::ephemeral();
+    let target = empty().await;
+    let restored = backup::restore(
+        &target.pool,
+        None,
+        Box::new(Cursor::new(bytes.clone())),
+        identities(&key),
+        RestoreOptions::default(),
+        None,
+        None,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(restored.keys, None);
+    let unread = huxley_crypto::Crypto::new(target.pool.clone(), new_ring());
+    assert!(unread.decrypt(binding(), &secret).await.is_err());
+    target.drop_it().await;
+
+    // Adopting: every key re-wrapped with the new KEK, and it reads.
+    let target = empty().await;
+    let new = huxley_crypto::Crypto::new(target.pool.clone(), new_ring());
+    let restored = backup::restore(
+        &target.pool,
+        None,
+        Box::new(Cursor::new(bytes.clone())),
+        identities(&key),
+        RestoreOptions::default(),
+        None,
+        Some(&new),
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(restored.keys, Some((plain.len() as u64, 0)));
+    let read = new.decrypt(binding(), &secret).await.unwrap();
+    assert_eq!(&read[..], b"hunter2");
+    let keks: Vec<String> = sqlx::query_scalar("SELECT DISTINCT kek_id FROM data_keys")
+        .fetch_all(&target.pool)
+        .await
+        .unwrap();
+    assert_eq!(keks, [new.active_kek_id()]);
+    target.drop_it().await;
+
+    // The keys open only with an owner's key: another fails the restore.
+    let other = age::pq::Identity::generate();
+    let both: backup::Identities =
+        std::sync::Arc::new(vec![Box::new(other), Box::new(key.clone())]);
+    let sealed_for_other = backup::keys::open(
+        &backup::keys::seal(
+            &old,
+            &source.pools.owner,
+            &[age::pq::Identity::generate().to_public().to_string()],
+        )
+        .await
+        .unwrap(),
+        &both,
+    );
+    assert!(sealed_for_other.is_err());
 }
 
 /// Scratch databases test restores left behind.
@@ -651,6 +780,7 @@ async fn test_restores_use_a_scratch_database_and_alert_on_failure() {
         keep_days: None,
         test_restores: false,
         test_schedule: "0 4 * * 0".into(),
+        include_keys: false,
     };
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     backup::set(&mut tx, &ctx, &settings).await.unwrap();
@@ -810,6 +940,7 @@ async fn backs_up_to_a_real_bucket() {
         keep_days: None,
         test_restores: true,
         test_schedule: "0 4 * * 0".into(),
+        include_keys: false,
     };
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     backup::set(&mut tx, &ctx, &settings).await.unwrap();

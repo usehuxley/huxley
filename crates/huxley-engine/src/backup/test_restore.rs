@@ -547,6 +547,7 @@ pub async fn restore_into_scratch(
             files: true,
         },
         earlier,
+        None,
         &say,
     )
     .await;

@@ -282,9 +282,11 @@ async fn owners_set_up_backups_and_back_up_now() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert!(problem.to_string().contains("/testSchedule"), "{problem}");
     on["testSchedule"] = json!("0  5 * * 6");
+    on["includeKeys"] = json!(true);
     let (status, state) = call(&app, &owner, "PUT", "/api/v1/platform/backup", Some(on)).await;
     assert_eq!(status, StatusCode::OK, "{state}");
     assert_eq!(state["settings"]["testSchedule"], "0 5 * * 6");
+    assert_eq!(state["settings"]["includeKeys"], true);
     assert!(state["testNextRunAt"].is_string(), "{state}");
     let (status, test) = call(&app, &owner, "POST", "/api/v1/platform/backup/test", None).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{test}");
@@ -309,6 +311,7 @@ async fn owners_set_up_backups_and_back_up_now() {
             "backup.settings_changed",
             "backup.settings_changed",
             "backup.requested",
+            "backup.keys_inclusion_changed",
             "backup.settings_changed",
             "backup.test_requested"
         ]

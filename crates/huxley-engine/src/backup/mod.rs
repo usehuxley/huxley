@@ -21,6 +21,7 @@
 pub mod archive;
 pub mod dump;
 pub mod incremental;
+pub mod keys;
 pub mod test_restore;
 mod upload;
 
@@ -71,6 +72,7 @@ const FILE_CHUNK: usize = 4 * 1024 * 1024;
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = BackupSettings)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, each its own setting
 pub struct Settings {
     /// Back up on the schedule.
     pub enabled: bool,
@@ -106,6 +108,11 @@ pub struct Settings {
     /// Five-field cron for test restores, in `timezone`.
     #[serde(default = "default_test_schedule")]
     pub test_schedule: String,
+    /// Put every data key in each backup, encrypted to `recipients`, so it
+    /// restores with no key-encryption key of this instance's ([`keys`]).
+    /// Whoever holds one of the private keys can then read every secret.
+    #[serde(default)]
+    pub include_keys: bool,
 }
 
 fn default_test_schedule() -> String {
@@ -299,6 +306,7 @@ type SettingsRow = (
     OffsetDateTime,
     bool,
     String,
+    bool,
 );
 
 async fn read_settings(
@@ -306,7 +314,7 @@ async fn read_settings(
 ) -> EngineResult<(Settings, Option<OffsetDateTime>, OffsetDateTime)> {
     let r: SettingsRow = sqlx::query_as(
         "SELECT enabled, recipients, include_files, full_every, schedule, timezone, keep_count, \
-                keep_days, next_run_at, updated_at, test_enabled, test_schedule \
+                keep_days, next_run_at, updated_at, test_enabled, test_schedule, include_keys \
            FROM system_backup_settings WHERE id",
     )
     .fetch_one(&mut *conn)
@@ -339,6 +347,7 @@ async fn read_settings(
             keep_days: r.7,
             test_restores: r.10,
             test_schedule: r.11,
+            include_keys: r.12,
         },
         r.8,
         r.9,
@@ -616,15 +625,25 @@ pub async fn set(
         .test_restores
         .then(|| next_after(&s.test_schedule, &s.timezone, OffsetDateTime::now_utc()))
         .flatten();
+    if before.include_keys != s.include_keys {
+        audit::record(
+            conn,
+            ctx,
+            AuditRecord::new("backup.keys_inclusion_changed")
+                .details(json!({ "includeKeys": s.include_keys })),
+        )
+        .await?;
+    }
     sqlx::query(
         "UPDATE system_backup_settings SET test_enabled = $1, test_schedule = $2, \
-                test_next_run_at = $3, \
+                test_next_run_at = $3, include_keys = $4, \
                 test_recipient = CASE WHEN $1 THEN test_recipient END, \
                 test_identity = CASE WHEN $1 THEN test_identity END WHERE id",
     )
     .bind(s.test_restores)
     .bind(&s.test_schedule)
     .bind(test_next)
+    .bind(s.include_keys)
     .execute(&mut *conn)
     .await?;
     if !s.test_restores {
@@ -716,6 +735,7 @@ pub async fn set(
             "keepDays": s.keep_days,
             "testRestores": s.test_restores,
             "testSchedule": s.test_schedule,
+            "includeKeys": s.include_keys,
         })),
     )
     .await?;
@@ -974,6 +994,7 @@ pub async fn write_archive(
     files: Option<FilePlan<'_>>,
     name: &str,
     recipients: Vec<String>,
+    sealed_keys: Option<Vec<u8>>,
     out: mpsc::Sender<Result<Bytes, String>>,
 ) -> Result<Written, String> {
     let (piece_tx, piece_rx) = mpsc::channel::<Piece>(4);
@@ -1006,6 +1027,7 @@ pub async fn write_archive(
         storage: files.map_or_default(|f| f.storage.describe().to_owned()),
         name: name.to_owned(),
         kind,
+        keys: sealed_keys.is_some(),
     };
     let produced = async {
         let (manifest, mut summary) = dump::export(owner, &piece_tx, manifest).await?;
@@ -1014,6 +1036,9 @@ pub async fn write_archive(
             let listed = send_files(plan, name, &piece_tx, &mut summary).await?;
             send_index(&piece_tx, &listed).await?;
             index = Some(listed);
+        }
+        if let Some(sealed) = sealed_keys {
+            dump::send_entry(&piece_tx, keys::ENTRY.into(), Bytes::from(sealed)).await?;
         }
         let end = serde_json::to_vec_pretty(&summary).map_err(|e| e.to_string())?;
         dump::send_entry(&piece_tx, archive::END.into(), Bytes::from(end)).await?;
@@ -1193,7 +1218,13 @@ impl Engine {
             storage,
             previous: (kind == Kind::Incremental).then_some(&previous),
         });
-        let writing = write_archive(owner, plan, &name, recipients, out_tx);
+        // The encryption keys, to the owners' keys only (not the test key).
+        let sealed_keys = if settings.include_keys {
+            Some(keys::seal(&self.crypto, owner, &settings.recipients).await?)
+        } else {
+            None
+        };
+        let writing = write_archive(owner, plan, &name, recipients, sealed_keys, out_tx);
         let (written, _, uploaded) =
             tokio::join!(writing, teeing, futures_util::future::join_all(uploading));
         let mut outcome = Outcome {
@@ -1732,6 +1763,12 @@ pub struct Restored {
     pub summary: Summary,
     /// The earlier backups an incremental one's files were read from.
     pub earlier: Vec<String>,
+    /// With the backup's encryption keys adopted ([`keys`]): how many data
+    /// keys were re-wrapped, and how many restored ones the backup had no
+    /// key for (made while it was being written).
+    pub keys: Option<(u64, u64)>,
+    /// The backup's `keys.age`, still sealed.
+    sealed_keys: Option<Vec<u8>>,
 }
 
 /// The private keys a restore decrypts with, shared by the archives of a
@@ -1754,6 +1791,7 @@ pub type Earlier<'a, 'f> = &'a (dyn Fn(String) -> Opening<'f> + Sync);
 /// read from the earlier backups it names, opened with `earlier`. The
 /// database part commits only once every archive has been read to its
 /// end. `say` hears progress.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // a restore's parts
 pub async fn restore(
     owner: &PgPool,
     storage: Option<&Storage>,
@@ -1761,6 +1799,7 @@ pub async fn restore(
     identities: Identities,
     options: RestoreOptions,
     earlier: Option<Earlier<'_, '_>>,
+    adopt: Option<&huxley_crypto::Crypto>,
     say: &(dyn Fn(String) + Sync),
 ) -> Result<Restored, String> {
     let (tx, mut rx) = mpsc::channel::<Piece>(8);
@@ -1789,7 +1828,7 @@ pub async fn restore(
         let outcome = match earlier {
             Some(open) => {
                 let files = storage.filter(|_| options.files);
-                read_earlier(files, wanted, identities, open, say).await
+                read_earlier(files, wanted, identities.clone(), open, say).await
             }
             None if !options.files || storage.is_none() => Ok((0, 0, Vec::new())),
             None => Err(format!(
@@ -1817,6 +1856,29 @@ pub async fn restore(
         restored.summary.files,
         restored.summary.file_bytes
     ));
+    // The backup's encryption keys, re-wrapped with this instance's KEK.
+    if let (Some(crypto), Some(sealed)) = (adopt, restored.sealed_keys.take()) {
+        let adopted = match keys::open(&sealed, &identities) {
+            Ok(found) => crypto
+                .adopt_keys(loader.conn(), &found)
+                .await
+                .map_err(|e| format!("adopting the backup's encryption keys: {e}")),
+            Err(e) => Err(e),
+        };
+        match adopted {
+            Ok(counts) => {
+                say(format!(
+                    "Adopted {} encryption keys from the backup ({} without one).",
+                    counts.0, counts.1
+                ));
+                restored.keys = Some(counts);
+            }
+            Err(e) => {
+                loader.abandon().await;
+                return Err(e);
+            }
+        }
+    }
     // The restored instance's next backup starts a chain of its own.
     if let Err(e) = sqlx::query("DELETE FROM system_backup_files")
         .execute(loader.conn())
@@ -1944,6 +2006,7 @@ async fn restore_from(
         let mut summary = Summary::default();
         let mut end: Option<Summary> = None;
         let mut index: Vec<Indexed> = Vec::new();
+        let mut sealed_keys: Option<Vec<u8>> = None;
         loop {
             let piece = match pending.take() {
                 Some(p) => Some(p),
@@ -1973,6 +2036,8 @@ async fn restore_from(
                 for line in part.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
                     index.push(serde_json::from_slice(line).map_err(|e| format!("{path}: {e}"))?);
                 }
+            } else if path == keys::ENTRY {
+                sealed_keys = Some(whole(rx, size).await?);
             } else if path == archive::END {
                 end = Some(
                     serde_json::from_slice(&whole(rx, size).await?)
@@ -1985,10 +2050,10 @@ async fn restore_from(
         let Some(end) = end else {
             return Err("the archive ended early: it has no end".into());
         };
-        Ok((end, summary, index))
+        Ok((end, summary, index, sealed_keys))
     }
     .await;
-    let (end, files, index) = match outcome {
+    let (end, files, index, sealed_keys) = match outcome {
         Ok(o) => o,
         Err(e) => {
             loader.abandon().await;
@@ -2021,6 +2086,8 @@ async fn restore_from(
             manifest,
             summary,
             earlier: Vec::new(),
+            keys: None,
+            sealed_keys,
         },
         index,
     ))

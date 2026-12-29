@@ -77,12 +77,20 @@ age -d -i huxley-backup-key.txt huxley-backup-20261224T020000Z.tar.gz.age | tar 
 
 | Included | Not included: keep these yourself |
 |---|---|
-| Every table, from one consistent snapshot | The **key-encryption key** (`crypto.kek`, `secrets/kek`, or your key service) |
+| Every table, from one consistent snapshot | The **key-encryption key** (`crypto.kek`, `secrets/kek`, or your key service), unless you include the encryption keys |
 | Dataset tables and their rows | `huxley.toml`, the environment, `.env`, Kubernetes Secrets |
 | Stored files (unless turned off): all of them, or the changed ones and an index of where the rest are | PostgreSQL logins: the datasets console's and the agent gateway's |
 | | The backups' private keys |
 
-Without the key-encryption key, connection credentials, vault entries and other encrypted fields restore but can't be read, ever. Keep it apart from the backups.
+Without the key-encryption key, connection credentials, vault entries and other encrypted fields restore but can't be read, ever. Keep it apart from the backups, or include the encryption keys.
+
+### Include the encryption keys (optional)
+
+Huxley encrypts secrets with data keys, and the data keys with the key-encryption key (KEK). Normally a backup has the data keys only as the KEK wrapped them, so restoring needs the same KEK. With **Include Encryption Keys** on (off by default), each backup also carries every data key, encrypted a second time to your backup public keys (`keys.age` inside the archive). A restore with one of the private keys then re-wraps them with the restoring instance's own KEK, so the backup restores on an instance with a different KEK or key service, or after the old KEK is lost.
+
+**The trade-off:** whoever holds one of the backups' private keys can read every secret in the backups (connection credentials, vault entries, everything encrypted), with nothing else. With the option off they would also need the KEK. Turn it on only if you keep the private keys as carefully as you would the KEK. Turning it on or off is audited (`backup.keys_inclusion_changed`). The keys aren't encrypted to the [test restore](#test-restores) key, so test restores never read them.
+
+`huxley backup restore` adopts the keys when the backup has them and a KEK is configured; it prints how many it adopted. A data key made while the backup was being written (a new provider organization at that moment) may be missing; the restore says how many.
 
 ### When a backup fails
 
@@ -96,7 +104,7 @@ A backup that was running when its server stopped is marked failed (**interrupte
 
 ### Restore a built-in backup
 
-Use the same Huxley version the backup came from, or a newer one. On the machine you restore from, Huxley's configuration points at the **new, empty database** and the file storage to restore into, with the **same key-encryption key**.
+Use the same Huxley version the backup came from, or a newer one. On the machine you restore from, Huxley's configuration points at the **new, empty database** and the file storage to restore into, with the **same key-encryption key** (or any key-encryption key, if the backup [includes the encryption keys](#include-the-encryption-keys-optional)).
 
 1. **New PostgreSQL server only:** create Huxley's roles with `huxley admin prepare-restore`.
 2. **Restore** from the bucket (credentials from the usual environment variables: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_ENDPOINT` for S3; `AZURE_STORAGE_ACCOUNT_NAME` and `AZURE_STORAGE_ACCOUNT_KEY` for Azure), or from a file you downloaded:

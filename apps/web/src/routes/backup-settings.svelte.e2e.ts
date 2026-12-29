@@ -77,6 +77,8 @@ test('owners set up backups and back up now', async ({ page }) => {
 	await page.getByLabel('Time', { exact: true }).fill('01:30');
 	await page.getByLabel('Keep Backups').fill('7');
 	await page.getByLabel('Back Up on Schedule').check();
+	await expect(page.getByLabel('Include Encryption Keys')).not.toBeChecked();
+	await page.getByLabel('Include Encryption Keys').check();
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 	await expect(page.getByText(/Next backup/)).toBeVisible();
@@ -91,6 +93,7 @@ test('owners set up backups and back up now', async ({ page }) => {
 		page.getByRole('group', { name: 'Destination 2' }).getByLabel('Folder', { exact: true })
 	).toHaveValue('e2e-copy/');
 	await expect(page.getByLabel('All Files Every')).toHaveValue('3');
+	await expect(page.getByLabel('Include Encryption Keys')).toBeChecked();
 
 	await page.getByRole('button', { name: 'Back Up Now' }).click();
 	await expect(page.getByText(/Backup queued/)).toBeVisible();
