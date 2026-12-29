@@ -8,7 +8,8 @@
 # Linux only, and rootless: it runs in a user namespace of its own, so it
 # needs unprivileged user namespaces (on Ubuntu 24.04 and later, first
 # `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`), plus
-# iproute2, util-linux and python3, and for SNMP snmpsim (`pip install
+# iproute2, util-linux, openssl (a certificate for the HTTPS hosts) and
+# python3, and for SNMP snmpsim (`pip install
 # snmpsim cryptography`; set SNMPSIM to its snmpsim-command-responder if
 # it isn't on the PATH, and HUXLEY_DISCOVERY_LAB_SNMP_REQUIRED=1 to fail
 # without it). CI runs it (ci.yml). The LAN, 10.157.0.0/24 and fd57::/64
@@ -21,6 +22,11 @@
 #   10.157.0.12   answers ping and ARP only
 #   10.157.0.13   a switch over SNMP v2c and v3 (snmpsim, lab-switch.snmprec)
 #   10.157.0.14   the same switch over SNMP v3 only (SHA-256, AES-128)
+#   10.157.0.15   an HTTPS server on 443 (self-signed: "LabTLS", "Lab TLS")
+#   10.157.0.16   HTTP on 80 redirecting to HTTPS on 8443, which redirects
+#                 to /login ("Lab Login"): both followed
+#   10.157.0.17   HTTP on 80 redirecting to 10.157.0.200: not followed, so
+#                 its own title ("Lab Moved")
 #   fd57::13      the same switch over IPv6 only (no IPv4 address)
 #   10.157.0.20   mDNS, SSDP and NetBIOS services (discovery-lab-services.py)
 #   10.157.0.200  a web server and the same services, outside the job's
@@ -90,6 +96,9 @@ host web 10
 host ssh 11
 host ping 12
 host svc 20
+host tls 15
+host redir 16
+host away 17
 host outside 200
 snmp_expect=""
 if [ -n "${SNMPSIM_BIN:-}" ]; then
@@ -134,6 +143,17 @@ for h in web outside; do
     nsenter -t "${pids[$h]}" -n python3 -m http.server 80 --bind 0.0.0.0 --directory "$empty" >/dev/null 2>&1 &
     children+=("$!")
 done
+cert=$(mktemp)
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+    -subj /CN=lab-device -keyout "$cert" -out "$cert" 2>/dev/null
+web() { # host port cert-or-plain server route...
+    nsenter -t "${pids[$1]}" -n python3 scripts/discovery-lab-web.py "$net.${2%%:*}" "${2#*:}" "${@:3}" &
+    children+=("$!")
+}
+web tls 15:443 "$cert" LabTLS "/=Lab TLS"
+web redir 16:80 plain LabRedirect "/>https://$net.16:8443/"
+web redir 16:8443 "$cert" LabLogin "/>login" "/login=Lab Login"
+web away 17:80 plain LabAway "/>http://$net.200/"
 nsenter -t "${pids[ssh]}" -n python3 -c '
 import socket
 s = socket.socket()
@@ -154,8 +174,9 @@ sleep 3
 
 echo "== scanning $net.0/25 and $net6:/120 from $net.1 and $net6:1"
 HUXLEY_DISCOVERY_LAB_NETS="$net.0/25,$net6:/120" \
-HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10^Directory listing for /,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1,![$net6:1]$snmp_expect" \
+HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10^Directory listing for /,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.15:443,$net.15=LabTLS,$net.15^Lab TLS,$net.16^Lab Login,$net.16=LabLogin,$net.17^Lab Moved,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1,![$net6:1]$snmp_expect" \
     "$binary" scan::tests::lab --ignored --exact --nocapture --test-threads=1
 rmdir "$empty"
+rm -f "$cert"
 [ -n "${data:-}" ] && rm -rf "$data"
 echo "== the lab passed"

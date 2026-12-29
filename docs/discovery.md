@@ -218,7 +218,7 @@ A **profile** says what to scan for a client, usually at one of its sites. They'
 |---|---|
 | **Ranges** | Up to 64 networks to scan, such as `192.168.10.0/24`. **Exclude** lists networks inside them to leave alone. |
 | **Methods** | Neighbour tables, the ARP nudge, ping, TCP ports, mDNS (Bonjour) services, SSDP (UPnP) devices and NetBIOS names (all by default; the last three ask only on the collector's own subnets), and SNMP (see [SNMP](#snmp)). |
-| **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports. |
+| **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports, over HTTP or HTTPS. It follows redirects on the same address only ([what the scan does](agents.md#network-discovery-from-a-device)). |
 | **Rate** | Probes a second, 1 to 1000 (default 25). The device's own limit may be lower. |
 | **Longest run** | 30 seconds to a day (default 15 minutes). |
 | **Collectors** | Up to 8 of the client's own agent devices, in order. |

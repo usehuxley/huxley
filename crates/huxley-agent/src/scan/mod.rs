@@ -534,6 +534,7 @@ async fn tcp_sweep(
     let slots = Arc::new(tokio::sync::Semaphore::new(
         usize::try_from(job.max_concurrency.max(1)).unwrap_or(1),
     ));
+    let web = Arc::new(probe::Web::new(&job.tcp_ports));
     let mut tasks = tokio::task::JoinSet::new();
     for ip in targets.iter().copied() {
         let known = found
@@ -552,7 +553,8 @@ async fn tcp_sweep(
         let Ok(permit) = slots.clone().acquire_owned().await else {
             return;
         };
-        let (found, limiter, http_head) = (found.clone(), limiter.clone(), job.http_head);
+        let (found, limiter, web, http_head) =
+            (found.clone(), limiter.clone(), web.clone(), job.http_head);
         tasks.spawn(async move {
             let _permit = permit;
             let mut alive = known;
@@ -565,13 +567,10 @@ async fn tcp_sweep(
                 match result {
                     probe::Port::Open => {
                         alive = true;
-                        let page = if http_head && probe::HTTP_PORTS.contains(port) {
-                            if let Some(stream) = stream {
-                                limiter.take().await;
-                                probe::http_page(stream, ip).await
-                            } else {
-                                None
-                            }
+                        let scheme = probe::Scheme::of_port(*port).filter(|_| http_head);
+                        let page = if let (Some(scheme), Some(stream)) = (scheme, stream) {
+                            limiter.take().await;
+                            web.page(stream, scheme, ip, *port, &limiter).await
                         } else {
                             None
                         };
@@ -580,8 +579,12 @@ async fn tcp_sweep(
                                 s.open.insert(*port);
                                 if let Some(page) = page
                                     && (page.server.is_some() || page.title.is_some())
+                                    // The first page, or the first with a title.
+                                    && s.page.as_ref().is_none_or(|(_, p)| {
+                                        p.title.is_none() && page.title.is_some()
+                                    })
                                 {
-                                    s.page.get_or_insert((*port, page));
+                                    s.page = Some((*port, page));
                                 }
                             });
                         }
@@ -992,7 +995,7 @@ mod tests {
                 refused_ranges: vec![],
                 allow_public: false,
                 methods: METHODS.iter().map(|m| m.as_str().to_owned()).collect(),
-                tcp_ports: vec![22, 80, 443, 8080],
+                tcp_ports: vec![22, 80, 443, 8080, 8443],
                 http_head: true,
                 rate_pps: 200,
                 max_duration_secs: 120,

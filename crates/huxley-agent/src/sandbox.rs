@@ -309,4 +309,44 @@ mod tests {
         .join()
         .unwrap();
     }
+
+    /// HTTPS page titles (sc-409) work in the scan process's sandbox:
+    /// rustls reads no files (no root store) and opens IP sockets only.
+    #[test]
+    fn https_titles_work_in_the_scan_sandbox() {
+        let port = crate::scan::probe::tests::server(Some(rustls::ALL_VERSIONS), |_| {
+            "HTTP/1.1 200 OK\r\n\r\n<title>Sandboxed</title>".to_owned()
+        });
+        let program = super::scan_filter().unwrap();
+        let title = std::thread::spawn(move || {
+            seccompiler::apply_filter(&program).unwrap();
+            super::landlock_files_proc_net();
+            // Files are refused here now, where Landlock is enforced.
+            let files_refused = std::fs::read("/etc/hostname").is_err();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let title = runtime.block_on(async {
+                use crate::scan::probe;
+                let ip = "127.0.0.1".parse().unwrap();
+                let (_, stream) = probe::tcp(ip, port).await;
+                let limiter = crate::scan::rate::Limiter::new(
+                    100,
+                    Box::new(crate::scan::rate::SystemClock::default()),
+                );
+                probe::Web::new(&[])
+                    .page(stream.unwrap(), probe::Scheme::Https, ip, port, &limiter)
+                    .await
+                    .and_then(|p| p.title)
+            });
+            if !files_refused {
+                eprintln!("no Landlock file rules here: only seccomp was checked");
+            }
+            title
+        })
+        .join()
+        .unwrap();
+        assert_eq!(title.as_deref(), Some("Sandboxed"));
+    }
 }
