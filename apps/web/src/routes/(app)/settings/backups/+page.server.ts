@@ -58,6 +58,7 @@ export const actions: Actions = {
 				keepCount: Number(text('keepCount')),
 				keepDays: keepDays ? Number(keepDays) : null,
 				testRestores: form.has('testRestores'),
+				includeKeys: form.has('includeKeys'),
 				testSchedule: text('testSchedule') || '0 4 * * 0'
 			}
 		});

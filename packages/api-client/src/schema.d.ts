@@ -23913,6 +23913,12 @@ export interface components {
 			 */
 			includeFiles: boolean;
 			/**
+			 * @description Put every data key in each backup, encrypted to `recipients`, so it
+			 *     restores with no key-encryption key of this instance's ([`keys`]).
+			 *     Whoever holds one of the private keys can then read every secret.
+			 */
+			includeKeys?: boolean;
+			/**
 			 * Format: int32
 			 * @description Keep this many backups.
 			 */

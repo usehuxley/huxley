@@ -244,6 +244,13 @@ async fn restore(
         })
     };
     let earlier: Option<backup::Earlier<'_, '_>> = (source != "-").then_some(&earlier);
+    // A backup with its encryption keys: they're re-wrapped with this
+    // instance's key-encryption key.
+    let crypto = config
+        .crypto
+        .key_ring()
+        .ok()
+        .map(|ring| huxley_crypto::Crypto::new(owner.clone(), ring));
     let restored = backup::restore(
         &owner,
         storage.as_ref(),
@@ -251,6 +258,7 @@ async fn restore(
         identities,
         options,
         earlier,
+        crypto.as_ref(),
         &say,
     )
     .await
@@ -266,6 +274,22 @@ async fn restore(
         println!(
             "It's incremental: files also came from {}.",
             restored.earlier.join(", ")
+        );
+    }
+    if let Some((adopted, missing)) = restored.keys {
+        println!(
+            "Its {adopted} encryption keys now use this instance's key-encryption key{}.",
+            if missing > 0 {
+                format!(
+                    " ({missing} restored keys weren't in the backup: what they encrypt can't be read)"
+                )
+            } else {
+                String::new()
+            }
+        );
+    } else if restored.manifest.keys {
+        println!(
+            "It has its encryption keys, but no key-encryption key is configured here to adopt them."
         );
     }
     println!(

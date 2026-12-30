@@ -63012,6 +63012,10 @@
 						"type": "boolean",
 						"description": "Back up stored files (attachments, receipts, inbound email, large\nworkflow data) too."
 					},
+					"includeKeys": {
+						"type": "boolean",
+						"description": "Put every data key in each backup, encrypted to `recipients`, so it\nrestores with no key-encryption key of this instance's ([`keys`]).\nWhoever holds one of the private keys can then read every secret."
+					},
 					"keepCount": {
 						"type": "integer",
 						"format": "int32",

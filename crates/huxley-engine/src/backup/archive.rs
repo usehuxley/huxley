@@ -73,6 +73,9 @@ pub struct Manifest {
     /// `full`, or `incremental`: only changed files are in it (format 2).
     #[serde(default)]
     pub kind: super::incremental::Kind,
+    /// Whether the data keys are in it (`keys.age`, sc-328).
+    #[serde(default)]
+    pub keys: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -195,6 +195,22 @@ impl Binding<'_> {
     }
 }
 
+/// A data key, unwrapped: secret.
+pub struct ExportedKey {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub key: Zeroizing<Vec<u8>>,
+}
+
+impl std::fmt::Debug for ExportedKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExportedKey")
+            .field("id", &self.id)
+            .field("org_id", &self.org_id)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Default)]
 struct Cache {
     /// Unwrapped DEKs by id. Small: one or a few per provider org.
@@ -336,6 +352,76 @@ impl Crypto {
         }
         tx.commit().await?;
         Ok(count)
+    }
+
+    /// The active KEK's id.
+    pub fn active_kek_id(&self) -> &str {
+        self.ring.active_id()
+    }
+
+    /// Every data key, unwrapped, to travel inside an encrypted backup
+    /// (sc-328, "Include Encryption Keys"). `conn` reads `data_keys` (system
+    /// scope, or the database owner).
+    pub async fn export_keys(
+        &self,
+        conn: &mut sqlx::PgConnection,
+    ) -> CryptoResult<Vec<ExportedKey>> {
+        let rows: Vec<DataKeyRow> =
+            sqlx::query_as("SELECT id, org_id, kek_id, wrapped_key FROM data_keys ORDER BY id")
+                .fetch_all(&mut *conn)
+                .await?;
+        let mut keys = Vec::with_capacity(rows.len());
+        for row in rows {
+            let key = self
+                .ring
+                .unwrap(&row.kek_id, row.id, row.org_id, &row.wrapped_key)
+                .await?;
+            keys.push(ExportedKey {
+                id: row.id,
+                org_id: row.org_id,
+                key,
+            });
+        }
+        Ok(keys)
+    }
+
+    /// Wraps `keys` (from [`Crypto::export_keys`], restored from a backup)
+    /// with this instance's active KEK, in place of the restored rows'
+    /// wrapping: the restored data reads here with no KEK of the old
+    /// instance's. Returns how many rows were adopted and how many data keys
+    /// in `conn`'s database the backup had no key for.
+    pub async fn adopt_keys(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        keys: &[ExportedKey],
+    ) -> CryptoResult<(u64, u64)> {
+        let mut adopted = 0;
+        for k in keys {
+            if k.key.len() != KEY_LEN {
+                return Err(CryptoError::Decrypt);
+            }
+            let (kek_id, wrapped) = self.ring.wrap(k.id, k.org_id, &k.key).await?;
+            adopted += sqlx::query(
+                "UPDATE data_keys SET kek_id = $3, wrapped_key = $4, rewrapped_at = now() \
+                  WHERE id = $1 AND org_id = $2",
+            )
+            .bind(k.id)
+            .bind(k.org_id)
+            .bind(kek_id)
+            .bind(wrapped)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected();
+        }
+        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM data_keys")
+            .fetch_one(&mut *conn)
+            .await?;
+        self.cache.lock().expect("cache lock").keys.clear();
+        self.cache.lock().expect("cache lock").active.clear();
+        Ok((
+            adopted,
+            u64::try_from(total).unwrap_or(0).saturating_sub(adopted),
+        ))
     }
 
     async fn key_by_id(&self, dek_id: Uuid) -> CryptoResult<Arc<AeadKey>> {
