@@ -11,7 +11,7 @@ The SDK is staged on npm only by the **Publish SDK** workflow, and goes live whe
   - `scripts/lint-package.sh`: [publint](https://publint.dev), [arethetypeswrong](https://arethetypeswrong.github.io) (ESM-only profile), no tests, fixtures, configs or env files, every source map's sources packed, under 1 MB;
   - checks the packed `package.json` isn't private and has no `workspace:` ranges;
   - `scripts/smoke-test.sh`: installs the tarball into a project outside the repository, type-checks a workflow against the published types, builds it with `huxley-sdk` and imports the package from JavaScript;
-  - `npm stage publish --dry-run` on the tarball and `pnpm publish --dry-run`.
+  - `npm publish --dry-run` on the tarball and `pnpm publish --dry-run`.
 
 ## Versions
 
@@ -20,7 +20,7 @@ Independent semver, starting at 0.1.0 (see [Versions](../../docs/sdk.md#versions
 ## Publishing a version
 
 1. Merge the version bump to `main`.
-2. Dry run: **Actions → Publish SDK → Run workflow**, branch `main`, **version** set to the version in `package.json`, **dry run** left ticked. It builds, tests, lints and packs the package and shows the tarball listing and the `stage publish --dry-run` output. Nothing is staged. (Dry runs also work from other branches.)
+2. Dry run: **Actions → Publish SDK → Run workflow**, branch `main`, **version** set to the version in `package.json`, **dry run** left ticked. It builds, tests, lints and packs the package and shows the tarball listing and the `publish --dry-run` output. Nothing is staged. (Dry runs also work from other branches.)
 3. Stage: run it again with **dry run** unticked. The `publish` job runs only on `main`, waits for a reviewer on the `npm` environment, then stages the tarball the first job tested with `npm stage publish`, with provenance. A staged version isn't public, and its version number is taken.
 4. Approve: on npmjs.com, **@usehuxley/sdk → Staged Packages → Approve**, or `npm stage list @usehuxley/sdk` and `npm stage approve <stage-id>`. Both ask for 2FA. The version goes live with the dist-tag it was staged with. To drop a staged version instead, use **Reject** or `npm stage reject <stage-id>`. The tag can't be changed on a staged version: reject it and stage it again.
 

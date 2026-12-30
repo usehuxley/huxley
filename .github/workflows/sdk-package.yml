@@ -65,9 +65,9 @@ jobs:
         run: sh scripts/lint-package.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
       - name: Install and use it outside the repo
         run: sh packages/sdk/scripts/smoke-test.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
-      - name: npm stage publish --dry-run (the tarball)
+      - name: npm publish --dry-run (the tarball)
         working-directory: ${{ runner.temp }}/sdk
-        run: npm stage publish ./usehuxley-sdk-*.tgz --dry-run --access public
+        run: npm publish ./usehuxley-sdk-*.tgz --dry-run --access public
       # Scripts off: prepublishOnly refuses any publish outside sdk-publish.yml,
       # and dist/ is already built by the pack above.
       - name: pnpm publish --dry-run
