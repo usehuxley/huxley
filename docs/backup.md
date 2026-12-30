@@ -132,6 +132,25 @@ docker compose run --rm --no-deps -v "$PWD/huxley-backup-key.txt:/key.txt:ro" \
 
 `huxley backup now` makes a backup from the command line with the saved settings, and waits for it.
 
+### Restore from the setup wizard
+
+A new instance can become the one in a backup from its first-run wizard, without the command line. Restoring is never offered under Settings: on an instance in use, restore with `huxley backup restore`.
+
+1. Install Huxley as usual, with an empty database, and run `huxley admin bootstrap` (see [Installation](installation.md)).
+2. Sign in with the password it printed, add a passkey and choose your own password (the wizard's first two steps).
+3. On **Start**, fill in **Restore From Backup**:
+   - **Storage**: **S3 or S3-Compatible** or **Azure Blob Storage**.
+   - **Backup URL**: the newest backup, such as `s3://acme-backups/huxley-backups/huxley-backup-20261224T020000Z.tar.gz.age`. For an incremental backup, the earlier ones are read from the same folder.
+   - The bucket's credentials: **Access Key ID**, **Secret Access Key**, **Region** and **Endpoint** (empty for AWS), or the Azure **Account Name** and **Account Key**. Left empty, the server's own environment is used (an instance role, for example).
+   - **Private Key**: the backup's `AGE-SECRET-KEY-…`. It's used for this restore only and isn't stored.
+   - **Restore Stored Files** (on by default), and tick **Replace everything here with the backup**.
+4. Click **Restore From Backup**. The page shows how it goes. Huxley first restores the backup into a scratch database to check it, so a wrong key, a missing earlier backup or a backup from a newer Huxley changes nothing. Then it empties this instance's database, restores the backup into it (adopting the backup's [encryption keys](#include-the-encryption-keys-optional) if it has them), and migrates it to this version.
+5. When it's done, the account you made in step 2 is gone with the rest of the new instance: sign in with an account from the backup. Restart Huxley's server processes so nothing remembers the new instance (cached settings, for example).
+
+Who can do it: only the root owner of an instance whose setup isn't complete, which means whoever has the one-time password `huxley admin bootstrap` printed on the server, and has added a passkey and their own password. Reaching the wizard isn't enough. It also needs the backup's private key, which the server never has. Without the backup's encryption keys, this server needs the old instance's key-encryption key configured, as for `huxley backup restore`. The API server connects as the database owner for it (the login migrations use); if it can't, the wizard says to use the command line.
+
+If the restore fails after the check (rare: the bucket went away halfway, say), the database is left empty: restart Huxley, which migrates it, and run `huxley admin bootstrap` again.
+
 ## Back up Huxley yourself
 
 ### The database

@@ -52,7 +52,7 @@ async fn load_state(state: &AppState) -> ApiResult<SetupState> {
 }
 
 /// A root owner, while setup is still open.
-async fn owner_during_setup(state: &AppState, authed: &Authed) -> ApiResult<SetupState> {
+pub(crate) async fn owner_during_setup(state: &AppState, authed: &Authed) -> ApiResult<SetupState> {
     if !authed.principal.is_owner() {
         return Err(ApiError::forbidden());
     }

@@ -17044,6 +17044,47 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/setup/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** How the wizard's restore is going (the root owner, during setup). */
+		get: operations['get_setup_restore'];
+		put?: never;
+		/**
+		 * Starts making this new instance the one in a backup. Only the root
+		 *     owner, with their passkey and own password, while setup isn't complete.
+		 */
+		post: operations['start_setup_restore'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/setup/restore/state': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Whether a wizard restore is running or done, without its details: after
+		 *     one succeeds, the session that started it is gone.
+		 */
+		get: operations['get_setup_restore_state'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/sign/envelopes': {
 		parameters: {
 			query?: never;
@@ -39014,6 +39055,44 @@ export interface components {
 			 *     every other module is turned off.
 			 */
 			enabled: string[];
+		};
+		/** @description How a restore from the wizard is going, in this process. */
+		SetupRestoreProgress: {
+			error?: string | null;
+			/** @description What it's done so far, a line each. */
+			lines: string[];
+			/** @description `idle`, `running`, `succeeded` or `failed`. */
+			status: string;
+		};
+		/** @description Where the backup is, and the key that opens it. */
+		SetupRestoreRequest: {
+			/**
+			 * @description S3: access key id, secret, region, and endpoint (for S3-compatible
+			 *     storage). Empty: from the server's environment.
+			 */
+			accessKeyId?: string;
+			/** Format: password */
+			accountKey?: string;
+			/** @description Azure: the storage account and its key. */
+			accountName?: string;
+			endpoint?: string;
+			/** @description Restore the stored files too (default on). */
+			includeFiles?: boolean;
+			/**
+			 * Format: password
+			 * @description The age private key (`AGE-SECRET-KEY-…`), one a line. Kept in
+			 *     memory for the restore only.
+			 */
+			privateKey: string;
+			region?: string;
+			/** Format: password */
+			secretAccessKey?: string;
+			/**
+			 * @description `s3://bucket/folder/huxley-backup-….tar.gz.age` or
+			 *     `az://container/folder/…`. For an incremental backup, the earlier
+			 *     ones are read from the same folder.
+			 */
+			url: string;
 		};
 		/** @description Where first-run setup is. */
 		SetupState: {
@@ -76003,6 +76082,91 @@ export interface operations {
 				};
 				content: {
 					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_setup_restore: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SetupRestoreProgress'];
+				};
+			};
+		};
+	};
+	start_setup_restore: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetupRestoreRequest'];
+			};
+		};
+		responses: {
+			202: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SetupRestoreProgress'];
+				};
+			};
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/problem+json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_setup_restore_state: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SetupRestoreProgress'];
 				};
 			};
 		};

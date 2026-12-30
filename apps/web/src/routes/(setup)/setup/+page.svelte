@@ -2,6 +2,7 @@
 	import { type SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
 	import { onMount } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
 	import { Badge, Button, Field, HuxleyMark, Input, Switch } from '@usehuxley/ui';
 	import { createPasskey, isCancelled, passkeysSupported, postJson } from '#lib/passkey.ts';
 	import EmailSettingsForm from '#lib/email/EmailSettingsForm.svelte';
@@ -14,6 +15,7 @@
 	const LABELS: Record<string, string> = {
 		passkey: 'Passkey',
 		account: 'Your account',
+		start: 'Start',
 		company: 'Company',
 		email: 'Email',
 		modules: 'Modules',
@@ -38,6 +40,24 @@
 	let emailResult = $derived(form && 'email' in form ? (form.email as EmailFormResult) : undefined);
 	let failed = $derived(form && 'failed' in form ? (form.failed as string[]) : []);
 	let at = $derived(data.step === 'finish' ? data.steps.length : data.steps.indexOf(data.step));
+
+	/** Restore From Backup (sc-328): what was typed, kept after an error. */
+	let restoreValues = $derived(
+		form && 'restoreValues' in form ? (form.restoreValues as Record<string, string>) : {}
+	);
+	const restoreValue = (key: string) => restoreValues[key] ?? '';
+	// svelte-ignore state_referenced_locally
+	let restoreProvider = $state(
+		form && 'restoreValues' in form
+			? String((form.restoreValues as Record<string, string>).provider || 's3')
+			: 's3'
+	);
+	// While a restore runs, look again every few seconds.
+	$effect(() => {
+		if (data.step !== 'start' || !('restore' in data) || data.restore?.status !== 'running') return;
+		const timer = setInterval(() => void invalidateAll(), 3000);
+		return () => clearInterval(timer);
+	});
 	let byKey = $derived(new Map((data.modules ?? []).map((m) => [m.key, m])));
 
 	/** Modules picked in the form, so dependencies can be shown as they're chosen. */
@@ -331,6 +351,131 @@
 						<Button type="submit" disabled={busy}>Continue</Button>
 					</div>
 				</form>
+			{:else if data.step === 'start'}
+				{@const restore = 'restore' in data ? data.restore : null}
+				{#if restore && restore.status !== 'idle'}
+					<h2 class="text-lg font-semibold text-fg">Restore From Backup</h2>
+					<ul aria-label="Restore progress" class="mt-3 flex flex-col gap-1 text-sm text-fg-muted">
+						{#each restore.lines as line, i (i)}
+							<li>{line}</li>
+						{/each}
+					</ul>
+					{#if restore.status === 'running'}
+						<p class="mt-3 text-sm text-fg">
+							<Badge tone="info">Restoring</Badge> This can take a while for a big backup. Keep this page
+							open; it updates by itself.
+						</p>
+					{:else if restore.status === 'failed'}
+						<p role="alert" class="mt-3 text-sm text-danger">{restore.error}</p>
+						<div class="mt-4 flex justify-end">
+							<Button href="?step=company" variant="secondary">Start New Instead</Button>
+						</div>
+					{/if}
+				{:else}
+					<h2 class="text-lg font-semibold text-fg">Restore or Start New</h2>
+					<p class="mt-1 mb-4 text-sm text-fg-muted">
+						Start a new Huxley, or make this one the Huxley in a backup made with Settings →
+						Backups.
+					</p>
+					<div class="mb-6 flex justify-end">
+						<Button href="?step=company">Start New</Button>
+					</div>
+					<form
+						method="POST"
+						action="?/restore"
+						use:enhance={pending}
+						class="flex flex-col gap-4 border-t border-border pt-4"
+						aria-label="Restore From Backup"
+					>
+						<h3 class="text-base font-semibold text-fg">Restore From Backup</h3>
+						<p class="text-sm text-fg-muted">
+							Everything here, including the account you just made, is replaced by what's in the
+							backup. Afterwards you sign in with an account from the backup. Huxley first restores
+							the backup into a scratch database to check it, so a wrong key or a missing file
+							changes nothing. If the backup doesn't include its encryption keys, this server needs
+							the old instance's key-encryption key.
+						</p>
+						<Field label="Storage" for="restore-provider">
+							<select
+								id="restore-provider"
+								name="provider"
+								bind:value={restoreProvider}
+								class="rounded-control border border-border bg-surface px-3 py-2 text-sm"
+							>
+								<option value="s3">S3 or S3-Compatible</option>
+								<option value="azure">Azure Blob Storage</option>
+							</select>
+						</Field>
+						<Field
+							label="Backup URL"
+							for="restore-url"
+							error={errors.url}
+							hint={restoreProvider === 'azure'
+								? 'az://container/huxley-backups/huxley-backup-….tar.gz.age'
+								: 's3://bucket/huxley-backups/huxley-backup-….tar.gz.age'}
+							required
+						>
+							<Input id="restore-url" name="url" required value={restoreValue('url')} />
+						</Field>
+						{#if restoreProvider === 'azure'}
+							<Field label="Account Name" for="restore-account">
+								<Input
+									id="restore-account"
+									name="accountName"
+									value={restoreValue('accountName')}
+								/>
+							</Field>
+							<Field label="Account Key" for="restore-account-key">
+								<Input id="restore-account-key" name="accountKey" type="password" />
+							</Field>
+						{:else}
+							<Field label="Access Key ID" for="restore-key-id">
+								<Input id="restore-key-id" name="accessKeyId" value={restoreValue('accessKeyId')} />
+							</Field>
+							<Field label="Secret Access Key" for="restore-secret">
+								<Input id="restore-secret" name="secretAccessKey" type="password" />
+							</Field>
+							<Field label="Region" for="restore-region" hint="Such as eu-central-1">
+								<Input id="restore-region" name="region" value={restoreValue('region')} />
+							</Field>
+							<Field label="Endpoint" for="restore-endpoint" hint="Empty for AWS">
+								<Input id="restore-endpoint" name="endpoint" value={restoreValue('endpoint')} />
+							</Field>
+						{/if}
+						<Field
+							label="Private Key"
+							for="restore-identity"
+							error={errors.privateKey}
+							hint="The backup's AGE-SECRET-KEY-…, from the key file you keep offline. It's used for this restore only."
+							required
+						>
+							<textarea
+								id="restore-identity"
+								name="privateKey"
+								required
+								rows="3"
+								autocomplete="off"
+								spellcheck="false"
+								class="rounded-control border border-border bg-surface px-3 py-2 font-mono text-xs"
+							></textarea>
+						</Field>
+						<label class="flex items-center gap-2 text-sm">
+							<input type="checkbox" name="includeFiles" checked />
+							Restore Stored Files
+						</label>
+						<label class="flex items-center gap-2 text-sm">
+							<input type="checkbox" name="confirm" />
+							Replace everything here with the backup
+						</label>
+						{#if errors.confirm}<p role="alert" class="text-sm text-danger">
+								{errors.confirm}
+							</p>{/if}
+						{#if errors.form}<p role="alert" class="text-sm text-danger">{errors.form}</p>{/if}
+						<div class="flex justify-end">
+							<Button type="submit" variant="secondary" disabled={busy}>Restore From Backup</Button>
+						</div>
+					</form>
+				{/if}
 			{:else if data.step === 'company' && data.company}
 				<h2 class="text-lg font-semibold text-fg">Your Company</h2>
 				<p class="mt-1 mb-4 text-sm text-fg-muted">
