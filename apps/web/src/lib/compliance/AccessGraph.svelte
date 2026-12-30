@@ -27,8 +27,8 @@
 		LABEL_LIMIT,
 		NODE_HEIGHT,
 		NODE_WIDTH,
-		PRIVILEGES,
 		bandLabel,
+		edgeLabel,
 		edgeShifts,
 		layoutCompromise,
 		layoutMap,
@@ -126,8 +126,8 @@
 				type: 'access',
 				source: e.fromNode,
 				target: e.toNode,
-				label: `${named(EDGE_KINDS, e.kind).toLowerCase()}${e.privilege ? ` · ${named(PRIVILEGES, e.privilege).toLowerCase()}` : ''}`,
-				class: `access-edge-${e.score.band}`,
+				label: edgeLabel(e),
+				class: `access-edge-${e.score.band}${e.eligible ? ' access-edge-eligible' : ''}`,
 				data: { focus, shift: shift.get(e.id) ?? 0 },
 				markerEnd
 			}));
@@ -220,6 +220,14 @@
 				<span class="access-swatch access-card access-disabled border" aria-hidden="true"></span>
 				Disabled
 			</li>
+			{#if map.edges.some((e) => e.eligible)}
+				<li class="flex items-center gap-1.5">
+					<svg class="access-dash" width="20" height="8" aria-hidden="true">
+						<line x1="0" y1="4" x2="20" y2="4" />
+					</svg>
+					Eligible role (activated on demand)
+				</li>
+			{/if}
 		{:else}
 			<li class="flex items-center gap-1.5">
 				<span class="access-swatch access-card access-compromised border" aria-hidden="true"></span>
@@ -316,6 +324,14 @@
 		height: 0.875rem;
 		border-radius: 0.25rem;
 		background: var(--hx-surface);
+	}
+	.access-graph :global(.access-edge-eligible .svelte-flow__edge-path) {
+		stroke-dasharray: 6 4;
+	}
+	.access-dash line {
+		stroke: var(--hx-border-strong);
+		stroke-width: 2;
+		stroke-dasharray: 6 4;
 	}
 	.access-graph :global(.access-edge-critical .svelte-flow__edge-path) {
 		stroke: var(--color-danger);

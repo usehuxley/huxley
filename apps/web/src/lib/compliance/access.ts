@@ -125,7 +125,16 @@ export type ProviderFacts = {
 	owners: { name: string | null; principal: string | null }[];
 	credentials: ProviderCredential[];
 	signIns: { last: string | null; delegated: string | null; appOnly: string | null } | null;
+	/** A user's interactive and non-interactive sign-ins (Entra ID, sc-422). */
+	userSignIns: { interactive: string | null; nonInteractive: string | null } | null;
 };
+
+/** An edge's label on the graph: its kind, its privilege, and whether it
+ * is only eligible (a PIM-eligible role, sc-422). */
+export function edgeLabel(e: MapEdge) {
+	const p = e.privilege ? ` · ${named(PRIVILEGES, e.privilege).toLowerCase()}` : '';
+	return `${named(EDGE_KINDS, e.kind).toLowerCase()}${p}${e.eligible ? ' · eligible' : ''}`;
+}
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -180,6 +189,9 @@ export function providerFacts(d: Record<string, unknown>): ProviderFacts {
 	add('Built-in role', d.builtIn);
 	const roles = strings(d.roles);
 	if (roles.length > 0) add('Admin roles', roles.join(', '));
+	// PIM-eligible (sc-422): the user may activate them.
+	const eligible = strings(d.eligibleRoles);
+	if (eligible.length > 0) add('Eligible admin roles', eligible.join(', '));
 	const scoped = strings(d.scopedRoles);
 	if (scoped.length > 0) add('Roles over part of the tenant', scoped.join(', '));
 	const permissions = [
@@ -205,8 +217,13 @@ export function providerFacts(d: Record<string, unknown>): ProviderFacts {
 		s && typeof s === 'object'
 			? { last: str(s.last), delegated: str(s.delegated), appOnly: str(s.appOnly) }
 			: null;
+	const u = d.userSignIns as Record<string, unknown> | null | undefined;
+	const userSignIns =
+		u && typeof u === 'object'
+			? { interactive: str(u.interactive), nonInteractive: str(u.nonInteractive) }
+			: null;
 	const app = d.appId !== undefined || d.clientId !== undefined;
-	return { provider, app, facts, permissions, owners, credentials, signIns };
+	return { provider, app, facts, permissions, owners, credentials, signIns, userSignIns };
 }
 
 export const GAINED: Record<string, string> = {
@@ -462,7 +479,8 @@ export type MapNode = Pick<AccessNode, 'id' | 'name' | 'kind' | 'status' | 'scor
 export type MapEdge = Pick<
 	AccessEdge,
 	'id' | 'fromNode' | 'toNode' | 'kind' | 'privilege' | 'score'
->;
+> &
+	Partial<Pick<AccessEdge, 'eligible'>>;
 
 /**
  * A whole map laid out left to right: at most `limit` nodes (the first

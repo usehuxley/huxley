@@ -62,7 +62,7 @@ Entra needs `Application.Read.All`, `Directory.Read.All` and `AuditLog.Read.All`
 - Entra apps holding a role: `app can_act_as role`;
 - an app's owners: `owner can_act_as app`, since an owner can add a credential and sign in as the app.
 
-Assignments over part of the tenant (an administrative unit or organizational unit) are listed on the identity's page without an edge: drawing one would make the holder look tenant-wide. PIM-eligible assignments aren't read.
+Assignments over part of the tenant (an administrative unit or organizational unit) are listed on the identity's page without an edge: drawing one would make the holder look tenant-wide. PIM-eligible assignments aren't read (since sc-422 they are: see below).
 
 Privilege is assigned as follows:
 
@@ -107,3 +107,21 @@ Manual entry fits the sync model with no new state.
 **Delegation's reach.** A domain-wide delegation client acts for every user, so its privilege is one level above what its scopes give one user: write becomes admin, and admin becomes owner.
 
 **Graph sign-in activity** stays on beta: v1.0 still has no `servicePrincipalSignInActivities` (checked 2026-12-29).
+
+## Amendment (sc-422): eligible roles, users' last sign-in, nested Google groups
+
+**PIM-eligible roles.** Entra's `listRoleEligibilityScheduleInstances` (`$expand=principal`) is read next to the active assignments. Each eligible assignment over the whole tenant becomes the same `can_act_as` edge to the role, marked by a new edge column, `eligible` (migration `20270301000680`). A separate edge kind was considered and rejected: an eligible role reaches the same thing by the same means once activated, and every analysis that walks `can_act_as` should keep doing so. The rules:
+
+- When a principal is both active and eligible for a role, the edge is active.
+- An eligible role counts in the holder's privilege, in the blast radius and in escalation paths, because activation is the holder's to do (approval and MFA on activation aren't read). The edge's score factor says "once activated (eligible)". The identity's details list `eligibleRoles` apart from `roles`.
+- A user who reaches a role only through an eligible edge somewhere on the way holds it eligibly.
+- The graph draws eligible edges dashed, and edge lists add "(eligible)".
+- Eligible assignments over an administrative unit are listed with the scoped roles, marked eligible.
+- The read needs `RoleEligibilitySchedule.Read.Directory`, the least-privileged read-only permission (or `RoleManagement.Read.Directory`), and Entra ID P2 or ID Governance. When Graph refuses, the sync warns and maps active assignments only. That doesn't make the identities incomplete: a tenant without P2 has no eligibility to keep, so earlier eligible edges go.
+- Imported edges keep `eligible` up to date; an edge added by hand is never eligible.
+
+**Users' last sign-in.** After the directory is built, each Entra user on the map is read with `getUser` (`$select=id,signInActivity`), eight at a time. The first call decides: when it fails (no `AuditLog.Read.All`, or no Entra ID P1 or P2), the rest aren't tried, the sync warns, and users' last use stays as it was. Last use is the last successful sign-in, interactive or not, else the later of the last interactive and non-interactive ones. The three are kept in the details (`userSignIns`). Google's last login (`lastLoginTime`) already gave last use. The user's page shows it as **Last sign-in** for both providers.
+
+**Nested Google groups.** `members.list` returns direct members, with `type` `GROUP` for groups. The sync now reads the groups inside a group holding a role, a level at a time: up to 5 levels deep and 100 nested groups, each group once. A cycle doesn't loop. Each nested group becomes a `group` node with `group can_act_as group`, so the map shows the nesting. Roles reach through any depth when users' and groups' privilege is worked out. Past the limits the sync warns and treats the identities as incomplete, so nothing it didn't reach is removed. The group cap on the map goes from 50 to 150. Members aren't read with `includeDerivedMembership`, because that flattens the nesting away. Entra's role-assignable groups can't contain groups, so Entra needs no such read.
+
+The msgraph pack gains `listRoleEligibilityScheduleInstances` and notes `signInActivity` on `getUser`. Both fold into the still-unpublished 1.8.0. The googleworkspace pack is unchanged (`admin.directory.group.readonly` already covers nested members).

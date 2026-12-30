@@ -55301,9 +55301,14 @@
 					"scopes",
 					"usedScopes",
 					"imported",
+					"eligible",
 					"score"
 				],
 				"properties": {
+					"eligible": {
+						"type": "boolean",
+						"description": "Eligible, not active (sc-422): an Entra ID PIM-eligible role\nassignment, which the identity must activate before it holds the\nrole. Counted in the blast radius all the same."
+					},
 					"fromNode": {
 						"type": "string",
 						"format": "uuid"

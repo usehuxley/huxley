@@ -257,9 +257,12 @@ It also adds the **privileged identities**, so escalation paths run through peop
 
 - A **Role** node per admin role someone holds over the whole tenant, with an edge **Has scope on** the tenant at the role's privilege. Global Administrator, Privileged Role Administrator, Privileged Authentication Administrator and Google's super admin are **Owner**. Reader roles are **Read**, and other administrator roles are **Admin**.
 - An **Identity** node per user holding a role (**Can act as** the role), and a **Group** node per group holding one, with its members (**Can act as** the group). A user's privilege is the highest of their roles. A role held only over an administrative unit or organizational unit is listed on the user's page, without an edge.
+- **PIM-eligible roles** (Entra ID): a user or group that may activate a role through Privileged Identity Management, but doesn't hold it now, gets a **Can act as** edge marked **eligible**. The graph draws it dashed, and the node's page says *(eligible)*. An eligible role counts towards the user's privilege, the blast radius and escalation paths, because the user can activate it at any time; the user's page lists **Eligible admin roles** apart from active ones. A user who holds a role and is eligible for it too gets one active edge. Reading them needs Entra ID P2 (or ID Governance) and `RoleEligibilitySchedule.Read.Directory`; without them the sync says so and maps only active assignments.
+- **Nested groups** (Google Workspace): the groups inside a group holding a role are read too, each with an edge **Can act as** the group it is in, so the map shows the nesting and the role reaches their members. Up to 5 levels and 100 nested groups are read, each group once (a group that contains itself through others doesn't loop); past that the sync warns and leaves users and groups it didn't reach as they were.
+- **Last sign-in**: the user's page shows it under **From Entra ID** or **From Google Workspace** (Google's last login; Entra ID's `signInActivity`, the last successful sign-in, interactive or not, which needs Entra ID P1 or P2 and `AuditLog.Read.All`). When Entra ID's can't be read, the sync says so and keeps each user's last sign-in as it was.
 - An app's **owners** (Entra ID), as users that **Can act as** the app: an owner can add a credential to it and sign in as it. An owner holding no role has no privilege of their own, so an owner of a powerful app shows up as an escalation path.
 - MFA: Google's 2-step verification enrollment. In Entra ID, a user who hasn't registered for MFA is **Not enforced**; registration alone doesn't say it's enforced, so registered users keep what you set.
-- The 500 most privileged users and 50 groups are mapped, with a warning when there are more. Only active role assignments count, not PIM-eligible ones.
+- The 500 most privileged users and 150 groups are mapped, with a warning when there are more.
 - When the roles can't be read (missing permissions or scopes), users, groups and roles stay as they were, and the import's message says why.
 
 **Entra ID** (the `huxley/msgraph` pack, 1.8.0 or later; 1.7.0 for apps only): every enterprise app (service principal) except Microsoft's own first-party apps that hold no grants.
@@ -276,7 +279,8 @@ Give the app registration behind the connection these **application permissions*
 |---|---|
 | `Application.Read.All` | Enterprise apps, app registrations, their app-role assignments, owners and credentials' dates |
 | `Directory.Read.All` | Delegated permission grants, the tenant, admin roles, who holds them and their groups' members |
-| `AuditLog.Read.All` | Last sign-ins and MFA registration (with Entra ID P1 or P2) |
+| `AuditLog.Read.All` | Apps' and users' last sign-ins, and MFA registration (with Entra ID P1 or P2) |
+| `RoleEligibilitySchedule.Read.Directory` | PIM-eligible role assignments (with Entra ID P2 or ID Governance) |
 
 **Google Workspace** (the `huxley/googleworkspace` pack, 1.1.0 or later for identities): an OAuth client in a Google Cloud project with the Admin SDK API on; sign the connection in as a super admin. It asks for these scopes:
 
@@ -285,7 +289,7 @@ Give the app registration behind the connection these **application permissions*
 | `https://www.googleapis.com/auth/admin.directory.user.readonly` | The users |
 | `https://www.googleapis.com/auth/admin.directory.user.security` | Each user's OAuth tokens (`tokens.list`). Google has no read-only scope for this; Huxley only lists tokens |
 | `https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly` | Admin roles and who holds them |
-| `https://www.googleapis.com/auth/admin.directory.group.readonly` | The groups holding a role, and their members |
+| `https://www.googleapis.com/auth/admin.directory.group.readonly` | The groups holding a role, their members, and the groups nested in them |
 | `https://www.googleapis.com/auth/admin.reports.audit.readonly` | Domain-wide delegation and token use, from the audit log |
 
 A connection signed in before the pack's 1.1.0 lacks the role-management and group scopes: sign it in again to grant them. Until then only super admins are mapped.

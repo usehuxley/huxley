@@ -33,7 +33,11 @@ const MAX_DETAILED: usize = 500;
 /// run goes on from there.
 const USER_PAGES: usize = 2;
 /// Most groups holding a role whose members are read.
-const MAX_GROUPS: usize = idp::MAX_GROUPS;
+const MAX_GROUPS: usize = 50;
+/// Google groups nested in those (sc-422): how deep, and how many more,
+/// are read.
+const MAX_NESTING: usize = 5;
+const MAX_NESTED: usize = 100;
 
 const SP_FIELDS: &str = "id,appId,displayName,appOwnerOrganizationId,servicePrincipalType,accountEnabled,\
     appRoles,publisherName,verifiedPublisher,preferredSingleSignOnMode,passwordCredentials,keyCredentials";
@@ -255,15 +259,14 @@ impl Engine {
                 .ok(),
             None => None,
         };
-        let people = roles
-            .as_ref()
-            .map(|(definitions, assigned, members, complete)| entra::People {
-                role_definitions: definitions,
-                role_assignments: assigned,
-                group_members: members.clone(),
-                registration: registration.as_deref(),
-                complete: *complete,
-            });
+        let people = roles.as_ref().map(|r| entra::People {
+            role_definitions: &r.definitions,
+            role_assignments: &r.assigned,
+            role_eligibilities: r.eligible.as_deref(),
+            group_members: r.members.clone(),
+            registration: registration.as_deref(),
+            complete: r.complete,
+        });
         let r = entra::Responses {
             organization: organization.as_ref(),
             service_principals: &sps,
@@ -275,8 +278,51 @@ impl Engine {
             people,
         };
         let mut dir = entra::directory(&r, name, OffsetDateTime::now_utc().date());
+        let found = self.entra_sign_ins(&c, &entra::user_ids(&dir)).await;
+        entra::sign_ins(&mut dir, found.as_ref());
         dir.warnings.extend(warnings);
         Ok(dir)
+    }
+
+    /// The users' last sign-in (`signInActivity`), by object ID (sc-422).
+    /// `None` when the first can't be read (it needs AuditLog.Read.All
+    /// and Entra ID P1 or P2): the rest aren't tried. A user who can't be
+    /// read after that is left out.
+    async fn entra_sign_ins(
+        &self,
+        c: &Conn<'_>,
+        users: &[String],
+    ) -> Option<HashMap<String, Json>> {
+        let (first, rest) = users.split_first()?;
+        let mut found = HashMap::new();
+        let one = self.entra_sign_in(c, first).await.ok()?;
+        found.insert(one.0, one.1);
+        let calls: Vec<BoxFuture<'_, Result<(String, Json), String>>> =
+            rest.iter().map(|u| self.entra_sign_in(c, u)).collect();
+        let read: Vec<Result<(String, Json), String>> = stream::iter(calls)
+            .buffer_unordered(PARALLEL)
+            .collect()
+            .await;
+        found.extend(read.into_iter().flatten());
+        Some(found)
+    }
+
+    fn entra_sign_in<'a>(
+        &'a self,
+        c: &'a Conn<'a>,
+        user: &'a str,
+    ) -> BoxFuture<'a, Result<(String, Json), String>> {
+        Box::pin(async move {
+            let body = self
+                .idp_call(
+                    c,
+                    "getUser",
+                    json!({ "user": user, "$select": "id,signInActivity" }),
+                    None,
+                )
+                .await?;
+            Ok((user.to_owned(), body))
+        })
     }
 
     /// A service principal's app role assignments and owners. Boxed, so
@@ -307,15 +353,11 @@ impl Engine {
         })
     }
 
-    /// Entra's role definitions, active role assignments (with who holds
-    /// them) and the members of the groups among them, and whether every
-    /// group's were read. `None` when the roles couldn't be read.
-    #[allow(clippy::type_complexity)]
-    async fn entra_roles(
-        &self,
-        c: &Conn<'_>,
-        warnings: &mut Vec<String>,
-    ) -> Option<(Vec<Json>, Vec<Json>, HashMap<String, Vec<Json>>, bool)> {
+    /// Entra's role definitions, active and PIM-eligible role assignments
+    /// (with who holds them) and the members of the groups among them, and
+    /// whether every group's were read. `None` when the roles couldn't be
+    /// read.
+    async fn entra_roles(&self, c: &Conn<'_>, warnings: &mut Vec<String>) -> Option<EntraRoles> {
         let definitions = self
             .idp_list(
                 c,
@@ -336,8 +378,22 @@ impl Engine {
             )
             .await
             .ok()?;
+        // Without Entra ID P2 (or ID Governance), or without
+        // RoleEligibilitySchedule.Read.Directory, Graph refuses: only the
+        // active assignments are mapped.
+        let eligible = self
+            .idp_list(
+                c,
+                "listRoleEligibilityScheduleInstances",
+                json!({ "$expand": "principal" }),
+                50,
+                warnings,
+            )
+            .await
+            .ok();
         let groups: Vec<String> = assigned
             .iter()
+            .chain(eligible.iter().flatten())
             .filter(|a| a["principal"]["@odata.type"] == json!("#microsoft.graph.group"))
             .filter_map(|a| a["principal"]["id"].as_str().map(str::to_owned))
             .collect::<std::collections::BTreeSet<_>>()
@@ -360,7 +416,13 @@ impl Engine {
                 Err(_) => complete = false,
             }
         }
-        Some((definitions, assigned, members, complete))
+        Some(EntraRoles {
+            definitions,
+            assigned,
+            eligible,
+            members,
+            complete,
+        })
     }
 
     fn entra_members<'a>(&'a self, c: &'a Conn<'a>, group: &'a str) -> BoxFuture<'a, Members> {
@@ -455,21 +517,8 @@ impl Engine {
             .into_iter()
             .take(MAX_GROUPS)
             .collect();
-        let calls: Vec<BoxFuture<'_, Members>> =
-            groups.iter().map(|g| self.google_members(c, g)).collect();
-        let found: Vec<Members> = stream::iter(calls)
-            .buffer_unordered(PARALLEL)
-            .collect()
-            .await;
-        let mut by_group = HashMap::new();
-        for m in found {
-            match m {
-                Ok((id, group, list)) => {
-                    by_group.insert(id, (group, list));
-                }
-                Err(_) => complete = false,
-            }
-        }
+        let (by_group, read) = self.google_groups(c, groups, warnings).await;
+        complete &= read;
         Some(GooglePeople {
             admins,
             roles,
@@ -477,6 +526,71 @@ impl Engine {
             groups: by_group,
             complete,
         })
+    }
+
+    /// The groups holding a role (each with its members), then the groups
+    /// in them, a level at a time (sc-422): each group once, however they
+    /// nest. And whether every one was read.
+    async fn google_groups(
+        &self,
+        c: &Conn<'_>,
+        groups: Vec<String>,
+        warnings: &mut Vec<String>,
+    ) -> (HashMap<String, (Json, Vec<Json>)>, bool) {
+        let mut complete = true;
+        let mut by_group = HashMap::new();
+        let mut asked: std::collections::HashSet<String> = groups.iter().cloned().collect();
+        let mut level = groups;
+        let mut nested = 0;
+        for depth in 0..=MAX_NESTING {
+            if level.is_empty() {
+                break;
+            }
+            let calls: Vec<BoxFuture<'_, Members>> =
+                level.iter().map(|g| self.google_members(c, g)).collect();
+            let found: Vec<Members> = stream::iter(calls)
+                .buffer_unordered(PARALLEL)
+                .collect()
+                .await;
+            let mut next = Vec::new();
+            for m in found {
+                match m {
+                    Ok((id, group, list)) => {
+                        for inner in list
+                            .iter()
+                            .filter(|m| m["type"] == json!("GROUP"))
+                            .filter_map(|m| m["id"].as_str())
+                        {
+                            if !asked.contains(inner) {
+                                next.push(inner.to_owned());
+                            }
+                        }
+                        by_group.insert(id, (group, list));
+                    }
+                    Err(_) => complete = false,
+                }
+            }
+            next.sort();
+            next.dedup();
+            if next.is_empty() {
+                break;
+            }
+            let room = MAX_NESTED - nested;
+            if depth == MAX_NESTING || next.len() > room {
+                warnings.push(format!(
+                    "Groups nested more than {MAX_NESTING} deep, or more than {MAX_NESTED} nested groups, weren't all read: users and groups not found were left as they were."
+                ));
+                complete = false;
+                if depth == MAX_NESTING {
+                    break;
+                }
+                next.truncate(room);
+            }
+            nested += next.len();
+            asked.extend(next.iter().cloned());
+            level = next;
+        }
+        (by_group, complete)
     }
 
     /// One run's slice of users (their emails) from `cursor`, and where
@@ -617,6 +731,16 @@ impl Engine {
         };
         Ok(google::directory(&r, name))
     }
+}
+
+/// What [`Engine::entra_roles`] read.
+struct EntraRoles {
+    definitions: Vec<Json>,
+    assigned: Vec<Json>,
+    /// `None`: PIM-eligible assignments couldn't be read.
+    eligible: Option<Vec<Json>>,
+    members: HashMap<String, Vec<Json>>,
+    complete: bool,
 }
 
 /// What [`Engine::google_people`] read.

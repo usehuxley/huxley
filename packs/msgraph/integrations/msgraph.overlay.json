@@ -15,7 +15,8 @@
     "listApplications": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
     "listServicePrincipalSignInActivities": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
     "listRoleDefinitions": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
-    "listRoleAssignments": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } }
+    "listRoleAssignments": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } },
+    "listRoleEligibilityScheduleInstances": { "pagination": { "style": "next_url", "next": "@odata.nextLink", "items": "value" } }
   },
   "events": {
     "verify": { "type": "client_state", "path": "item.clientState", "secret": "generated" },

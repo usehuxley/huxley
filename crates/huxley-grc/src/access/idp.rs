@@ -38,9 +38,10 @@ use crate::{GrcError, GrcResult};
 /// Most apps one provider connection adds.
 pub const MAX_APPS: usize = 1_000;
 /// Most users and groups one provider connection adds (sc-415): the most
-/// privileged first.
+/// privileged first. Groups include those nested in a group holding a
+/// role (sc-422).
 pub const MAX_USERS: usize = 500;
-pub const MAX_GROUPS: usize = 50;
+pub const MAX_GROUPS: usize = 150;
 /// `external_id` prefixes of identities.
 const IDENTITY_PREFIXES: [&str; 3] = ["user:", "group:", "role:"];
 
@@ -286,6 +287,8 @@ pub struct Link {
     pub to: String,
     pub kind: EdgeKind,
     pub privilege: Option<Privilege>,
+    /// A PIM-eligible role assignment, not an active one (sc-422).
+    pub eligible: bool,
 }
 
 fn level(p: Option<Privilege>) -> u8 {
@@ -303,7 +306,8 @@ fn level(p: Option<Privilege>) -> u8 {
 struct Census {
     ids: BTreeMap<String, Identity>,
     links: Vec<Link>,
-    seen: HashSet<(String, String, EdgeKind)>,
+    /// Each link's place in `links`.
+    seen: HashMap<(String, String, EdgeKind), usize>,
 }
 
 impl Census {
@@ -323,24 +327,53 @@ impl Census {
     }
 
     fn link(&mut self, from: &str, to: &str, kind: EdgeKind, privilege: Option<Privilege>) {
-        if from != to && self.seen.insert((from.to_owned(), to.to_owned(), kind)) {
-            self.links.push(Link {
-                from: from.to_owned(),
-                to: to.to_owned(),
-                kind,
-                privilege,
-            });
+        self.link_as(from, to, kind, privilege, false);
+    }
+
+    /// [`Self::link`], eligible or not: an active link wins over an
+    /// eligible one between the same two.
+    fn link_as(
+        &mut self,
+        from: &str,
+        to: &str,
+        kind: EdgeKind,
+        privilege: Option<Privilege>,
+        eligible: bool,
+    ) {
+        if from == to {
+            return;
         }
+        let key = (from.to_owned(), to.to_owned(), kind);
+        if let Some(&at) = self.seen.get(&key) {
+            self.links[at].eligible &= eligible;
+            return;
+        }
+        self.seen.insert(key, self.links.len());
+        self.links.push(Link {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            kind,
+            privilege,
+            eligible,
+        });
     }
 
     /// A role held tenant-wide: the role, its edge to the tenant, and
-    /// `from`'s edge to it.
-    fn role(&mut self, from: &str, key: &str, name: &str, privilege: Privilege, details: Value) {
+    /// `from`'s edge to it (eligible: a PIM-eligible assignment, sc-422).
+    fn role(
+        &mut self,
+        from: &str,
+        key: &str,
+        name: &str,
+        privilege: Privilege,
+        details: Value,
+        eligible: bool,
+    ) {
         let r = self.entry(key.to_owned(), NodeKind::Role, name);
         r.privilege = Some(privilege);
         r.details = details;
         self.link(key, "tenant", EdgeKind::HasScopeOn, Some(privilege));
-        self.link(from, key, EdgeKind::CanActAs, None);
+        self.link_as(from, key, EdgeKind::CanActAs, None, eligible);
     }
 
     /// A role held only over part of the tenant (an administrative unit,
@@ -351,9 +384,71 @@ impl Census {
         }
     }
 
+    /// The roles each user and group holds, themselves or through the
+    /// groups it's in (however deeply nested, cycles and all), and whether
+    /// only eligibly: eligible when every way to it passes an eligible
+    /// assignment.
+    fn held(
+        &self,
+        roles: &HashMap<String, (Option<Privilege>, String)>,
+    ) -> HashMap<String, BTreeMap<String, bool>> {
+        let acts: Vec<&Link> = self
+            .links
+            .iter()
+            .filter(|l| l.kind == EdgeKind::CanActAs)
+            .collect();
+        let mut held: HashMap<String, BTreeMap<String, bool>> = HashMap::new();
+        for l in acts.iter().filter(|l| roles.contains_key(&l.to)) {
+            let e = held
+                .entry(l.from.clone())
+                .or_default()
+                .entry(l.to.clone())
+                .or_insert(true);
+            *e &= l.eligible;
+        }
+        let groups: Vec<&&Link> = acts
+            .iter()
+            .filter(|l| {
+                self.ids
+                    .get(&l.to)
+                    .is_some_and(|g| g.kind == NodeKind::Group)
+            })
+            .collect();
+        // Until nothing changes: each pass carries roles one group further,
+        // and a role's flag only goes from eligible to active.
+        for _ in 0..=self.ids.len() {
+            let mut changed = false;
+            for l in &groups {
+                let Some(through) = held.get(&l.to).cloned() else {
+                    continue;
+                };
+                let mine = held.entry(l.from.clone()).or_default();
+                for (role, eligible) in through {
+                    let eligible = eligible || l.eligible;
+                    match mine.get_mut(&role) {
+                        Some(e) if *e && !eligible => {
+                            *e = false;
+                            changed = true;
+                        }
+                        Some(_) => {}
+                        None => {
+                            mine.insert(role, eligible);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        held
+    }
+
     /// Users' and groups' privilege from the roles they hold (themselves
-    /// or through a group), each one's roles in its details; then the most
-    /// privileged users and groups, up to the caps.
+    /// or through groups, nested ones too), each one's roles in its
+    /// details (active and eligible apart); then the most privileged users
+    /// and groups, up to the caps.
     fn finish(mut self, warnings: &mut Vec<String>) -> (Vec<Identity>, Vec<Link>) {
         let roles: HashMap<String, (Option<Privilege>, String)> = self
             .ids
@@ -361,23 +456,7 @@ impl Census {
             .filter(|i| i.kind == NodeKind::Role)
             .map(|i| (i.external_id.clone(), (i.privilege, i.name.clone())))
             .collect();
-        let acts = |l: &&Link| l.kind == EdgeKind::CanActAs;
-        let mut held: HashMap<String, BTreeSet<String>> = HashMap::new();
-        for l in self.links.iter().filter(acts) {
-            if roles.contains_key(&l.to) {
-                held.entry(l.from.clone()).or_default().insert(l.to.clone());
-            }
-        }
-        for l in self.links.iter().filter(acts) {
-            if self
-                .ids
-                .get(&l.to)
-                .is_some_and(|g| g.kind == NodeKind::Group)
-                && let Some(through) = held.get(&l.to).cloned()
-            {
-                held.entry(l.from.clone()).or_default().extend(through);
-            }
-        }
+        let held = self.held(&roles);
         for (key, rs) in &held {
             let Some(i) = self.ids.get_mut(key) else {
                 continue;
@@ -386,12 +465,25 @@ impl Census {
                 continue;
             }
             i.privilege = rs
-                .iter()
+                .keys()
                 .filter_map(|r| roles[r].0)
                 .max_by_key(|p| level(Some(*p)));
-            let mut names: Vec<&String> = rs.iter().map(|r| &roles[r].1).collect();
-            names.sort();
-            i.details["roles"] = json!(names);
+            let names = |eligible: bool| {
+                let mut n: Vec<&String> = rs
+                    .iter()
+                    .filter(|(_, e)| **e == eligible)
+                    .map(|(r, _)| &roles[r].1)
+                    .collect();
+                n.sort();
+                n
+            };
+            let (active, eligible) = (names(false), names(true));
+            if !active.is_empty() {
+                i.details["roles"] = json!(active);
+            }
+            if !eligible.is_empty() {
+                i.details["eligibleRoles"] = json!(eligible);
+            }
         }
         let mut dropped = HashSet::new();
         for (kind, max, what) in [
@@ -503,6 +595,11 @@ pub mod entra {
         /// `GET /roleManagement/directory/roleAssignments?$expand=principal`:
         /// active assignments (not PIM-eligible ones).
         pub role_assignments: &'a [Value],
+        /// `GET /roleManagement/directory/roleEligibilityScheduleInstances?$expand=principal`:
+        /// PIM-eligible assignments (sc-422); `None` when they couldn't be
+        /// read (they need RoleEligibilitySchedule.Read.Directory, and
+        /// Entra ID P2 or ID Governance in the tenant).
+        pub role_eligibilities: Option<&'a [Value]>,
         /// By group ID: `GET /groups/{id}/members` of the groups holding a role.
         pub group_members: HashMap<String, Vec<Value>>,
         /// `GET /reports/authenticationMethods/userRegistrationDetails`;
@@ -566,6 +663,7 @@ pub mod entra {
 
     /// The admin roles held, by whom (users, groups and their members,
     /// apps), and apps' owners.
+    #[allow(clippy::too_many_lines)] // active and eligible roles, members, owners
     fn people(r: &Responses<'_>, apps: &[App], census: &mut Census) {
         let mfa: HashMap<&str, bool> = r
             .people
@@ -581,7 +679,13 @@ pub mod entra {
                 .iter()
                 .filter_map(|d| Some((s(&d["id"])?, d)))
                 .collect();
-            for a in p.role_assignments {
+            let eligible = p.role_eligibilities.unwrap_or_default();
+            let all = p
+                .role_assignments
+                .iter()
+                .map(|a| (a, false))
+                .chain(eligible.iter().map(|a| (a, true)));
+            for (a, eligible) in all {
                 let Some(def_id) = s(&a["roleDefinitionId"]) else {
                     continue;
                 };
@@ -615,7 +719,12 @@ pub mod entra {
                 if scope != "/" {
                     census.scoped(
                         &from,
-                        &format!("{} ({})", clip(name, 150), clip(scope, 120)),
+                        &format!(
+                            "{} ({}{})",
+                            clip(name, 150),
+                            clip(scope, 120),
+                            if eligible { ", eligible" } else { "" }
+                        ),
                     );
                     continue;
                 }
@@ -630,6 +739,7 @@ pub mod entra {
                         "templateId": s(&def["templateId"]),
                         "builtIn": def["isBuiltIn"].as_bool(),
                     }),
+                    eligible,
                 );
             }
             for (gid, members) in &p.group_members {
@@ -884,6 +994,15 @@ pub mod entra {
             ),
             Some(_) => {}
         }
+        if r.people
+            .as_ref()
+            .is_some_and(|p| p.role_eligibilities.is_none())
+        {
+            warnings.push(
+                "PIM-eligible roles couldn't be read (they need RoleEligibilitySchedule.Read.Directory, and Entra ID P2 or ID Governance): only active role assignments were mapped."
+                    .to_owned(),
+            );
+        }
         let (identities, links) = census.finish(&mut warnings);
         Directory {
             provider: Provider::Entra,
@@ -907,10 +1026,61 @@ pub mod entra {
             warnings,
         }
     }
+
+    /// The users whose last sign-in is read (sc-422): their object IDs.
+    #[must_use]
+    pub fn user_ids(dir: &Directory) -> Vec<String> {
+        dir.identities
+            .iter()
+            .filter(|i| i.kind == NodeKind::Identity)
+            .filter_map(|i| i.external_id.strip_prefix("user:").map(str::to_owned))
+            .collect()
+    }
+
+    /// Users' last sign-in, from `GET /users/{id}?$select=id,signInActivity`
+    /// by object ID (sc-422); `None` when it couldn't be read (it needs
+    /// AuditLog.Read.All, and Entra ID P1 or P2): their last use is then
+    /// kept as it was. The last successful sign-in, interactive or not,
+    /// else the later of the last interactive and non-interactive ones.
+    #[allow(clippy::implicit_hasher)]
+    pub fn sign_ins(dir: &mut Directory, found: Option<&HashMap<String, Value>>) {
+        let Some(found) = found else {
+            dir.warnings.push(
+                "Users' last sign-in couldn't be read (it needs AuditLog.Read.All and Entra ID P1 or P2): their last use is kept as it was."
+                    .to_owned(),
+            );
+            return;
+        };
+        for i in &mut dir.identities {
+            let Some(a) = i
+                .external_id
+                .strip_prefix("user:")
+                .and_then(|id| found.get(id))
+                .map(|u| &u["signInActivity"])
+                .filter(|a| a.is_object())
+            else {
+                continue;
+            };
+            let interactive = when(&a["lastSignInDateTime"]);
+            let non_interactive = when(&a["lastNonInteractiveSignInDateTime"]);
+            let successful = when(&a["lastSuccessfulSignInDateTime"]);
+            let last = successful.or_else(|| interactive.max(non_interactive));
+            if last.is_some() {
+                i.last_used_at = last;
+            }
+            i.details["userSignIns"] = json!({
+                "lastSuccessful": successful.map(rfc3339),
+                "interactive": interactive.map(rfc3339),
+                "nonInteractive": non_interactive.map(rfc3339),
+            });
+        }
+    }
 }
 
 /// Google Workspace (Admin SDK Directory and Reports APIs).
 pub mod google {
+    use std::collections::{HashSet, VecDeque};
+
     use super::{
         App, AuthMechanism, BTreeMap, BTreeSet, Census, CredentialStorage, Directory, EdgeKind,
         HashMap, IDENTITY_PREFIXES, Mfa, NodeKind, OffsetDateTime, Privilege, Provider, Tenancy,
@@ -1118,6 +1288,7 @@ pub mod google {
                     s(&r["roleName"]).unwrap_or("Super Admin"),
                     Privilege::Owner,
                     role_details(&role[5..], r),
+                    false,
                 ),
                 None => census.role(
                     &key,
@@ -1125,6 +1296,7 @@ pub mod google {
                     "Super Admin",
                     Privilege::Owner,
                     json!({ "provider": "google_workspace", "superAdmin": true }),
+                    false,
                 ),
             }
         }
@@ -1174,20 +1346,49 @@ pub mod google {
                 name,
                 role_privilege(role),
                 role_details(role_id, role),
+                false,
             );
         }
-        for (gid, (_, members)) in &p.groups {
+        // The groups holding a role, then the groups in them (sc-422),
+        // each once however they nest.
+        let mut queue: VecDeque<String> = p
+            .groups
+            .keys()
+            .filter(|g| census.ids.contains_key(&format!("group:{g}")))
+            .cloned()
+            .collect();
+        let mut done: HashSet<String> = queue.iter().cloned().collect();
+        while let Some(gid) = queue.pop_front() {
             let group = format!("group:{gid}");
-            if !census.ids.contains_key(&group) {
+            let Some((_, members)) = p.groups.get(&gid) else {
                 continue;
-            }
+            };
             for m in members {
-                if s(&m["type"]).is_some_and(|t| t != "USER") {
-                    continue;
-                }
-                let found = s(&m["id"]).and_then(|id| by_id.get(id).copied());
-                if let Some(u) = user(census, found.unwrap_or(m)) {
-                    census.link(&u, &group, EdgeKind::CanActAs, None);
+                match s(&m["type"]) {
+                    Some("GROUP") => {
+                        let Some(inner) = s(&m["id"]) else { continue };
+                        let key = format!("group:{inner}");
+                        let found = p.groups.get(inner).map(|(g, _)| g);
+                        let name = found
+                            .and_then(|g| s(&g["name"]))
+                            .or_else(|| s(&m["email"]))
+                            .unwrap_or(inner);
+                        let i = census.entry(key.clone(), NodeKind::Group, name);
+                        i.details["provider"] = json!("google_workspace");
+                        i.details["groupId"] = json!(inner);
+                        put(&mut i.details, "email", json!(s(&m["email"])));
+                        census.link(&key, &group, EdgeKind::CanActAs, None);
+                        if done.insert(inner.to_owned()) {
+                            queue.push_back(inner.to_owned());
+                        }
+                    }
+                    Some("USER") | None => {
+                        let found = s(&m["id"]).and_then(|id| by_id.get(id).copied());
+                        if let Some(u) = user(census, found.unwrap_or(m)) {
+                            census.link(&u, &group, EdgeKind::CanActAs, None);
+                        }
+                    }
+                    Some(_) => {}
                 }
             }
         }
@@ -1514,8 +1715,8 @@ pub async fn apply(
             "{} in {}.",
             match i.kind {
                 NodeKind::Role => "An admin role",
-                NodeKind::Group => "A group holding an admin role",
-                _ => "A privileged user (holding an admin role, or owning an app)",
+                NodeKind::Group => "A group holding an admin role (or in one)",
+                _ => "A privileged user (holding or eligible for an admin role, or owning an app)",
             },
             dir.tenant_name
         );
@@ -1525,7 +1726,8 @@ pub async fn apply(
     }
     for l in &dir.links {
         if let (Some(&a), Some(&b)) = (by_ref.get(l.from.as_str()), by_ref.get(l.to.as_str())) {
-            run.edge(a, b, l.kind, l.privilege, &[]).await?;
+            run.edge_as(a, b, l.kind, l.privilege, &[], l.eligible)
+                .await?;
         }
     }
     // Kept though not reported (delegation the audit log no longer shows,
@@ -1936,7 +2138,7 @@ pub async fn add_delegation_client(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use time::macros::date;
+    use time::macros::{date, datetime};
 
     fn sp(id: &str, app_id: &str, name: &str, owner_org: &str) -> Value {
         json!({ "id": id, "appId": app_id, "displayName": name, "appOwnerOrganizationId": owner_org,
@@ -2041,6 +2243,14 @@ mod tests {
             json!({ "id": "u-ga", "isMfaRegistered": true }),
             json!({ "id": "u-hd", "isMfaRegistered": false }),
         ];
+        // PIM (sc-422): Pia may activate Global Administrator; Grace holds
+        // it already, so hers stays active.
+        let eligibilities = vec![
+            json!({ "roleDefinitionId": entra::OWNER_ROLES[0], "directoryScopeId": "/",
+                    "principal": user("u-pim", "Pia") }),
+            json!({ "roleDefinitionId": entra::OWNER_ROLES[0], "directoryScopeId": "/",
+                    "principal": user("u-ga", "Grace") }),
+        ];
         let mut group_members = HashMap::new();
         group_members.insert(
             "g1".to_owned(),
@@ -2057,12 +2267,13 @@ mod tests {
             people: Some(entra::People {
                 role_definitions: &definitions,
                 role_assignments: &role_assignments,
+                role_eligibilities: Some(&eligibilities),
                 group_members,
                 registration: Some(&registration),
                 complete: true,
             }),
         };
-        let d = entra::directory(&r, "Contoso Graph", date!(2026 - 12 - 29));
+        let mut d = entra::directory(&r, "Contoso Graph", date!(2026 - 12 - 29));
         assert_eq!(d.tenant_name, "Contoso (Entra ID)");
         assert_eq!(d.tenant_details["domain"], "contoso.example");
         assert!(d.last_use_complete);
@@ -2190,7 +2401,63 @@ mod tests {
         ));
         assert!(has("user:u-ada", "sp:script-sp", EdgeKind::CanActAs));
         assert!(!d.links.iter().any(|l| l.from == "user:u-unit"));
-        assert_eq!(d.identities.len(), 8, "{:?}", d.identities);
+        assert_eq!(d.identities.len(), 9, "{:?}", d.identities);
+
+        // Eligible roles (sc-422): an edge marked eligible; the privilege
+        // counts, the role listed apart.
+        let eligible = |from: &str| {
+            d.links
+                .iter()
+                .find(|l| l.from == from && l.to == ga_role)
+                .map(|l| l.eligible)
+        };
+        assert_eq!(eligible("user:u-pim"), Some(true));
+        assert_eq!(eligible("user:u-ga"), Some(false), "active wins");
+        let pia = id("user:u-pim");
+        assert_eq!(pia.privilege, Some(Privilege::Owner));
+        assert_eq!(
+            pia.details["eligibleRoles"],
+            json!(["Global Administrator"])
+        );
+        assert_eq!(pia.details.get("roles"), None);
+        assert!(id("user:u-ga").details.get("eligibleRoles").is_none());
+
+        // Users' last sign-in (sc-422).
+        let ids = entra::user_ids(&d);
+        assert!(ids.contains(&"u-pim".to_owned()) && !ids.iter().any(|i| i.contains(':')));
+        let mut found = HashMap::new();
+        found.insert(
+            "u-pim".to_owned(),
+            json!({ "id": "u-pim", "signInActivity": {
+                "lastSignInDateTime": "2026-12-01T10:00:00Z",
+                "lastNonInteractiveSignInDateTime": "2026-12-28T10:00:00Z" } }),
+        );
+        found.insert(
+            "u-ga".to_owned(),
+            json!({ "id": "u-ga", "signInActivity": {
+                "lastSignInDateTime": "2026-12-27T10:00:00Z",
+                "lastSuccessfulSignInDateTime": "2026-12-20T10:00:00Z" } }),
+        );
+        entra::sign_ins(&mut d, Some(&found));
+        let id = |k: &str| d.identities.iter().find(|i| i.external_id == k).unwrap();
+        assert_eq!(
+            id("user:u-pim").last_used_at,
+            Some(datetime!(2026-12-28 10:00 UTC)),
+            "the later of the two"
+        );
+        assert_eq!(
+            id("user:u-ga").last_used_at,
+            Some(datetime!(2026-12-20 10:00 UTC)),
+            "the last successful one"
+        );
+        assert_eq!(
+            id("user:u-ga").details["userSignIns"]["interactive"],
+            json!("2026-12-27T10:00:00Z")
+        );
+        assert_eq!(id("user:u-hd").last_used_at, None);
+        let before = d.warnings.len();
+        entra::sign_ins(&mut d, None);
+        assert_eq!(d.warnings.len(), before + 1);
     }
 
     #[test]
@@ -2202,6 +2469,7 @@ mod tests {
             "Global Administrator",
             Privilege::Owner,
             json!({}),
+            false,
         );
         c.entry("user:boss".into(), NodeKind::Identity, "Zed");
         for i in 0..MAX_USERS {
@@ -2353,6 +2621,24 @@ mod tests {
                 ],
             ),
         );
+        // Nested groups (sc-422), one of them back round to the first.
+        groups.insert(
+            "g2".to_owned(),
+            (
+                json!({ "id": "g2", "email": "nested@acme.example", "name": "Nested" }),
+                vec![
+                    json!({ "id": "g3", "email": "deep@acme.example", "type": "GROUP" }),
+                    json!({ "id": "g-audit", "email": "audit@acme.example", "type": "GROUP" }),
+                ],
+            ),
+        );
+        groups.insert(
+            "g3".to_owned(),
+            (
+                json!({ "id": "g3", "email": "deep@acme.example", "name": "Deep" }),
+                vec![json!({ "id": "4", "email": "dan@acme.example", "type": "USER" })],
+            ),
+        );
         let r = google::Responses {
             domain: Some("acme.example"),
             clients: google::grants(&tokens),
@@ -2415,6 +2701,16 @@ mod tests {
         assert_eq!(id("group:g-audit").name, "Auditors");
         assert_eq!(id("user:3").privilege, Some(Privilege::Read));
         assert!(d.identities.iter().all(|i| i.external_id != "user:g2"));
+        // Nested: kept as group → group edges, the role reaching down.
+        assert_eq!(id("group:g2").name, "Nested");
+        assert_eq!(id("group:g3").privilege, Some(Privilege::Read));
+        assert_eq!(id("user:4").privilege, Some(Privilege::Read));
+        assert_eq!(id("user:4").details["roles"], json!(["Auditors"]));
+        let linked = |from: &str, to: &str| d.links.iter().any(|l| l.from == from && l.to == to);
+        assert!(linked("group:g2", "group:g-audit"));
+        assert!(linked("group:g3", "group:g2"));
+        assert!(linked("user:4", "group:g3"));
+        assert!(linked("group:g-audit", "group:g2"), "the cycle, once");
         assert!(
             d.links
                 .iter()
