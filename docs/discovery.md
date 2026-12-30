@@ -137,9 +137,10 @@ What comes from UniFi:
 | A client's MAC and IP address, and name | A device of its own. VPN clients, which have no MAC address, are left out. |
 | From the classic API: a device's serial number | Its serial number |
 | From the classic API: the port a device connects up through, and the port at the other end | The ports at both ends of its link |
+| From the classic API: the LLDP neighbours a device sees that aren't UniFi devices (`lldp_table`), such as another maker's switch or a phone | A link from that port to the neighbour: to the device with that MAC address if discovery knows it, otherwise to the MAC address alone |
 | From the classic API: the switch port each wired client is on | A link from that port to the client (only on an access port: at most two clients) |
 
-UniFi's official API doesn't give serial numbers or switch ports, so the workflow also reads UniFi's classic API (`stat/device` and `stat/sta`), which a UniFi OS console answers with the same API key. Turn **Serial Numbers and Switch Ports** off to leave it out. A console that doesn't answer it (an older one, say) is imported without them: the devices match by MAC address and their links show no ports.
+UniFi's official API doesn't give serial numbers or switch ports, so the workflow also reads UniFi's classic API (`stat/device` and `stat/sta`), which also lists the LLDP neighbours each device sees,, which a UniFi OS console answers with the same API key. Turn **Serial Numbers and Switch Ports** off to leave it out. A console that doesn't answer it (an older one, say) is imported without them: the devices match by MAC address and their links show no ports.
 
 ### Meraki
 
@@ -218,7 +219,7 @@ A **profile** says what to scan for a client, usually at one of its sites. They'
 |---|---|
 | **Ranges** | Up to 64 networks to scan, such as `192.168.10.0/24`. **Exclude** lists networks inside them to leave alone. |
 | **Methods** | Neighbour tables, the ARP nudge, ping, TCP ports, mDNS (Bonjour) services, SSDP (UPnP) devices and NetBIOS names (all by default; the last three ask only on the collector's own subnets), and SNMP (see [SNMP](#snmp)). |
-| **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports, over HTTP or HTTPS. It follows redirects on the same address only ([what the scan does](agents.md#network-discovery-from-a-device)). |
+| **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports, over HTTP or HTTPS. It follows redirects on the same address and to other addresses in the scan's ranges, and shows where it ended up; a device that offers only TLS 1.1 or older shows **legacy TLS only** ([what the scan does](agents.md#network-discovery-from-a-device)). |
 | **Rate** | Probes a second, 1 to 1000 (default 25). The device's own limit may be lower. |
 | **Longest run** | 30 seconds to a day (default 15 minutes). |
 | **Collectors** | Up to 8 of the client's own agent devices, in order. |

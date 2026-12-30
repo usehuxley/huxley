@@ -125,7 +125,7 @@
 			<EmptyState
 				title="Nothing mapped yet"
 				description={data.canManage
-					? 'Import From Huxley adds the connections, agents and vendors Huxley knows about, and the enterprise apps and OAuth grants of its Entra ID and Google Workspace connections. Add identities and data stores by hand.'
+					? 'Import From Huxley adds the connections, agents and vendors Huxley knows about, and the enterprise apps, OAuth grants, admin roles and privileged users of its Entra ID and Google Workspace connections. Add data stores by hand.'
 					: 'Nobody has mapped this organization yet.'}
 			/>
 		</Card>
@@ -207,7 +207,7 @@
 						title="Whole Map"
 						description={shown.length > GRAPH_LIMIT
 							? `The ${GRAPH_LIMIT} highest-scoring of ${shown.length} nodes. Filter by kind or search to see others.`
-							: 'Each node in the column of its distance from one nothing reaches, coloured by its score.'}
+							: 'Each node in the column of its distance from one nothing reaches, its border showing its score.'}
 					>
 						{#if shown.length === 0}
 							<EmptyState title="No nodes match" description="Change the filters." />

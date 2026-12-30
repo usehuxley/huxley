@@ -154,7 +154,7 @@
 	let fitOptions: FitViewOptions = $derived(
 		focusNode
 			? { nodes: [{ id: focusNode }], maxZoom: 1, minZoom: 1 }
-			: { nodes: ranNodes, maxZoom: 1, minZoom: 0.5, padding: 0.1 }
+			: { nodes: ranNodes, maxZoom: 1, minZoom: 0.5, padding: '5%' }
 	);
 </script>
 

@@ -4,7 +4,10 @@
 //! apps and OAuth clients become `entra` and `google_workspace` nodes with
 //! an edge to their tenant; a re-sync refreshes them and removes what's
 //! gone, without touching what people added; only GETs are sent; and no
-//! secret is kept.
+//! secret is kept. Privileged identities (admin roles, who holds them,
+//! apps' owners) come too, and Google's tokens are read a slice of users a
+//! run (sc-415). PIM-eligible roles, users' last sign-in and nested Google
+//! groups since sc-422.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -42,6 +45,11 @@ struct Mock {
     grants: Vec<Json>,
     assignments: BTreeMap<String, Vec<Json>>,
     sign_ins_forbidden: bool,
+    roles_forbidden: bool,
+    /// Users' `signInActivity` (Entra ID P1/P2 and AuditLog.Read.All).
+    user_sign_ins_forbidden: bool,
+    /// Google's users, a page each.
+    users: Vec<String>,
     tokens: BTreeMap<String, Vec<Json>>,
     requests: Vec<(String, String)>,
 }
@@ -129,13 +137,142 @@ async fn sign_ins(State(state): State<Shared>) -> Result<axum::Json<Json>, axum:
         "lastSignInActivity": { "lastSignInDateTime": "2026-12-20T08:00:00Z" } }] })))
 }
 
-/// Two users, a page each.
-async fn google_users(Query(q): Query<BTreeMap<String, String>>) -> axum::Json<Json> {
+/// The users, a page each (`pageToken` `p<n>`); admins for a query.
+async fn google_users(
+    State(state): State<Shared>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Result<axum::Json<Json>, axum::http::StatusCode> {
     assert_eq!(q.get("customer").map(String::as_str), Some("my_customer"));
-    if q.get("pageToken").map(String::as_str) == Some("p2") {
-        return axum::Json(json!({ "users": [{ "primaryEmail": "bob@acme.example" }] }));
+    match q.get("query").map(String::as_str) {
+        Some("isAdmin=true") => {
+            return Ok(axum::Json(
+                json!({ "users": [{ "id": "100", "primaryEmail": "root@acme.example",
+                "name": { "fullName": "Root" }, "isAdmin": true, "isEnrolledIn2Sv": false }] }),
+            ));
+        }
+        Some(_) => return Ok(axum::Json(json!({ "users": [] }))),
+        None => {}
     }
-    axum::Json(json!({ "users": [{ "primaryEmail": "ada@acme.example" }], "nextPageToken": "p2" }))
+    let users = state.lock().unwrap().users.clone();
+    let at: usize = match q.get("pageToken") {
+        Some(t) => t
+            .strip_prefix('p')
+            .and_then(|n| n.parse().ok())
+            .ok_or(axum::http::StatusCode::BAD_REQUEST)?,
+        None => 1,
+    };
+    let Some(user) = users.get(at - 1) else {
+        return Ok(axum::Json(json!({ "users": [] })));
+    };
+    let mut body = json!({ "users": [{ "primaryEmail": user }] });
+    if at < users.len() {
+        body["nextPageToken"] = json!(format!("p{}", at + 1));
+    }
+    Ok(axum::Json(body))
+}
+
+async fn role_definitions() -> axum::Json<Json> {
+    axum::Json(json!({ "value": [
+        { "id": "62e90394-69f5-4237-9190-012177145e10", "templateId": "62e90394-69f5-4237-9190-012177145e10",
+          "displayName": "Global Administrator", "isBuiltIn": true },
+        { "id": "helpdesk", "displayName": "Helpdesk Administrator", "isBuiltIn": true }] }))
+}
+
+async fn role_assignments(
+    State(state): State<Shared>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Result<axum::Json<Json>, axum::http::StatusCode> {
+    if state.lock().unwrap().roles_forbidden {
+        return Err(axum::http::StatusCode::FORBIDDEN);
+    }
+    assert_eq!(q.get("$expand").map(String::as_str), Some("principal"));
+    Ok(axum::Json(json!({ "value": [
+        { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "directoryScopeId": "/",
+          "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-ga", "displayName": "Grace",
+                         "userPrincipalName": "grace@contoso.example", "accountEnabled": true } },
+        { "roleDefinitionId": "helpdesk", "directoryScopeId": "/",
+          "principal": { "@odata.type": "#microsoft.graph.group", "id": "g1", "displayName": "Helpdesk Admins" } }] })))
+}
+
+/// PIM-eligible assignments: Pia may activate Global Administrator, and
+/// Grace (who holds it) may too.
+async fn role_eligibilities(Query(q): Query<BTreeMap<String, String>>) -> axum::Json<Json> {
+    assert_eq!(q.get("$expand").map(String::as_str), Some("principal"));
+    axum::Json(json!({ "value": [
+        { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "directoryScopeId": "/", "memberType": "Direct",
+          "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-pim", "displayName": "Pia",
+                         "userPrincipalName": "pia@contoso.example", "accountEnabled": true } },
+        { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "directoryScopeId": "/", "memberType": "Direct",
+          "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-ga", "displayName": "Grace",
+                         "userPrincipalName": "grace@contoso.example", "accountEnabled": true } }] }))
+}
+
+/// A user's last sign-in.
+async fn graph_user(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Result<axum::Json<Json>, axum::http::StatusCode> {
+    if state.lock().unwrap().user_sign_ins_forbidden {
+        return Err(axum::http::StatusCode::FORBIDDEN);
+    }
+    assert_eq!(
+        q.get("$select").map(String::as_str),
+        Some("id,signInActivity")
+    );
+    let activity = if id == "u-pim" {
+        json!({ "lastSignInDateTime": "2026-12-01T09:00:00Z",
+                "lastNonInteractiveSignInDateTime": "2026-12-26T09:00:00Z",
+                "lastSuccessfulSignInDateTime": "2026-12-26T09:00:00Z" })
+    } else {
+        json!({ "lastSignInDateTime": null })
+    };
+    Ok(axum::Json(json!({ "id": id, "signInActivity": activity })))
+}
+
+/// Google groups: g-a holds a role and has g-b in it, which has g-a back.
+async fn google_group(Path(key): Path<String>) -> axum::Json<Json> {
+    let name = if key == "g-a" { "Help Desk" } else { "Tier 2" };
+    axum::Json(json!({ "id": key, "email": format!("{key}@acme.example"), "name": name }))
+}
+
+async fn google_group_members(Path(key): Path<String>) -> axum::Json<Json> {
+    let members = match key.as_str() {
+        "g-a" => json!([{ "id": "200", "email": "gina@acme.example", "type": "USER" },
+                        { "id": "g-b", "email": "g-b@acme.example", "type": "GROUP" }]),
+        "g-b" => json!([{ "id": "201", "email": "ben@acme.example", "type": "USER" },
+                        { "id": "g-a", "email": "g-a@acme.example", "type": "GROUP" }]),
+        other => panic!("group {other}"),
+    };
+    axum::Json(json!({ "members": members }))
+}
+
+async fn group_members(Path(id): Path<String>) -> axum::Json<Json> {
+    assert_eq!(id, "g1");
+    axum::Json(
+        json!({ "value": [{ "@odata.type": "#microsoft.graph.user", "id": "u-hd",
+        "displayName": "Hal", "userPrincipalName": "hal@contoso.example", "accountEnabled": true }] }),
+    )
+}
+
+async fn registration() -> axum::Json<Json> {
+    axum::Json(json!({ "value": [{ "id": "u-hd", "isMfaRegistered": false }] }))
+}
+
+async fn google_roles() -> axum::Json<Json> {
+    axum::Json(
+        json!({ "items": [{ "roleId": "10", "roleName": "_SEED_ADMIN_ROLE", "isSuperAdminRole": true },
+                          { "roleId": "11", "roleName": "Help Desk Admin",
+                            "rolePrivileges": [{ "privilegeName": "USERS_UPDATE" }] }] }),
+    )
+}
+
+async fn google_role_assignments() -> axum::Json<Json> {
+    axum::Json(
+        json!({ "items": [{ "roleId": "10", "assignedTo": "100", "assigneeType": "user",
+        "scopeType": "CUSTOMER" },
+        { "roleId": "11", "assignedTo": "g-a", "assigneeType": "group", "scopeType": "CUSTOMER" }] }),
+    )
 }
 
 async fn google_tokens(State(state): State<Shared>, Path(user): Path<String>) -> axum::Json<Json> {
@@ -187,6 +324,37 @@ async fn mock(state: Shared) -> u16 {
         )
         .route("/admin/directory/v1/users", get(google_users))
         .route(
+            "/v1.0/roleManagement/directory/roleDefinitions",
+            get(role_definitions),
+        )
+        .route(
+            "/v1.0/roleManagement/directory/roleAssignments",
+            get(role_assignments),
+        )
+        .route("/v1.0/groups/{id}/members", get(group_members))
+        .route(
+            "/v1.0/roleManagement/directory/roleEligibilityScheduleInstances",
+            get(role_eligibilities),
+        )
+        .route("/v1.0/users/{id}", get(graph_user))
+        .route("/admin/directory/v1/groups/{key}", get(google_group))
+        .route(
+            "/admin/directory/v1/groups/{key}/members",
+            get(google_group_members),
+        )
+        .route(
+            "/v1.0/reports/authenticationMethods/userRegistrationDetails",
+            get(registration),
+        )
+        .route(
+            "/admin/directory/v1/customer/{customer}/roles",
+            get(google_roles),
+        )
+        .route(
+            "/admin/directory/v1/customer/{customer}/roleassignments",
+            get(google_role_assignments),
+        )
+        .route(
             "/admin/directory/v1/users/{user}/tokens",
             get(google_tokens),
         )
@@ -234,6 +402,7 @@ fn seed(m: &mut Mock) {
         "sp-script".into(),
         vec![json!({ "appRoleId": "r-users", "resourceId": "sp-graph" })],
     );
+    m.users = vec!["ada@acme.example".into(), "bob@acme.example".into()];
     m.tokens.insert(
         "ada@acme.example".into(),
         vec![json!({ "clientId": "zoom.apps", "displayText": "Zoom",
@@ -335,6 +504,9 @@ async fn connect(pools: &TestPools, crypto: &Crypto, root: Uuid, port: u16) -> (
 struct Row {
     id: Uuid,
     name: String,
+    kind: String,
+    privilege: Option<String>,
+    mfa: Option<String>,
     source: String,
     external_id: Option<String>,
     status: String,
@@ -348,7 +520,7 @@ struct Row {
 
 async fn nodes(pools: &TestPools, org: Uuid) -> BTreeMap<String, Row> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, name, source, external_id, status, granted_scopes, admin_consent, credential_expires_on, \
+        "SELECT id, name, kind, privilege, mfa, source, external_id, status, granted_scopes, admin_consent, credential_expires_on, \
                 last_used_at, notes, provider_details FROM grc_access_nodes WHERE org_id = $1",
     )
     .bind(org)
@@ -356,6 +528,18 @@ async fn nodes(pools: &TestPools, org: Uuid) -> BTreeMap<String, Row> {
     .await
     .unwrap();
     rows.into_iter().map(|r| (r.name.clone(), r)).collect()
+}
+
+async fn edge(pools: &TestPools, from: Uuid, to: Uuid, kind: &str) -> Option<Option<String>> {
+    sqlx::query_scalar(
+        "SELECT privilege FROM grc_access_edges WHERE from_node = $1 AND to_node = $2 AND kind = $3",
+    )
+    .bind(from)
+    .bind(to)
+    .bind(kind)
+    .fetch_optional(&pools.owner)
+    .await
+    .unwrap()
 }
 
 async fn edge_scopes(pools: &TestPools, from: Uuid) -> Option<(String, Vec<String>, bool)> {
@@ -413,7 +597,9 @@ async fn identity_providers_sync_into_the_access_map() {
     assert_eq!(g.connection_id, google);
     // Graph (granted nothing) and Teams are Microsoft's own: left out.
     assert_eq!(w.apps, 4, "{w:?}");
-    assert_eq!(w.nodes_added, 5); // and the tenant
+    // Grace, Hal, Pia (eligible), Ada (an owner), the group and two roles.
+    assert_eq!(w.identities, 7, "{w:?}");
+    assert_eq!(w.nodes_added, 12); // and the tenant
     assert_eq!(w.warnings, Vec::<String>::new());
     assert_eq!(g.apps, 3, "{g:?}"); // Zoom, Notes App, the delegation client
 
@@ -468,6 +654,96 @@ async fn identity_providers_sync_into_the_access_map() {
         n.keys()
     );
     assert!(n.contains_key("acme.example (Google Workspace)"));
+
+    // Identities (sc-415): who holds the roles, and owners.
+    let grace = &n["Grace"];
+    assert_eq!(
+        (grace.kind.as_str(), grace.privilege.as_deref()),
+        ("identity", Some("owner"))
+    );
+    assert_eq!(grace.external_id.as_deref(), Some("user:u-ga"));
+    let ga = &n["Global Administrator"];
+    assert_eq!(ga.kind, "role");
+    assert_eq!(
+        edge(&pools, grace.id, ga.id, "can_act_as").await,
+        Some(None)
+    );
+    assert_eq!(
+        edge(&pools, ga.id, tenant.id, "has_scope_on").await,
+        Some(Some("owner".into()))
+    );
+    let hal = &n["Hal"];
+    assert_eq!(hal.privilege.as_deref(), Some("admin"));
+    assert_eq!(hal.mfa.as_deref(), Some("not_enforced"));
+    assert_eq!(n["Helpdesk Admins"].kind, "group");
+    assert!(
+        edge(&pools, hal.id, n["Helpdesk Admins"].id, "can_act_as")
+            .await
+            .is_some()
+    );
+    // An app's owner can act as it.
+    assert!(
+        edge(&pools, n["Ada"].id, script.id, "can_act_as")
+            .await
+            .is_some()
+    );
+    // PIM-eligible (sc-422): an edge marked eligible; Grace's stays active.
+    let eligible = |from: Uuid, to: Uuid| {
+        let pools = pools.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT eligible FROM grc_access_edges WHERE from_node = $1 AND to_node = $2 AND kind = 'can_act_as'",
+            )
+            .bind(from)
+            .bind(to)
+            .fetch_optional(&pools.owner)
+            .await
+            .unwrap()
+        }
+    };
+    let pia = &n["Pia"];
+    assert_eq!(pia.privilege.as_deref(), Some("owner"));
+    assert_eq!(eligible(pia.id, ga.id).await, Some(true));
+    assert_eq!(eligible(grace.id, ga.id).await, Some(false));
+    assert_eq!(
+        pia.provider_details.as_ref().unwrap()["eligibleRoles"],
+        json!(["Global Administrator"])
+    );
+    // Users' last sign-in (sc-422).
+    assert_eq!(
+        pia.last_used_at,
+        Some(time::macros::datetime!(2026-12-26 09:00 UTC))
+    );
+    assert_eq!(grace.last_used_at, None);
+    // Nested Google groups (sc-422): both groups, their edges both ways
+    // (the cycle), and the role reaching the inner group's member.
+    let (outer, inner) = (&n["Help Desk"], &n["Tier 2"]);
+    assert_eq!(
+        (outer.kind.as_str(), inner.kind.as_str()),
+        ("group", "group")
+    );
+    assert!(
+        edge(&pools, inner.id, outer.id, "can_act_as")
+            .await
+            .is_some()
+    );
+    assert!(
+        edge(&pools, outer.id, inner.id, "can_act_as")
+            .await
+            .is_some()
+    );
+    let ben = n
+        .values()
+        .find(|r| r.external_id.as_deref() == Some("user:201"))
+        .unwrap();
+    assert_eq!(ben.privilege.as_deref(), Some("admin"));
+    assert!(edge(&pools, ben.id, inner.id, "can_act_as").await.is_some());
+    assert!(g.warnings.is_empty(), "{g:?}");
+    let super_admin = &n["Root"];
+    assert_eq!(super_admin.source, "google_workspace");
+    assert_eq!(super_admin.privilege.as_deref(), Some("owner"));
+    assert_eq!(super_admin.mfa.as_deref(), Some("not_enforced"));
+    assert_eq!(n["_SEED_ADMIN_ROLE"].kind, "role");
 
     // Never a secret: not the value, its hint, the certificate or its thumbprint.
     let all: Vec<Json> =
@@ -529,6 +805,8 @@ async fn identity_providers_sync_into_the_access_map() {
         m.grants.retain(|g| g["clientId"] != "sp-old");
         m.grants[0]["scope"] = json!("Mail.ReadWrite");
         m.sign_ins_forbidden = true;
+        m.roles_forbidden = true;
+        m.user_sign_ins_forbidden = true;
         m.tokens.get_mut("bob@acme.example").unwrap().pop();
     }
     let second = engine.access_map_provider_sync(&ctx, root).await.unwrap();
@@ -538,7 +816,8 @@ async fn identity_providers_sync_into_the_access_map() {
         (0, 1, 1),
         "{w:?}"
     );
-    assert_eq!(w.warnings.len(), 1, "{w:?}");
+    // Apps' and users' sign-ins, and roles, couldn't be read.
+    assert_eq!(w.warnings.len(), 3, "{w:?}");
     assert_eq!((g.nodes_removed, g.nodes_disabled), (1, 0), "{g:?}");
 
     let n = nodes(&pools, root).await;
@@ -568,6 +847,24 @@ async fn identity_providers_sync_into_the_access_map() {
     );
     // Delegation is kept: the audit log only keeps six months.
     assert!(n.contains_key("1029384756 (domain-wide delegation)"));
+    // Roles unread: identities kept as they were, with their edges.
+    assert_eq!(n["Grace"].privilege.as_deref(), Some("owner"));
+    assert_eq!(
+        n["Pia"].last_used_at,
+        Some(time::macros::datetime!(2026-12-26 09:00 UTC)),
+        "last sign-in kept"
+    );
+    assert_eq!(n["Hal"].status, "active");
+    assert!(
+        edge(
+            &pools,
+            n["Grace"].id,
+            n["Global Administrator"].id,
+            "can_act_as"
+        )
+        .await
+        .is_some()
+    );
 
     // A connection gone takes its nodes with it.
     sqlx::query("DELETE FROM connections WHERE id = $1")
@@ -621,4 +918,214 @@ async fn a_provider_that_cant_be_read_changes_nothing() {
     assert!(!g.synced);
     assert_eq!(g.warnings.len(), 1, "{g:?}");
     assert_eq!(nodes(&pools, root).await.len(), before);
+}
+
+/// A big domain: a run reads two pages of users (500 each in production, a
+/// user each here) and the next goes on from there; apps come from every
+/// user's tokens as last read; users gone are dropped when a pass ends.
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn google_tokens_resume_where_the_last_run_stopped() {
+    let Some(db) = isolated("access_map_providers_cursor").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let state: Shared = Arc::default();
+    {
+        let mut m = state.lock().unwrap();
+        seed(&mut m);
+        m.users.push("carol@acme.example".into());
+        m.tokens.insert(
+            "carol@acme.example".into(),
+            vec![
+                json!({ "clientId": "carol.apps", "displayText": "Carol's App",
+                         "scopes": ["https://www.googleapis.com/auth/drive.readonly"] }),
+            ],
+        );
+    }
+    let port = mock(state.clone()).await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (_, google) = connect(&pools, &crypto, root, port).await;
+    let config = EngineConfig {
+        egress: EgressConfig {
+            private_hosts: vec!["localhost".into()],
+            ..EgressConfig::default()
+        },
+        ..EngineConfig::default()
+    };
+    let engine = Engine::with_config(pools.app.clone(), crypto, &config);
+    let ctx = RequestContext::system(Via::System);
+    let cursor = async || -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT user_cursor FROM grc_access_provider_cursors WHERE connection_id = $1",
+        )
+        .bind(google)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap()
+    };
+    let google_apps = async || -> Vec<String> {
+        let mut v: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM grc_access_nodes WHERE org_id = $1 AND source = 'google_workspace' AND kind = 'app'",
+        )
+        .bind(root)
+        .fetch_all(&pools.owner)
+        .await
+        .unwrap();
+        v.sort();
+        v
+    };
+
+    // Run 1: Ada and Bob; Carol's turn is next.
+    let first = engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    let g = first.iter().find(|s| s.connection_id == google).unwrap();
+    assert!(g.synced, "{g:?}");
+    assert!(
+        g.warnings
+            .iter()
+            .any(|w| w.contains("going on where the last stopped")),
+        "{g:?}"
+    );
+    assert_eq!(cursor().await.as_deref(), Some("p3"));
+    assert_eq!(
+        google_apps().await,
+        ["1029384756 (domain-wide delegation)", "Notes App", "Zoom"]
+    );
+
+    // Run 2: Carol; Ada's and Bob's apps stay, as last read.
+    let tokens_read = |m: &Mock| {
+        m.requests
+            .iter()
+            .filter(|(_, p)| p.ends_with("/tokens"))
+            .count()
+    };
+    let before = tokens_read(&state.lock().unwrap());
+    engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    assert_eq!(
+        tokens_read(&state.lock().unwrap()) - before,
+        1,
+        "only Carol's"
+    );
+    assert_eq!(cursor().await, None, "the pass is over");
+    assert_eq!(
+        google_apps().await,
+        [
+            "1029384756 (domain-wide delegation)",
+            "Carol's App",
+            "Notes App",
+            "Zoom"
+        ]
+    );
+
+    // Bob leaves; the next pass (Ada, Carol) ends without him, and his
+    // Notes App goes.
+    state
+        .lock()
+        .unwrap()
+        .users
+        .retain(|u| u != "bob@acme.example");
+    engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    assert_eq!(cursor().await, None);
+    assert_eq!(
+        google_apps().await,
+        ["1029384756 (domain-wide delegation)", "Carol's App", "Zoom"]
+    );
+    let zoom_users: Json = sqlx::query_scalar(
+        "SELECT provider_details -> 'users' FROM grc_access_nodes WHERE org_id = $1 AND name = 'Zoom'",
+    )
+    .bind(root)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(zoom_users, json!(1));
+
+    // A place Google no longer takes: start over.
+    sqlx::query(
+        "UPDATE grc_access_provider_cursors SET user_cursor = 'stale' WHERE connection_id = $1",
+    )
+    .bind(google)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let again = engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    let g = again.iter().find(|s| s.connection_id == google).unwrap();
+    assert!(g.synced, "{g:?}");
+    assert!(g.warnings.iter().any(|w| w.contains("expired")), "{g:?}");
+    assert_eq!(cursor().await, None);
+}
+
+/// A domain-wide delegation client older than the audit log, added by
+/// hand: the sync keeps it until the log shows it removed.
+#[tokio::test]
+async fn delegation_added_by_hand_is_kept_by_the_sync() {
+    let Some(db) = isolated("access_map_providers_dwd").await else {
+        return;
+    };
+    let pools = db.pools.clone();
+    let root = ensure_root(&pools).await;
+    let state: Shared = Arc::default();
+    seed(&mut state.lock().unwrap());
+    let port = mock(state.clone()).await;
+    let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (graph, google) = connect(&pools, &crypto, root, port).await;
+    let config = EngineConfig {
+        egress: EgressConfig {
+            private_hosts: vec!["localhost".into()],
+            ..EgressConfig::default()
+        },
+        ..EngineConfig::default()
+    };
+    let engine = Engine::with_config(pools.app.clone(), crypto, &config);
+    let ctx = RequestContext::system(Via::System);
+    engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    let tenant = |connection: Uuid| {
+        let pools = pools.clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM grc_access_nodes WHERE source_ref = $1 AND external_id = 'tenant'",
+            )
+            .bind(connection)
+            .fetch_one(&pools.owner)
+            .await
+            .unwrap()
+        }
+    };
+    let input = huxley_grc::access::idp::DelegationClientInput {
+        client_id: "5556667778".into(),
+        name: Some("Old Backup".into()),
+        scopes: vec!["https://mail.google.com/".into(), " ".into()],
+    };
+    // Only to a Google Workspace tenant.
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let entra_tenant = tenant(graph).await;
+    assert!(
+        huxley_grc::access::idp::add_delegation_client(&mut tx, &ctx, entra_tenant, &input)
+            .await
+            .is_err()
+    );
+    drop(tx);
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let node =
+        huxley_grc::access::idp::add_delegation_client(&mut tx, &ctx, tenant(google).await, &input)
+            .await
+            .unwrap()
+            .id;
+    tx.commit().await.unwrap();
+    let found = nodes(&pools, root).await;
+    let old = &found["Old Backup (domain-wide delegation)"];
+    assert_eq!(old.id, node);
+    assert_eq!(old.external_id.as_deref(), Some("dwd:5556667778"));
+    // Every user's mail: more than one user's grant of it.
+    assert_eq!(old.privilege.as_deref(), Some("admin"));
+    assert_eq!(old.granted_scopes, ["https://mail.google.com/"]);
+    assert_eq!(old.provider_details.as_ref().unwrap()["addedByHand"], true);
+
+    engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    let found = nodes(&pools, root).await;
+    assert!(found.contains_key("Old Backup (domain-wide delegation)"));
+    assert!(
+        edge_scopes(&pools, node).await.is_some(),
+        "its edge is kept too"
+    );
 }

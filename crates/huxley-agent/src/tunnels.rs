@@ -36,6 +36,12 @@ const DNS_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the LAN side may leave sent bytes unacknowledged before the
 /// kernel gives up on it (`TCP_USER_TIMEOUT`).
 const USER_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a tunnel that ended waits for the gateway to end its call, so
+/// frames already queued reach it.
+const LINGER: Duration = Duration::from_secs(5);
+/// How long a tunnel with one side closed may go without a byte either
+/// way before it ends.
+const HALF_CLOSED_IDLE: Duration = Duration::from_secs(30);
 /// Open requests the core checks at once: more are dropped (the gateway
 /// times them out).
 const VERIFYING: usize = 4;
@@ -514,6 +520,14 @@ struct Stops {
 /// the bytes sent up (to Huxley) and down, and why it ended. Reads from
 /// either side only as fast as the other takes them, so a slow reader
 /// slows the database instead of filling memory.
+///
+/// Each direction closes on its own, as TCP does (sc-423): the target's
+/// EOF is a `Close` up, after every byte before it, and Huxley's `Close`
+/// shuts down the socket's write half while the target's answer still
+/// comes back. The tunnel ends when the gateway ends the call, once both
+/// have closed. Anything else (a stop, a limit, a broken socket) ends the
+/// request stream without a `Close`, which the gateway takes as an abort.
+#[allow(clippy::too_many_lines)] // one loop, both directions and every stop
 async fn pipe(
     client: &mut AgentGatewayClient<Channel>,
     tunnel_id: Uuid,
@@ -539,8 +553,15 @@ async fn pipe(
         Ok(r) => r.into_inner(),
         Err(_) => return (0, 0, "the gateway refused the tunnel stream"),
     };
+    // `None` once the target's EOF has gone up: the request stream ends
+    // after its last frames.
+    let mut tx = Some(tx);
     let (mut read, mut write) = stream.into_split();
     let (mut sent_up, mut sent_down) = (0u64, 0u64);
+    // Huxley's Close came: nothing more goes to the target.
+    let mut huxley_closed = false;
+    // Which side closed first, for the log.
+    let mut first: Option<&'static str> = None;
     let deadline = tokio::time::sleep(lifetime);
     tokio::pin!(deadline);
     let mut buf = vec![0u8; tunnels::MAX_FRAME];
@@ -557,34 +578,54 @@ async fn pipe(
             }
         };
     }
+    // Whether the gateway ended the call (then nothing is left to flush).
+    let mut ended = false;
     let reason = loop {
-        let idle_timer = tokio::time::sleep(idle);
+        // Once a side has closed, a quiet tunnel ends sooner: a target that
+        // closed for good looks like one that only half-closed.
+        let idle_timer = tokio::time::sleep(if first.is_some() {
+            idle.min(HALF_CLOSED_IDLE)
+        } else {
+            idle
+        });
         tokio::select! {
             () = stop.agent.cancelled() => break "the agent stopped",
             () = stop.switched_off.cancelled() => break "Huxley switched this device's tunnels off",
             () = &mut deadline => break "the tunnel reached its longest lifetime",
             () = idle_timer => break "idle",
-            n = read.read(&mut buf) => match n {
-                Ok(0) | Err(_) => {
-                    let close = TunnelUp { msg: Some(tunnel_up::Msg::Close(TunnelClose {
-                        reason: "the target closed the connection".into(),
-                    })) };
-                    let _ = bounded!(tx.send(close), "the gateway stopped reading");
-                    break "the target closed the connection";
-                }
-                Ok(n) => {
-                    sent_up += n as u64;
-                    let data = TunnelUp { msg: Some(tunnel_up::Msg::Data(buf[..n].to_vec())) };
-                    match bounded!(tx.send(data), "the gateway stopped reading") {
-                        Ok(Ok(())) => {}
-                        Ok(Err(_)) => break "the gateway stream closed",
-                        Err(why) => break why,
+            n = read.read(&mut buf), if tx.is_some() => {
+                let Some(up) = tx.as_ref() else { continue };
+                match n {
+                    Ok(0) | Err(_) => {
+                        let close = TunnelUp { msg: Some(tunnel_up::Msg::Close(TunnelClose {
+                            reason: "the target closed the connection".into(),
+                        })) };
+                        match bounded!(up.send(close), "the gateway stopped reading") {
+                            Ok(Ok(())) => {}
+                            Ok(Err(_)) => break "the gateway stream closed",
+                            Err(why) => break why,
+                        }
+                        // Ends the request stream after the Close.
+                        tx = None;
+                        first.get_or_insert("the target closed the connection");
+                    }
+                    Ok(n) => {
+                        sent_up += n as u64;
+                        let data = TunnelUp { msg: Some(tunnel_up::Msg::Data(buf[..n].to_vec())) };
+                        match bounded!(up.send(data), "the gateway stopped reading") {
+                            Ok(Ok(())) => {}
+                            Ok(Err(_)) => break "the gateway stream closed",
+                            Err(why) => break why,
+                        }
                     }
                 }
             },
-            m = down.message() => match m {
-                Ok(Some(msg)) => match msg.msg {
+            m = down.message() => if let Ok(Some(msg)) = m {
+                match msg.msg {
                     Some(tunnel_down::Msg::Data(bytes)) => {
+                        if huxley_closed {
+                            break "Huxley sent bytes after closing";
+                        }
                         if bytes.len() > tunnels::MAX_FRAME {
                             break "a frame was too large";
                         }
@@ -595,13 +636,34 @@ async fn pipe(
                             Err(why) => break why,
                         }
                     }
-                    Some(tunnel_down::Msg::Close(_)) => break "Huxley closed the tunnel",
+                    Some(tunnel_down::Msg::Close(_)) => {
+                        // The target sees EOF; its answer still comes back.
+                        huxley_closed = true;
+                        let _ = bounded!(write.shutdown(), "the target stopped reading");
+                        first.get_or_insert("Huxley closed the tunnel");
+                    }
                     None => {}
-                },
-                Ok(None) | Err(_) => break "the gateway stream closed",
+                }
+            } else {
+                ended = true;
+                break match first {
+                    Some(first) if huxley_closed && tx.is_none() => first,
+                    _ => "the gateway stream closed",
+                };
             },
         }
     };
+    // Ends the request stream (without a Close if the target hadn't
+    // closed: the gateway aborts the tunnel), then lets the gateway end the
+    // call. Dropping the call before then would reset it, and h2 drops
+    // whatever frames it hasn't written yet with it.
+    drop(tx);
+    if !ended && !stop.agent.is_cancelled() && !stop.switched_off.is_cancelled() {
+        let _ = tokio::time::timeout(LINGER, async {
+            while let Ok(Some(_)) = down.message().await {}
+        })
+        .await;
+    }
     let _ = tokio::time::timeout(Duration::from_secs(5), write.shutdown()).await;
     (sent_up, sent_down, reason)
 }

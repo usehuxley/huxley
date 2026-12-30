@@ -805,8 +805,14 @@ impl Engine {
         let settings = Json::Object(resolved.settings.clone());
         let via = huxley_integrations::database::Via::from_settings(&settings)
             .map_err(|m| error("definition", format!("via: {m}")))?;
+        // A GraphQL API connection's own CA (sc-418), direct or routed.
+        let tls_ca = target
+            .action
+            .graphql
+            .as_ref()
+            .and_then(|_| huxley_integrations::graphql::tls_ca(&settings));
         let Some(via) = via else {
-            return Ok(self.egress.clone());
+            return crate::graphql::with_connection_ca(self.egress.clone(), tls_ca.as_ref());
         };
         if target.action.graphql.is_none() {
             return Err(error(
@@ -820,15 +826,17 @@ impl Engine {
             run_id,
             step_id: None,
         };
-        self.routed_egress(
-            via,
-            huxley_integrations::graphql::http_over_tunnel_allowed(&settings),
-            org_id,
-            target.connection_id,
-            &tag,
-            &url,
-        )
-        .await
+        let egress = self
+            .routed_egress(
+                via,
+                huxley_integrations::graphql::http_over_tunnel_allowed(&settings),
+                org_id,
+                target.connection_id,
+                &tag,
+                &url,
+            )
+            .await?;
+        crate::graphql::with_connection_ca(egress, tls_ca.as_ref())
     }
 
     /// Sends the request: one page; every page with `all_pages`; or, for

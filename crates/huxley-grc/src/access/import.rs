@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::analysis::privilege_from_scopes;
 use super::{
-    AuthMechanism, CredentialStorage, Criticality, EdgeKind, NodeKind, NodeStatus, Privilege,
+    AuthMechanism, CredentialStorage, Criticality, EdgeKind, Mfa, NodeKind, NodeStatus, Privilege,
     Source, Tenancy,
 };
 use crate::GrcResult;
@@ -73,6 +73,9 @@ pub(super) struct Facts<'a> {
     pub credential: Option<(Option<Date>, Option<i32>)>,
     /// What an identity provider says about it.
     pub details: Option<&'a Value>,
+    /// Set when the source says (an identity provider's user); otherwise
+    /// kept.
+    pub mfa: Option<Mfa>,
 }
 
 impl<'a> Facts<'a> {
@@ -104,6 +107,7 @@ impl<'a> Facts<'a> {
             admin_consent: None,
             credential: None,
             details: None,
+            mfa: None,
         }
     }
 }
@@ -144,9 +148,9 @@ impl<'c> Run<'c> {
             "INSERT INTO grc_access_nodes (id, org_id, source, source_ref, kind, name, auth_mechanism, privilege, \
                 granted_scopes, tenancy, credential_storage, status, last_used_at, asset_id, vendor_id, criticality, \
                 description, created_by, external_id, admin_consent, credential_expires_on, credential_lifetime_days, \
-                provider_details) \
+                provider_details, mfa) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12, 'active'), $13, $14, $15, $16, $17, $18, \
-                $20, coalesce($21, false), $23, $24, $25) \
+                $20, coalesce($21, false), $23, $24, $25, $27) \
              ON CONFLICT (org_id, source, coalesce(source_ref, '00000000-0000-0000-0000-000000000000'::uuid), \
                 coalesce(external_id, '')) WHERE source <> 'manual' \
              DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, \
@@ -168,6 +172,7 @@ impl<'c> Run<'c> {
                 credential_lifetime_days = CASE WHEN $22 THEN EXCLUDED.credential_lifetime_days \
                                                 ELSE grc_access_nodes.credential_lifetime_days END, \
                 provider_details = coalesce(EXCLUDED.provider_details, grc_access_nodes.provider_details), \
+                mfa = coalesce(EXCLUDED.mfa, grc_access_nodes.mfa), \
                 asset_id = coalesce(EXCLUDED.asset_id, grc_access_nodes.asset_id), \
                 vendor_id = coalesce(EXCLUDED.vendor_id, grc_access_nodes.vendor_id), updated_at = now() \
              RETURNING id, (xmax = 0)",
@@ -198,6 +203,7 @@ impl<'c> Run<'c> {
         .bind(f.credential.and_then(|c| c.1))
         .bind(f.details)
         .bind(f.last_used_partial)
+        .bind(f.mfa)
         .fetch_one(&mut *self.conn)
         .await?;
         if added {
@@ -219,17 +225,31 @@ impl<'c> Run<'c> {
         privilege: Option<Privilege>,
         scopes: &[String],
     ) -> GrcResult<()> {
+        self.edge_as(from, to, kind, privilege, scopes, false).await
+    }
+
+    /// [`Self::edge`], eligible (a PIM-eligible role, sc-422) or not.
+    pub(super) async fn edge_as(
+        &mut self,
+        from: Uuid,
+        to: Uuid,
+        kind: EdgeKind,
+        privilege: Option<Privilege>,
+        scopes: &[String],
+        eligible: bool,
+    ) -> GrcResult<()> {
         if from == to {
             return Ok(());
         }
         // Edges changed by hand (no longer `imported`) are left as they are.
         let row: (Uuid, bool) = sqlx::query_as(
             "INSERT INTO grc_access_edges (id, org_id, from_node, to_node, kind, privilege, scopes, imported, created_by, \
-                source_ref) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9) \
+                source_ref, eligible) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10) \
              ON CONFLICT (from_node, to_node, kind) DO UPDATE SET \
                 privilege = CASE WHEN grc_access_edges.imported THEN EXCLUDED.privilege ELSE grc_access_edges.privilege END, \
                 scopes = CASE WHEN grc_access_edges.imported THEN EXCLUDED.scopes ELSE grc_access_edges.scopes END, \
+                eligible = CASE WHEN grc_access_edges.imported THEN EXCLUDED.eligible ELSE grc_access_edges.eligible END, \
                 updated_at = now() \
              RETURNING id, (xmax = 0)",
         )
@@ -242,6 +262,7 @@ impl<'c> Run<'c> {
         .bind(scopes)
         .bind(self.actor)
         .bind(self.edge_ref)
+        .bind(eligible)
         .fetch_one(&mut *self.conn)
         .await?;
         if row.1 {

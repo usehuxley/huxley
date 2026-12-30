@@ -157,7 +157,12 @@ async fn workers_take_only_their_kinds() {
 /// jobs.
 #[tokio::test]
 async fn health_reports_how_long_due_jobs_have_waited() {
-    let Some(pools) = pools().await else { return };
+    // A database of its own: health counts every job, and other tests add
+    // and claim jobs on the shared one between `before` and `after`.
+    let Some(db) = huxley_db::testing::isolated("queue_health").await else {
+        return;
+    };
+    let pools = &db.pools;
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let before = queue::health(&mut tx).await.unwrap();
     assert_eq!(

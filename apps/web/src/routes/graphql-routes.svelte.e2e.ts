@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { gotoHydrated, signInPage } from '@usehuxley/e2e';
 
 // Full-stack: a GraphQL API connection's Route (sc-404, ADR-162), picked
-// in a real browser. No gateway or agent runs here, so the device is
+// in a real browser, and its own CA (sc-418). No gateway or agent runs here, so the device is
 // written straight into the database (it'd come from an enrolled agent
 // reporting [tunnels]) and removed afterwards. It holds no control
 // stream, so Test Connection fails with the route's reason: proof the
@@ -21,6 +21,18 @@ function sql(query: string): string {
 }
 
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
+
+/** A private CA's certificate (public, made for this test with openssl, no key kept). */
+const PRIVATE_CA = `-----BEGIN CERTIFICATE-----
+MIIBdTCCARqgAwIBAgIUSHa2wtsHrzupYKvQPA1JWmDSGeUwCgYIKoZIzj0EAwIw
+IDEeMBwGA1UEAwwVSHV4bGV5IGUyZSBwcml2YXRlIENBMB4XDTI2MTIyOTE4NTg0
+M1oXDTM2MTIyNjE4NTg0M1owIDEeMBwGA1UEAwwVSHV4bGV5IGUyZSBwcml2YXRl
+IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEM82q1Z6bJ+jqSaVfMMYaUghN
+bvsM1VRjjGvwVDc/ar5sZlBkmi7aHHebnMD0Yf5qL7Dg3zx03z/YM1ydIChlJqMy
+MDAwHQYDVR0OBBYEFIKB8x6sh7tMP/C+LqmwO4KQUdXXMA8GA1UdEwEB/wQFMAMB
+Af8wCgYIKoZIzj0EAwIDSQAwRgIhAJCVlXcDV+stoSRc0V3uA/zHY3JN4EWeevVR
+fnlsjT+lAiEA6OtqOubSRSBdL8lJf0xBzwnWX3cD+AkDubSZcNBpXoY=
+-----END CERTIFICATE-----`;
 
 /** A device in the provider that reported [tunnels], not connected. */
 function seed(stamp: string): { id: string; host: string; cleanup: () => void } {
@@ -109,6 +121,31 @@ test.describe('GraphQL API connection routes', () => {
 			await expect(editor.getByRole('status').filter({ hasText: 'plain HTTP' })).toHaveCount(0);
 			await gotoHydrated(page, integration);
 			await expect(listed.getByText('HTTP Over Tunnel', { exact: true })).toHaveCount(0);
+
+			// A private CA for the server (sc-418): only PEM certificates
+			// are taken, and the editor and the list say one is set.
+			await listed.getByRole('link', { name: 'Clinic', exact: true }).click();
+			await expect(editor.getByText('No Custom CA', { exact: true })).toBeVisible();
+			const ca = editor.getByLabel('CA Certificate', { exact: true });
+			await ca.fill('not a certificate');
+			await editor.getByRole('button', { name: 'Save Changes' }).click();
+			await expect(editor.getByRole('alert')).toContainText('PEM certificates');
+			await ca.fill(PRIVATE_CA);
+			await editor.getByLabel('Trust Only This CA').check();
+			await editor.getByRole('button', { name: 'Save Changes' }).click();
+			await expect(
+				editor.getByText('Custom CA Set · 1 certificate', { exact: true })
+			).toBeVisible();
+			await gotoHydrated(page, page.url());
+			await expect(editor.getByLabel('CA Certificate', { exact: true })).toHaveValue(PRIVATE_CA);
+			await expect(editor.getByLabel('Trust Only This CA')).toBeChecked();
+			await gotoHydrated(page, integration);
+			await expect(listed.getByText('Custom CA', { exact: true })).toBeVisible();
+
+			// Settings → Huxley Agent → Tunnels lists the device.
+			await gotoHydrated(page, '/settings/agents');
+			await expect(page.getByRole('heading', { name: 'Tunnels', exact: true })).toBeVisible();
+			await expect(page.getByRole('list', { name: 'Tunnels' })).toContainText(device.host);
 		} finally {
 			device.cleanup();
 		}

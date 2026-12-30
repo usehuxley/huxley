@@ -26,7 +26,7 @@ export const load: PageServerLoad = async (event) => {
 		client.GET('/api/v1/agents/relay-lists'),
 		client.GET('/api/v1/agents/site-relay-lists'),
 		client.GET('/api/v1/agents/sites'),
-		// Database tunnels through devices (ADR-151).
+		// Tunnels through devices, for databases and GraphQL APIs (ADR-151, ADR-162).
 		client.GET('/api/v1/agents/tunnels'),
 		client.GET('/api/v1/agents/tunnels/allowlists')
 	]);

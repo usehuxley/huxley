@@ -60,6 +60,10 @@ text_enum! {
         Tenant => "Tenant",
         System => "System",
         DataStore => "Data Store",
+        // An admin role an identity provider assigns, and a group of
+        // identities such as one holding it (sc-415).
+        Role => "Role",
+        Group => "Group",
     }
 }
 
@@ -268,11 +272,15 @@ pub struct AccessEdge {
     pub notes: Option<String>,
     /// Made by an import (refreshed by the next one).
     pub imported: bool,
+    /// Eligible, not active (sc-422): an Entra ID PIM-eligible role
+    /// assignment, which the identity must activate before it holds the
+    /// role. Counted in the blast radius all the same.
+    pub eligible: bool,
     #[sqlx(skip)]
     pub score: Score,
 }
 
-const EDGE: &str = "SELECT id, org_id, from_node, to_node, kind, privilege, scopes, used_scopes, notes, imported \
+const EDGE: &str = "SELECT id, org_id, from_node, to_node, kind, privilege, scopes, used_scopes, notes, imported, eligible \
      FROM grc_access_edges";
 
 /// Totals for the map's header.

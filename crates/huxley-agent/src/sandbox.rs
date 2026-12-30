@@ -335,7 +335,7 @@ mod tests {
                     100,
                     Box::new(crate::scan::rate::SystemClock::default()),
                 );
-                probe::Web::new(&[])
+                probe::Web::new(probe::Scope::default())
                     .page(stream.unwrap(), probe::Scheme::Https, ip, port, &limiter)
                     .await
                     .and_then(|p| p.title)

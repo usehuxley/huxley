@@ -3055,7 +3055,7 @@ name = "huxley-agent-netwin"
 version = "0.1.0"
 dependencies = [
  "socket2",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3104,7 +3104,7 @@ dependencies = [
 name = "huxley-agent-tpm-win"
 version = "0.1.0"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3124,6 +3124,7 @@ dependencies = [
  "huxley-notify",
  "huxley-orgs",
  "huxley-variables",
+ "jiff 0.2.46",
  "reqwest 0.13.5",
  "serde",
  "serde_json",
@@ -3777,6 +3778,7 @@ dependencies = [
  "huxley-hwf",
  "huxley-variables",
  "proptest",
+ "rcgen",
  "schemars 1.2.3",
  "serde",
  "serde-saphyr",
@@ -3789,6 +3791,7 @@ dependencies = [
  "url",
  "utoipa",
  "uuid",
+ "x509-parser",
  "zeroize",
 ]
 

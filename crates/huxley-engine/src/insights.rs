@@ -94,7 +94,7 @@ impl Totals {
     #[allow(clippy::cast_precision_loss)]
     pub fn success_rate(&self) -> Option<f64> {
         let finished = self.succeeded + self.failed;
-        (finished > 0).then(|| self.succeeded as f64 / finished as f64)
+        (finished > 0).then_some(self.succeeded as f64 / finished as f64)
     }
 }
 

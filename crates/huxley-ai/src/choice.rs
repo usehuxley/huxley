@@ -209,14 +209,12 @@ async fn owned_by_provider(conn: &mut PgConnection, connection_id: Uuid) -> sqlx
     .map(|k: Option<bool>| k.unwrap_or(false))
 }
 
-/// A connection's monthly token budget, if it has one.
+/// A connection's token budget per period, if it has one.
 pub async fn budget(conn: &mut PgConnection, connection_id: Uuid) -> sqlx::Result<Option<i64>> {
     Ok(crate::budget::get(conn, connection_id)
         .await?
-        .map(|b| b.monthly_token_budget))
+        .map(|b| b.token_budget))
 }
-
-pub use crate::budget::used_this_month;
 
 /// A model, as offered for a connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -330,15 +328,19 @@ impl Ai {
             }
         };
         // Only a budget that stops calls is checked before one (sc-312).
-        let limit = crate::budget::get(&mut tx, resolved.connection_id)
+        let stopping = crate::budget::get(&mut tx, resolved.connection_id)
             .await
             .map_err(|e| internal(&e))?
-            .filter(|b| b.stop_at_budget)
-            .map(|b| b.monthly_token_budget);
-        let used = match limit {
-            Some(_) => used_this_month(&mut tx, resolved.connection_id)
-                .await
-                .map_err(|e| internal(&e))?,
+            .filter(|b| b.stop_at_budget);
+        let limit = stopping.as_ref().map(|b| b.token_budget);
+        let used = match &stopping {
+            Some(b) => {
+                let window =
+                    crate::budget::current_window(&mut tx, resolved.connection_id, b.period).await;
+                crate::budget::used_since(&mut tx, resolved.connection_id, window.starts)
+                    .await
+                    .map_err(|e| internal(&e))?
+            }
             None => 0,
         };
         let server_role_ok = owned_by_provider(&mut tx, resolved.connection_id)

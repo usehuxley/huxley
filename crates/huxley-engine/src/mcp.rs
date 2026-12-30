@@ -66,6 +66,9 @@ pub(crate) struct Endpoint {
     pub(crate) via: Option<huxley_integrations::database::Via>,
     /// It may go through its route over `http`/`ws` (its opt-out).
     pub(crate) allow_http: bool,
+    /// A GraphQL API connection's own CA bundle (PEM), and whether it's
+    /// the only one trusted (sc-418).
+    pub(crate) tls_ca: Option<(String, bool)>,
 }
 
 /// How long an unused session is kept.
@@ -994,6 +997,7 @@ fn endpoint(
         persisted_queries: false,
         via: None,
         allow_http: false,
+        tls_ca: None,
     })
 }
 
@@ -1196,6 +1200,11 @@ impl Engine {
             persisted_queries: kind == EndpointKind::Graphql && persisted_queries,
             via,
             allow_http,
+            tls_ca: if kind == EndpointKind::Graphql {
+                huxley_integrations::graphql::tls_ca(&Json::Object(resolved.settings.clone()))
+            } else {
+                None
+            },
             ..endpoint
         }))
     }
@@ -1441,6 +1450,7 @@ mod tests {
             persisted_queries: false,
             via: None,
             allow_http: false,
+            tls_ca: None,
         }
     }
 

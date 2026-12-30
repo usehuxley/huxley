@@ -103,6 +103,7 @@ export const actions: Actions = {
 		return { message: 'Workflow default saved.' };
 	},
 	budget: async (event) => {
+		const periodOf = (v: string) => (v === 'day' || v === 'week' ? v : 'month');
 		const form = await event.request.formData();
 		const raw = formString(form, 'budget').trim();
 		const levels = formString(form, 'alertPercents')
@@ -115,7 +116,8 @@ export const actions: Actions = {
 		const { error: problem, response } = await api(event).PUT('/api/v1/ai/budgets', {
 			body: {
 				connectionId: formString(form, 'connectionId'),
-				monthlyTokenBudget: raw ? Number(raw) : null,
+				tokenBudget: raw ? Number(raw) : null,
+				period: periodOf(formString(form, 'period')),
 				alertPercents: levels,
 				alertExceeded: form.has('alertExceeded'),
 				stopAtBudget: form.has('stopAtBudget')

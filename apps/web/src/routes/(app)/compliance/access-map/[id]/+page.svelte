@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { Pencil, Plus, ShieldAlert, Trash2, Zap } from '@lucide/svelte';
+	import { KeyRound, Pencil, Plus, ShieldAlert, Trash2, Zap } from '@lucide/svelte';
 	import { Badge, Button, Card, Dialog, Field, Input, Select } from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { RISK_STATUSES } from '#lib/compliance/risk.ts';
@@ -31,6 +31,12 @@
 	let nameOf = $derived(new Map(d.names.map((x) => [x.id, x.name])));
 	let removing = $state(false);
 	let linking = $state(false);
+	// A Google Workspace tenant a sync made: delegation clients older than
+	// the audit log can be added by hand (sc-415).
+	let delegating = $state(false);
+	let googleTenant = $derived(
+		n.source === 'google_workspace' && n.externalId === 'tenant' && data.canManage
+	);
 	let others = $derived(
 		d.names
 			.filter((x) => x.id !== n.id)
@@ -95,6 +101,11 @@
 			<Button href="{resolve('/(app)/compliance/access-map/simulate')}?org={n.orgId}&node={n.id}">
 				<Zap size={16} /> Simulate With Others
 			</Button>
+			{#if googleTenant}
+				<Button onclick={() => (delegating = true)}>
+					<KeyRound size={16} /> Add a Delegation Client
+				</Button>
+			{/if}
 			{#if data.canManage}
 				<Button onclick={() => (raising = true)}><ShieldAlert size={16} /> Add a Risk</Button>
 				<Button variant="danger" onclick={() => (removing = true)}>Delete</Button>
@@ -184,7 +195,11 @@
 	</div>
 
 	{#if n.providerDetails}
-		<ProviderDetails details={n.providerDetails} today={new Date().toISOString().slice(0, 10)} />
+		<ProviderDetails
+			details={n.providerDetails}
+			today={new Date().toISOString().slice(0, 10)}
+			lastSignIn={n.kind === 'identity' ? (n.lastUsedAt ?? null) : undefined}
+		/>
 	{/if}
 
 	<Card title="Edges" description="What it reaches, and what reaches it.">
@@ -208,7 +223,9 @@
 								<li class="flex items-center gap-2 py-2 text-sm">
 									<span class="text-fg-subtle">
 										{side.out ? '' : 'from'}
-										{named(EDGE_KINDS, e.kind).toLowerCase()}{privilegeOf(e)}
+										{named(EDGE_KINDS, e.kind).toLowerCase()}{privilegeOf(e)}{e.eligible
+											? ' (eligible)'
+											: ''}
 									</span>
 									<a
 										href={resolve('/(app)/compliance/access-map/[id]', { id: other })}
@@ -422,6 +439,35 @@
 	{#snippet footer()}
 		<Button onclick={() => (raising = false)}>Cancel</Button>
 		<Button type="submit" form="risk-form" variant="primary">Add It</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={delegating} title="Add a Delegation Client">
+	<form
+		id="delegation-form"
+		method="POST"
+		action="?/addDelegation"
+		class="grid gap-3"
+		use:enhance={toasted(() => (delegating = false))}
+	>
+		<p class="text-sm text-fg-muted">
+			The sync finds domain-wide delegation in the admin audit log, which keeps six months. Add a
+			client authorized before that from the Admin console (Security → API controls → Domain-wide
+			delegation). The sync keeps it until the log shows it removed.
+		</p>
+		<Field label="Client ID" for="dwd-client">
+			<Input id="dwd-client" name="clientId" required />
+		</Field>
+		<Field label="Name" for="dwd-name" hint="Optional: the service account or app it's for.">
+			<Input id="dwd-name" name="name" />
+		</Field>
+		<Field label="OAuth scopes" for="dwd-scopes" hint="One a line, or comma-separated.">
+			<textarea id="dwd-scopes" name="scopes" rows="4" required class={textarea}></textarea>
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (delegating = false)}>Cancel</Button>
+		<Button type="submit" form="delegation-form" variant="primary">Add It</Button>
 	{/snippet}
 </Dialog>
 
