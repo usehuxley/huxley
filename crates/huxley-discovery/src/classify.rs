@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::observe::Observed;
+use huxley_agent_proto::discovery::Host;
 
 /// Below this, a device is an Unidentified Device.
 pub const THRESHOLD: u8 = 40;
@@ -482,12 +483,13 @@ pub fn classify(o: &Observed) -> Classification {
     }
 
     let snmp_text = o.sys_descr().unwrap_or_default().to_lowercase();
-    // Not a page a redirect led to on another address: that one's
-    // title is the other device's (sc-421).
+    // Each address's own page that says the most (sc-427), never one a
+    // redirect led to on another address: that one's title is the other
+    // device's (sc-421).
     let titles: Vec<String> = o
         .hosts
         .iter()
-        .filter_map(|h| h.http.as_ref().filter(|w| !w.elsewhere(&h.ip)))
+        .filter_map(Host::best_page)
         .flat_map(|h| [h.title.clone(), h.server.clone()])
         .flatten()
         .map(|t| t.to_lowercase())

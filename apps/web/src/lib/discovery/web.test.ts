@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { webLine, webPages } from './web.ts';
+import { webLine, webLines, webPages } from './web.ts';
 
 describe('web pages', () => {
 	it('reads them from services, ignoring anything else', () => {
@@ -18,5 +18,22 @@ describe('web pages', () => {
 		expect(webLine({ port: 80, title: 'UniFi', url: 'https://192.168.1.5:8443/' })).toBe(
 			':80 "UniFi" → https://192.168.1.5:8443/'
 		);
+	});
+
+	it('names the address only when the pages are on several', () => {
+		const one = {
+			http: [
+				{ ip: '192.168.1.20', port: 80, title: 'Router' },
+				{ ip: '192.168.1.20', port: 443, legacyTls: true }
+			]
+		};
+		expect(webLines(one)).toEqual([':80 "Router"', ':443 (legacy TLS only)']);
+		const two = {
+			http: [
+				{ ip: '192.168.1.20', port: 80, title: 'Router' },
+				{ ip: 'fd00::20', port: 443, server: 'nginx' }
+			]
+		};
+		expect(webLines(two)).toEqual(['192.168.1.20:80 "Router"', '[fd00::20]:443 nginx']);
 	});
 });

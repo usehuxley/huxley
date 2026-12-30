@@ -70,8 +70,11 @@ pub struct Host {
     pub hostname: Option<String>,
     #[serde(default)]
     pub open_tcp: Vec<u16>,
-    #[serde(default)]
-    pub http: Option<Http>,
+    /// The web pages found, one per web port that answered, in port
+    /// order (sc-427). A single object (what agents sent before) is read
+    /// as one page.
+    #[serde(default, deserialize_with = "one_or_many")]
+    pub http: Vec<Http>,
     #[serde(default)]
     pub snmp: Option<Snmp>,
     #[serde(default)]
@@ -120,6 +123,25 @@ impl MacVia {
     }
 }
 
+/// Reads a list, or one value (or `null`) as a list of it.
+fn one_or_many<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany<T> {
+        Many(Vec<T>),
+        One(T),
+    }
+    Ok(match Option::<OneOrMany<T>>::deserialize(d)? {
+        None => Vec::new(),
+        Some(OneOrMany::Many(v)) => v,
+        Some(OneOrMany::One(t)) => vec![t],
+    })
+}
+
 /// From a `GET /` on a web port: its `Server` header and page title.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -163,6 +185,23 @@ impl Http {
     pub fn elsewhere(&self, ip: &str) -> bool {
         self.url_ip()
             .is_some_and(|u| ip.parse::<IpAddr>().is_ok_and(|ip| ip != u))
+    }
+}
+
+impl Host {
+    /// The page that says most about this host itself, for classifying
+    /// it: its own (not one a redirect led to on another address), with a
+    /// title if one has, else with a `Server` header; the lowest port on
+    /// a tie.
+    pub fn best_page(&self) -> Option<&Http> {
+        let says = |h: &Http| u8::from(h.title.is_some()) * 2 + u8::from(h.server.is_some());
+        self.http
+            .iter()
+            .filter(|h| !h.elsewhere(&self.ip) && says(h) > 0)
+            .fold(None, |best: Option<&Http>, h| match best {
+                Some(b) if says(b) >= says(h) => Some(b),
+                _ => Some(h),
+            })
     }
 }
 
@@ -505,7 +544,11 @@ impl Host {
         if self.open_tcp.contains(&0) {
             return Err(DiscoveryError::Invalid("open_tcp has port 0".into()));
         }
-        if let Some(h) = &self.http {
+        at_most("web pages", &self.http, MAX_PORTS)?;
+        for h in &self.http {
+            if h.port == Some(0) {
+                return Err(DiscoveryError::Invalid("http has port 0".into()));
+            }
             opt("http.server", h.server.as_ref())?;
             opt("http.title", h.title.as_ref())?;
             if let Some(url) = &h.url
@@ -799,7 +842,7 @@ mod tests {
     fn host() -> serde_json::Value {
         json!({ "ip": "192.168.10.1", "hostname": "sw-01", "macs": [{ "mac": "00:1b:2c:3d:4e:5f", "via": "neighbour" }],
                 "l2_adjacent": true, "open_tcp": [22, 443],
-                "http": { "port": 80, "title": "Switch", "url": "https://[fd00::1]:8443/login", "legacy_tls": true },
+                "http": [{ "port": 80, "title": "Switch", "url": "https://[fd00::1]:8443/login", "legacy_tls": true }],
                 "snmp": { "engine_id": "80000009030000c1b1f2a3b4", "sys_object_id": "1.3.6.1.4.1.9.1.2066",
                           "sys_services": 6,
                           "lldp": [{ "local_port": "Gi1/0/1", "caps": ["bridge", "router"] }],
@@ -814,7 +857,7 @@ mod tests {
     fn results_parse_and_refuse_what_they_should() {
         let ok = parse(&json!({ "version": 1, "hosts": [host()] })).unwrap();
         assert_eq!(ok.hosts[0].snmp.as_ref().unwrap().sys_services, Some(6));
-        let http = ok.hosts[0].http.as_ref().unwrap();
+        let http = &ok.hosts[0].http[0];
         assert!(http.legacy_tls);
         assert_eq!(http.url_ip(), Some("fd00::1".parse().unwrap()));
         assert!(http.elsewhere("192.168.10.1"));
@@ -832,7 +875,33 @@ mod tests {
             json!({ "port": null, "server": null, "title": null })
         );
 
-        // Unknown fields anywhere are refused.
+        // One page per port; a single object (older agents) or null is
+        // read as a list too.
+        let mut h = host();
+        h["http"] = json!({ "port": 443, "title": "One" });
+        let one = parse(&json!({ "version": 1, "hosts": [h] })).unwrap();
+        assert_eq!(one.hosts[0].http.len(), 1);
+        assert_eq!(one.hosts[0].http[0].port, Some(443));
+        let mut h = host();
+        h["http"] = json!(null);
+        assert_eq!(
+            parse(&json!({ "version": 1, "hosts": [h] })).unwrap().hosts[0].http,
+            Vec::<Http>::new()
+        );
+        let mut h = host();
+        h.as_object_mut().unwrap().remove("http");
+        assert_eq!(
+            parse(&json!({ "version": 1, "hosts": [h] })).unwrap().hosts[0].http,
+            Vec::<Http>::new()
+        );
+        let mut h = host();
+        h["http"] = json!(
+            (0..=MAX_PORTS)
+                .map(|p| json!({ "port": p + 1 }))
+                .collect::<Vec<_>>()
+        );
+        assert!(parse(&json!({ "version": 1, "hosts": [h] })).is_err());
+
         let mut h = host();
         h["snmp"]["set"] = json!("1.3.6.1.2.1.1.5.0");
         assert!(matches!(
@@ -851,11 +920,12 @@ mod tests {
             ("/snmp/sys_object_id", json!("1.3.6.x")),
             ("/snmp/engine_id", json!("not hex")),
             ("/snmp/fdb/0/vlan", json!(5000)),
-            ("/http/url", json!("https://router.local/")),
-            ("/http/url", json!("ftp://192.168.10.5/")),
-            ("/http/url", json!("http://192.168.10.5/a b")),
+            ("/http/0/port", json!(0)),
+            ("/http/0/url", json!("https://router.local/")),
+            ("/http/0/url", json!("ftp://192.168.10.5/")),
+            ("/http/0/url", json!("http://192.168.10.5/a b")),
             (
-                "/http/url",
+                "/http/0/url",
                 json!(format!("http://192.168.10.5/{}", "a".repeat(MAX_URL))),
             ),
         ] {
@@ -877,6 +947,43 @@ mod tests {
         assert_eq!(
             ScanResults::parse(&vec![b' '; MAX_CHUNK_BYTES + 1]),
             Err(DiscoveryError::TooLarge)
+        );
+    }
+
+    /// Classifying uses the host's own page that says the most.
+    #[test]
+    fn the_best_page_is_its_own_most_informative() {
+        let page = |port: u16, server: Option<&str>, title: Option<&str>, url: Option<&str>| Http {
+            port: Some(port),
+            server: server.map(Into::into),
+            title: title.map(Into::into),
+            url: url.map(Into::into),
+            legacy_tls: false,
+        };
+        let mut h = Host {
+            ip: "192.168.1.20".into(),
+            ..Host::default()
+        };
+        assert_eq!(h.best_page(), None);
+        h.http = vec![
+            Http {
+                port: Some(443),
+                legacy_tls: true,
+                ..Http::default()
+            },
+            page(80, Some("lighttpd"), None, None),
+            page(8080, None, Some("Away"), Some("http://192.168.1.1/")),
+        ];
+        assert_eq!(h.best_page().and_then(|p| p.port), Some(80));
+        h.http.push(page(8443, None, Some("Router"), None));
+        h.http.push(page(9443, Some("nginx"), Some("Later"), None));
+        assert_eq!(h.best_page().and_then(|p| p.port), Some(9443));
+        h.http.pop();
+        h.http.push(page(9443, None, Some("Later"), None));
+        assert_eq!(
+            h.best_page().and_then(|p| p.port),
+            Some(8443),
+            "the lowest port on a tie"
         );
     }
 }

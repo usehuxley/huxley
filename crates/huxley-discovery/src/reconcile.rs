@@ -227,11 +227,13 @@ fn identity_macs(o: &Observed) -> Vec<String> {
 
 /// What a device offers, for the UI: open ports, web pages, services.
 fn services(o: &Observed) -> Json {
+    // Every web page, one per address and port (sc-427).
     let http: Vec<Json> = o
         .hosts
         .iter()
-        .filter_map(|h| h.http.as_ref())
-        .map(|h| json!({ "port": h.port, "server": h.server, "title": h.title, "url": h.url, "legacyTls": h.legacy_tls }))
+        .flat_map(|h| h.http.iter().map(move |w| (h.ip.as_str(), w)))
+        .map(|(ip, h)| json!({ "ip": ip, "port": h.port, "server": h.server, "title": h.title, "url": h.url, "legacyTls": h.legacy_tls }))
+        .take(64)
         .collect();
     let mdns: BTreeSet<&str> = o
         .hosts
