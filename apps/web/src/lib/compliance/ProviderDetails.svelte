@@ -5,7 +5,16 @@
 	import { Badge, Card } from '@usehuxley/ui';
 	import { providerFacts, type ProviderFacts } from './access.ts';
 
-	let { details, today }: { details: Record<string, unknown>; today: string } = $props();
+	let {
+		details,
+		today,
+		lastSignIn
+	}: {
+		details: Record<string, unknown>;
+		today: string;
+		/** A user's last sign-in (the node's last use); `undefined` for others. */
+		lastSignIn?: string | null;
+	} = $props();
 	let f: ProviderFacts = $derived(providerFacts(details));
 	const dateTime = (v: string | null) =>
 		v
@@ -22,6 +31,16 @@
 			<dt class="text-fg-subtle">{label}</dt>
 			<dd class="break-all text-fg">{value}</dd>
 		{/each}
+		{#if lastSignIn !== undefined}
+			<dt class="text-fg-subtle">Last sign-in</dt>
+			<dd>{lastSignIn ? dateTime(lastSignIn) : 'Not known'}</dd>
+		{/if}
+		{#if f.userSignIns}
+			<dt class="text-fg-subtle">Last interactive sign-in</dt>
+			<dd>{dateTime(f.userSignIns.interactive)}</dd>
+			<dt class="text-fg-subtle">Last non-interactive sign-in</dt>
+			<dd>{dateTime(f.userSignIns.nonInteractive)}</dd>
+		{/if}
 		{#if f.signIns}
 			<dt class="text-fg-subtle">Last sign-in</dt>
 			<dd>{dateTime(f.signIns.last)}</dd>

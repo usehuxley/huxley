@@ -9,7 +9,9 @@ info:
     Mail.Send, Mail.ReadWrite to fetch a service desk mailbox, and for compliance checks
     UserAuthenticationMethod.Read.All, DeviceManagementManagedDevices.Read.All and
     Policy.Read.All; for the access map's enterprise apps and privileged
-    identities Application.Read.All, Directory.Read.All and AuditLog.Read.All). Set the tenant to the directory (tenant) ID or a verified
+    identities Application.Read.All, Directory.Read.All, AuditLog.Read.All
+    (apps' and users' last sign-in) and RoleEligibilitySchedule.Read.Directory
+    (PIM-eligible roles)). Set the tenant to the directory (tenant) ID or a verified
     domain.
 servers:
   - url: https://graph.microsoft.com/v1.0
@@ -122,6 +124,9 @@ paths:
     get:
       operationId: getUser
       summary: Get a user
+      description: >-
+        With $select=id,signInActivity, the user's last sign-in; that needs
+        AuditLog.Read.All, and Entra ID P1 or P2 in the tenant.
       tags: [Users]
       parameters: [{ $ref: "#/components/parameters/user" }, { $ref: "#/components/parameters/select" }]
       responses:
@@ -691,6 +696,20 @@ paths:
       parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/expand" }]
       responses:
         "200": { description: The role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /roleManagement/directory/roleEligibilityScheduleInstances:
+    get:
+      operationId: listRoleEligibilityScheduleInstances
+      summary: List PIM-eligible Entra ID role assignments
+      description: >-
+        Who may activate each role through Privileged Identity Management,
+        and over what (directoryScopeId "/" is the whole tenant). With
+        $expand=principal, the user, group or service principal. Needs
+        RoleEligibilitySchedule.Read.Directory (or RoleManagement.Read.Directory),
+        and Entra ID P2 or ID Governance in the tenant.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/expand" }]
+      responses:
+        "200": { description: The eligible role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
   /../beta/reports/servicePrincipalSignInActivities:
     get:
       operationId: listServicePrincipalSignInActivities

@@ -195,7 +195,11 @@
 	</div>
 
 	{#if n.providerDetails}
-		<ProviderDetails details={n.providerDetails} today={new Date().toISOString().slice(0, 10)} />
+		<ProviderDetails
+			details={n.providerDetails}
+			today={new Date().toISOString().slice(0, 10)}
+			lastSignIn={n.kind === 'identity' ? (n.lastUsedAt ?? null) : undefined}
+		/>
 	{/if}
 
 	<Card title="Edges" description="What it reaches, and what reaches it.">
@@ -219,7 +223,9 @@
 								<li class="flex items-center gap-2 py-2 text-sm">
 									<span class="text-fg-subtle">
 										{side.out ? '' : 'from'}
-										{named(EDGE_KINDS, e.kind).toLowerCase()}{privilegeOf(e)}
+										{named(EDGE_KINDS, e.kind).toLowerCase()}{privilegeOf(e)}{e.eligible
+											? ' (eligible)'
+											: ''}
 									</span>
 									<a
 										href={resolve('/(app)/compliance/access-map/[id]', { id: other })}

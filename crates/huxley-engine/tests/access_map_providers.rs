@@ -6,7 +6,8 @@
 //! gone, without touching what people added; only GETs are sent; and no
 //! secret is kept. Privileged identities (admin roles, who holds them,
 //! apps' owners) come too, and Google's tokens are read a slice of users a
-//! run (sc-415).
+//! run (sc-415). PIM-eligible roles, users' last sign-in and nested Google
+//! groups since sc-422.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -45,6 +46,8 @@ struct Mock {
     assignments: BTreeMap<String, Vec<Json>>,
     sign_ins_forbidden: bool,
     roles_forbidden: bool,
+    /// Users' `signInActivity` (Entra ID P1/P2 and AuditLog.Read.All).
+    user_sign_ins_forbidden: bool,
     /// Google's users, a page each.
     users: Vec<String>,
     tokens: BTreeMap<String, Vec<Json>>,
@@ -191,6 +194,59 @@ async fn role_assignments(
           "principal": { "@odata.type": "#microsoft.graph.group", "id": "g1", "displayName": "Helpdesk Admins" } }] })))
 }
 
+/// PIM-eligible assignments: Pia may activate Global Administrator, and
+/// Grace (who holds it) may too.
+async fn role_eligibilities(Query(q): Query<BTreeMap<String, String>>) -> axum::Json<Json> {
+    assert_eq!(q.get("$expand").map(String::as_str), Some("principal"));
+    axum::Json(json!({ "value": [
+        { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "directoryScopeId": "/", "memberType": "Direct",
+          "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-pim", "displayName": "Pia",
+                         "userPrincipalName": "pia@contoso.example", "accountEnabled": true } },
+        { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "directoryScopeId": "/", "memberType": "Direct",
+          "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-ga", "displayName": "Grace",
+                         "userPrincipalName": "grace@contoso.example", "accountEnabled": true } }] }))
+}
+
+/// A user's last sign-in.
+async fn graph_user(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Result<axum::Json<Json>, axum::http::StatusCode> {
+    if state.lock().unwrap().user_sign_ins_forbidden {
+        return Err(axum::http::StatusCode::FORBIDDEN);
+    }
+    assert_eq!(
+        q.get("$select").map(String::as_str),
+        Some("id,signInActivity")
+    );
+    let activity = if id == "u-pim" {
+        json!({ "lastSignInDateTime": "2026-12-01T09:00:00Z",
+                "lastNonInteractiveSignInDateTime": "2026-12-26T09:00:00Z",
+                "lastSuccessfulSignInDateTime": "2026-12-26T09:00:00Z" })
+    } else {
+        json!({ "lastSignInDateTime": null })
+    };
+    Ok(axum::Json(json!({ "id": id, "signInActivity": activity })))
+}
+
+/// Google groups: g-a holds a role and has g-b in it, which has g-a back.
+async fn google_group(Path(key): Path<String>) -> axum::Json<Json> {
+    let name = if key == "g-a" { "Help Desk" } else { "Tier 2" };
+    axum::Json(json!({ "id": key, "email": format!("{key}@acme.example"), "name": name }))
+}
+
+async fn google_group_members(Path(key): Path<String>) -> axum::Json<Json> {
+    let members = match key.as_str() {
+        "g-a" => json!([{ "id": "200", "email": "gina@acme.example", "type": "USER" },
+                        { "id": "g-b", "email": "g-b@acme.example", "type": "GROUP" }]),
+        "g-b" => json!([{ "id": "201", "email": "ben@acme.example", "type": "USER" },
+                        { "id": "g-a", "email": "g-a@acme.example", "type": "GROUP" }]),
+        other => panic!("group {other}"),
+    };
+    axum::Json(json!({ "members": members }))
+}
+
 async fn group_members(Path(id): Path<String>) -> axum::Json<Json> {
     assert_eq!(id, "g1");
     axum::Json(
@@ -205,14 +261,17 @@ async fn registration() -> axum::Json<Json> {
 
 async fn google_roles() -> axum::Json<Json> {
     axum::Json(
-        json!({ "items": [{ "roleId": "10", "roleName": "_SEED_ADMIN_ROLE", "isSuperAdminRole": true }] }),
+        json!({ "items": [{ "roleId": "10", "roleName": "_SEED_ADMIN_ROLE", "isSuperAdminRole": true },
+                          { "roleId": "11", "roleName": "Help Desk Admin",
+                            "rolePrivileges": [{ "privilegeName": "USERS_UPDATE" }] }] }),
     )
 }
 
 async fn google_role_assignments() -> axum::Json<Json> {
     axum::Json(
         json!({ "items": [{ "roleId": "10", "assignedTo": "100", "assigneeType": "user",
-        "scopeType": "CUSTOMER" }] }),
+        "scopeType": "CUSTOMER" },
+        { "roleId": "11", "assignedTo": "g-a", "assigneeType": "group", "scopeType": "CUSTOMER" }] }),
     )
 }
 
@@ -273,6 +332,16 @@ async fn mock(state: Shared) -> u16 {
             get(role_assignments),
         )
         .route("/v1.0/groups/{id}/members", get(group_members))
+        .route(
+            "/v1.0/roleManagement/directory/roleEligibilityScheduleInstances",
+            get(role_eligibilities),
+        )
+        .route("/v1.0/users/{id}", get(graph_user))
+        .route("/admin/directory/v1/groups/{key}", get(google_group))
+        .route(
+            "/admin/directory/v1/groups/{key}/members",
+            get(google_group_members),
+        )
         .route(
             "/v1.0/reports/authenticationMethods/userRegistrationDetails",
             get(registration),
@@ -528,9 +597,9 @@ async fn identity_providers_sync_into_the_access_map() {
     assert_eq!(g.connection_id, google);
     // Graph (granted nothing) and Teams are Microsoft's own: left out.
     assert_eq!(w.apps, 4, "{w:?}");
-    // Grace, Hal, Ada (an owner), the group and two roles.
-    assert_eq!(w.identities, 6, "{w:?}");
-    assert_eq!(w.nodes_added, 11); // and the tenant
+    // Grace, Hal, Pia (eligible), Ada (an owner), the group and two roles.
+    assert_eq!(w.identities, 7, "{w:?}");
+    assert_eq!(w.nodes_added, 12); // and the tenant
     assert_eq!(w.warnings, Vec::<String>::new());
     assert_eq!(g.apps, 3, "{g:?}"); // Zoom, Notes App, the delegation client
 
@@ -618,6 +687,58 @@ async fn identity_providers_sync_into_the_access_map() {
             .await
             .is_some()
     );
+    // PIM-eligible (sc-422): an edge marked eligible; Grace's stays active.
+    let eligible = |from: Uuid, to: Uuid| {
+        let pools = pools.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT eligible FROM grc_access_edges WHERE from_node = $1 AND to_node = $2 AND kind = 'can_act_as'",
+            )
+            .bind(from)
+            .bind(to)
+            .fetch_optional(&pools.owner)
+            .await
+            .unwrap()
+        }
+    };
+    let pia = &n["Pia"];
+    assert_eq!(pia.privilege.as_deref(), Some("owner"));
+    assert_eq!(eligible(pia.id, ga.id).await, Some(true));
+    assert_eq!(eligible(grace.id, ga.id).await, Some(false));
+    assert_eq!(
+        pia.provider_details.as_ref().unwrap()["eligibleRoles"],
+        json!(["Global Administrator"])
+    );
+    // Users' last sign-in (sc-422).
+    assert_eq!(
+        pia.last_used_at,
+        Some(time::macros::datetime!(2026-12-26 09:00 UTC))
+    );
+    assert_eq!(grace.last_used_at, None);
+    // Nested Google groups (sc-422): both groups, their edges both ways
+    // (the cycle), and the role reaching the inner group's member.
+    let (outer, inner) = (&n["Help Desk"], &n["Tier 2"]);
+    assert_eq!(
+        (outer.kind.as_str(), inner.kind.as_str()),
+        ("group", "group")
+    );
+    assert!(
+        edge(&pools, inner.id, outer.id, "can_act_as")
+            .await
+            .is_some()
+    );
+    assert!(
+        edge(&pools, outer.id, inner.id, "can_act_as")
+            .await
+            .is_some()
+    );
+    let ben = n
+        .values()
+        .find(|r| r.external_id.as_deref() == Some("user:201"))
+        .unwrap();
+    assert_eq!(ben.privilege.as_deref(), Some("admin"));
+    assert!(edge(&pools, ben.id, inner.id, "can_act_as").await.is_some());
+    assert!(g.warnings.is_empty(), "{g:?}");
     let super_admin = &n["Root"];
     assert_eq!(super_admin.source, "google_workspace");
     assert_eq!(super_admin.privilege.as_deref(), Some("owner"));
@@ -685,6 +806,7 @@ async fn identity_providers_sync_into_the_access_map() {
         m.grants[0]["scope"] = json!("Mail.ReadWrite");
         m.sign_ins_forbidden = true;
         m.roles_forbidden = true;
+        m.user_sign_ins_forbidden = true;
         m.tokens.get_mut("bob@acme.example").unwrap().pop();
     }
     let second = engine.access_map_provider_sync(&ctx, root).await.unwrap();
@@ -694,8 +816,8 @@ async fn identity_providers_sync_into_the_access_map() {
         (0, 1, 1),
         "{w:?}"
     );
-    // Sign-ins and roles couldn't be read.
-    assert_eq!(w.warnings.len(), 2, "{w:?}");
+    // Apps' and users' sign-ins, and roles, couldn't be read.
+    assert_eq!(w.warnings.len(), 3, "{w:?}");
     assert_eq!((g.nodes_removed, g.nodes_disabled), (1, 0), "{g:?}");
 
     let n = nodes(&pools, root).await;
@@ -727,6 +849,11 @@ async fn identity_providers_sync_into_the_access_map() {
     assert!(n.contains_key("1029384756 (domain-wide delegation)"));
     // Roles unread: identities kept as they were, with their edges.
     assert_eq!(n["Grace"].privilege.as_deref(), Some("owner"));
+    assert_eq!(
+        n["Pia"].last_used_at,
+        Some(time::macros::datetime!(2026-12-26 09:00 UTC)),
+        "last sign-in kept"
+    );
     assert_eq!(n["Hal"].status, "active");
     assert!(
         edge(

@@ -3,6 +3,7 @@ import {
 	COLUMN_GAP,
 	NODE_WIDTH,
 	edgeGeometry,
+	edgeLabel,
 	edgeShifts,
 	layoutMap,
 	orderColumns,
@@ -116,6 +117,28 @@ describe('providerFacts', () => {
 			'Roles over part of the tenant',
 			'User Administrator (/administrativeUnits/au1)'
 		]);
+		expect(f.userSignIns).toBeNull();
+	});
+
+	it("lists a user's eligible roles and sign-ins apart", () => {
+		const f = providerFacts({
+			provider: 'entra',
+			objectId: 'u-2',
+			eligibleRoles: ['Global Administrator'],
+			userSignIns: { interactive: '2026-12-01T09:00:00Z', nonInteractive: null }
+		});
+		expect(f.facts).toContainEqual(['Eligible admin roles', 'Global Administrator']);
+		expect(f.facts.some(([label]) => label === 'Admin roles')).toBe(false);
+		expect(f.userSignIns).toEqual({ interactive: '2026-12-01T09:00:00Z', nonInteractive: null });
+	});
+});
+
+describe('edgeLabel', () => {
+	it('names the kind and privilege, and marks an eligible edge', () => {
+		expect(edgeLabel({ ...edge('a', 'b'), privilege: 'admin' })).toBe('has scope on · admin');
+		expect(edgeLabel({ ...edge('u', 'r'), kind: 'can_act_as', eligible: true })).toBe(
+			'can act as · eligible'
+		);
 	});
 });
 

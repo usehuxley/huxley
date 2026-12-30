@@ -225,17 +225,31 @@ impl<'c> Run<'c> {
         privilege: Option<Privilege>,
         scopes: &[String],
     ) -> GrcResult<()> {
+        self.edge_as(from, to, kind, privilege, scopes, false).await
+    }
+
+    /// [`Self::edge`], eligible (a PIM-eligible role, sc-422) or not.
+    pub(super) async fn edge_as(
+        &mut self,
+        from: Uuid,
+        to: Uuid,
+        kind: EdgeKind,
+        privilege: Option<Privilege>,
+        scopes: &[String],
+        eligible: bool,
+    ) -> GrcResult<()> {
         if from == to {
             return Ok(());
         }
         // Edges changed by hand (no longer `imported`) are left as they are.
         let row: (Uuid, bool) = sqlx::query_as(
             "INSERT INTO grc_access_edges (id, org_id, from_node, to_node, kind, privilege, scopes, imported, created_by, \
-                source_ref) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9) \
+                source_ref, eligible) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10) \
              ON CONFLICT (from_node, to_node, kind) DO UPDATE SET \
                 privilege = CASE WHEN grc_access_edges.imported THEN EXCLUDED.privilege ELSE grc_access_edges.privilege END, \
                 scopes = CASE WHEN grc_access_edges.imported THEN EXCLUDED.scopes ELSE grc_access_edges.scopes END, \
+                eligible = CASE WHEN grc_access_edges.imported THEN EXCLUDED.eligible ELSE grc_access_edges.eligible END, \
                 updated_at = now() \
              RETURNING id, (xmax = 0)",
         )
@@ -248,6 +262,7 @@ impl<'c> Run<'c> {
         .bind(scopes)
         .bind(self.actor)
         .bind(self.edge_ref)
+        .bind(eligible)
         .fetch_one(&mut *self.conn)
         .await?;
         if row.1 {

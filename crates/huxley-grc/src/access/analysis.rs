@@ -570,10 +570,16 @@ pub fn score_edge(
     let mut f = Vec::new();
     match e.kind {
         EdgeKind::CanActAs | EdgeKind::StoresCredentialFor | EdgeKind::Federates => {
+            // An eligible role is the holder's to activate when it likes
+            // (sc-422): scored as held.
             factor(
                 &mut f,
                 "privilege",
-                "Full control of the target",
+                if e.eligible {
+                    "Full control of the target, once activated (eligible)"
+                } else {
+                    "Full control of the target"
+                },
                 w.edge_control,
             );
         }
@@ -1231,6 +1237,7 @@ mod tests {
             used_scopes: vec![],
             notes: None,
             imported: false,
+            eligible: false,
             score: Score::default(),
         }
     }

@@ -20662,6 +20662,12 @@ export interface components {
 			scopes: string[];
 		};
 		AccessEdge: {
+			/**
+			 * @description Eligible, not active (sc-422): an Entra ID PIM-eligible role
+			 *     assignment, which the identity must activate before it holds the
+			 *     role. Counted in the blast radius all the same.
+			 */
+			eligible: boolean;
 			/** Format: uuid */
 			fromNode: string;
 			/** Format: uuid */
