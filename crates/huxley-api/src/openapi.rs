@@ -1029,6 +1029,8 @@ use crate::workforce_routes;
         crate::backup_routes::put_backup,
         crate::backup_routes::run_backup,
         crate::backup_routes::list_runs,
+        crate::backup_routes::run_test_restore,
+        crate::backup_routes::list_test_restores,
         crate::audit_stream_routes::list,
         crate::audit_stream_routes::create,
         crate::audit_stream_routes::update,

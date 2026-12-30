@@ -97,8 +97,18 @@ test('owners set up backups and back up now', async ({ page }) => {
 	const history = page.getByRole('list', { name: 'Backup history' });
 	await expect(history.getByText('Back Up Now')).toBeVisible();
 
+	// sc-328: test restores, with Test Restore Now once they're on.
+	await expect(page.getByRole('button', { name: 'Test Restore Now' })).toHaveCount(0);
+	await page.getByLabel('Test Restore on a Schedule').check();
+	await page.getByLabel('Test Schedule (Cron)').fill('0 5 * * 6');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Test Restore Now' })).toBeVisible();
+	await expect(page.getByText('No test restore yet.')).toBeVisible();
+
 	// Turn it off again so the scheduler leaves the fake bucket alone.
 	await page.getByLabel('Back Up on Schedule').uncheck();
+	await page.getByLabel('Test Restore on a Schedule').uncheck();
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText('Saved.')).toBeVisible();
 	await api.dispose();

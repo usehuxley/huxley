@@ -560,6 +560,148 @@ async fn add_storage(
     (integration.summary.id, connection.id)
 }
 
+/// Scratch databases test restores left behind.
+async fn scratch_databases(owner: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_database WHERE datname LIKE 'huxley\\_restore\\_test\\_%'",
+    )
+    .fetch_one(owner)
+    .await
+    .unwrap()
+}
+
+/// sc-328: a test restore goes into a scratch database of its own, which
+/// is dropped afterwards whether it worked or not; the live database is
+/// untouched. One with nothing to test alerts.
+#[tokio::test]
+async fn test_restores_use_a_scratch_database_and_alert_on_failure() {
+    if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
+        return;
+    }
+    let _one = RESTORES.lock().await;
+    let Some(source) = isolated("backup_test_restore").await else {
+        return;
+    };
+    let pools = &source.pools;
+    let root = fill(pools).await;
+    let key = age::pq::Identity::generate();
+    let bytes = archive(pools, None, key.to_public().to_string()).await;
+    let live = checksums(&pools.owner).await;
+    let before = scratch_databases(&pools.owner).await;
+
+    let restored = backup::test_restore::restore_into_scratch(
+        &pools.owner,
+        Box::new(Cursor::new(bytes.clone())),
+        identities(&key),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(restored.summary.tables > 100);
+    assert_eq!(scratch_databases(&pools.owner).await, before);
+    assert_eq!(checksums(&pools.owner).await, live, "the live database");
+
+    // A broken archive: an error, and the scratch database still goes.
+    let mut cut = bytes.clone();
+    cut.truncate(bytes.len() / 2);
+    let err = backup::test_restore::restore_into_scratch(
+        &pools.owner,
+        Box::new(Cursor::new(cut)),
+        identities(&key),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.contains("archive") || err.contains("decrypt") || err.contains("end"),
+        "{err}"
+    );
+    assert_eq!(scratch_databases(&pools.owner).await, before);
+    assert_eq!(checksums(&pools.owner).await, live, "the live database");
+
+    // Test restores on, but nothing backed up: the run fails and alerts.
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let (integration, connection) = add_storage(
+        pools,
+        &crypto,
+        root,
+        json!({ "storage": { "provider": "s3", "url": "http://127.0.0.1:9", "bucket": "backups" } }),
+        "keys",
+        json!({ "username": "k" }),
+        &[("password", "s")],
+    )
+    .await;
+    let engine = huxley_engine::Engine::new(pools.app.clone(), crypto);
+    let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
+    let mut settings = backup::Settings {
+        enabled: false,
+        destinations: vec![backup::DestinationSetting {
+            id: None,
+            integration_id: integration,
+            connection_id: connection,
+            bucket: None,
+            prefix: "huxley-backups/".into(),
+        }],
+        recipients: vec![key.to_public().to_string()],
+        include_files: false,
+        full_every: 7,
+        schedule: "0 2 * * *".into(),
+        timezone: "UTC".into(),
+        keep_count: 14,
+        keep_days: None,
+        test_restores: false,
+        test_schedule: "0 4 * * 0".into(),
+    };
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    backup::set(&mut tx, &ctx, &settings).await.unwrap();
+    // Off: Test Restore Now says so.
+    let off = backup::test_restore::request(&mut tx, &ctx)
+        .await
+        .unwrap_err();
+    assert!(off.to_string().contains("testRestores"), "{off}");
+    settings.test_restores = true;
+    let state = backup::set(&mut tx, &ctx, &settings).await.unwrap();
+    assert!(state.test_next_run_at.is_some());
+    // Without a destination they can't be on.
+    let mut none = settings.clone();
+    none.destinations.clear();
+    let err = backup::set(&mut tx, &ctx, &none).await.unwrap_err();
+    assert!(err.to_string().starts_with("testRestores:"), "{err}");
+    tx.commit().await.unwrap();
+
+    let test = backup::test_restore::test_restore_now(&engine, &pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(test.status, "failed");
+    assert!(
+        test.error
+            .as_deref()
+            .unwrap()
+            .contains("no backup can be tested yet"),
+        "{test:?}"
+    );
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'backup.test_failed' AND target_id = $1",
+    )
+    .bind(test.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events_outbox WHERE event_type = 'backup.test_failed' AND subject_id = $1",
+    )
+    .bind(test.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(events, 1);
+    let state = backup::get(&mut tx).await.unwrap();
+    assert_eq!(state.last_test.unwrap().id, test.id);
+    tx.commit().await.unwrap();
+}
+
 /// Backs up to a real bucket, twice, pruning to one: S3 with
 /// `HUXLEY_TEST_S3` (such as `RustFS` or `MinIO` at `http://127.0.0.1:19000`,
 /// keys `HUXLEY_TEST_S3_KEY`/`_SECRET`, a bucket `backups` that must exist)
@@ -666,6 +808,8 @@ async fn backs_up_to_a_real_bucket() {
         timezone: "UTC".into(),
         keep_count: 1,
         keep_days: None,
+        test_restores: true,
+        test_schedule: "0 4 * * 0".into(),
     };
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     backup::set(&mut tx, &ctx, &settings).await.unwrap();
@@ -697,6 +841,20 @@ async fn backs_up_to_a_real_bucket() {
     assert!(second.size_bytes.unwrap() < 10 * 1024 * 1024, "{second:?}");
     // Keep 1, but the incremental needs the full one before it.
     assert_eq!(second.pruned, Some(0), "{second:?}");
+    // sc-328: a test restore of the incremental one reads the full one
+    // too, into a scratch database that's gone afterwards.
+    {
+        let _one = RESTORES.lock().await;
+        let test = backup::test_restore::test_restore_now(&engine, &pools.owner)
+            .await
+            .unwrap();
+        assert_eq!(test.status, "succeeded", "{test:?}");
+        assert_eq!(test.backup_id, Some(second.id));
+        assert_eq!(test.earlier, Some(1), "{test:?}");
+        assert_eq!(test.files, Some(2), "{test:?}");
+        assert!(test.tables.unwrap() > 100, "{test:?}");
+        assert_eq!(scratch_databases(&pools.owner).await, 0);
+    }
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     let third = backup::back_up_now(&engine, &pools.owner, &files)
         .await

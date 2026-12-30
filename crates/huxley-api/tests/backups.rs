@@ -263,6 +263,39 @@ async fn owners_set_up_backups_and_back_up_now() {
     let (_, state) = call(&app, &owner, "GET", "/api/v1/platform/backup", None).await;
     assert_eq!(state["active"]["id"], run["id"]);
 
+    // sc-328: test restores. Off, Test Restore Now says so; on, one at a time.
+    assert_eq!(state["settings"]["testRestores"], false);
+    assert_eq!(state["settings"]["testSchedule"], "0 4 * * 0");
+    let (status, problem) = call(&app, &owner, "POST", "/api/v1/platform/backup/test", None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    let mut on = settings(integration, connection, json!([public]));
+    on["testRestores"] = json!(true);
+    on["testSchedule"] = json!("bad");
+    let (status, problem) = call(
+        &app,
+        &owner,
+        "PUT",
+        "/api/v1/platform/backup",
+        Some(on.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert!(problem.to_string().contains("/testSchedule"), "{problem}");
+    on["testSchedule"] = json!("0  5 * * 6");
+    let (status, state) = call(&app, &owner, "PUT", "/api/v1/platform/backup", Some(on)).await;
+    assert_eq!(status, StatusCode::OK, "{state}");
+    assert_eq!(state["settings"]["testSchedule"], "0 5 * * 6");
+    assert!(state["testNextRunAt"].is_string(), "{state}");
+    let (status, test) = call(&app, &owner, "POST", "/api/v1/platform/backup/test", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{test}");
+    assert_eq!(test["status"], "queued");
+    let (status, _) = call(&app, &owner, "POST", "/api/v1/platform/backup/test", None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, tests) = call(&app, &owner, "GET", "/api/v1/platform/backup/tests", None).await;
+    assert_eq!(tests.as_array().unwrap().len(), 1, "{tests}");
+    let (_, state) = call(&app, &owner, "GET", "/api/v1/platform/backup", None).await;
+    assert_eq!(state["activeTest"]["id"], test["id"]);
+
     // Audited, with the public key and not a secret.
     let actions: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM audit_events WHERE action LIKE 'backup.%' ORDER BY seq",
@@ -275,7 +308,9 @@ async fn owners_set_up_backups_and_back_up_now() {
         [
             "backup.settings_changed",
             "backup.settings_changed",
-            "backup.requested"
+            "backup.requested",
+            "backup.settings_changed",
+            "backup.test_requested"
         ]
     );
 
@@ -286,6 +321,8 @@ async fn owners_set_up_backups_and_back_up_now() {
         ("PUT", "/api/v1/platform/backup"),
         ("POST", "/api/v1/platform/backup/run"),
         ("GET", "/api/v1/platform/backup/runs"),
+        ("POST", "/api/v1/platform/backup/test"),
+        ("GET", "/api/v1/platform/backup/tests"),
     ] {
         let body = (method == "PUT").then(|| settings(integration, connection, json!([public])));
         let (status, _) = call(&app, &staff, method, uri, body).await;

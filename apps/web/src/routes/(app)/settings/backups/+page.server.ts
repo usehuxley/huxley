@@ -56,7 +56,9 @@ export const actions: Actions = {
 				schedule,
 				timezone: text('timezone') || 'UTC',
 				keepCount: Number(text('keepCount')),
-				keepDays: keepDays ? Number(keepDays) : null
+				keepDays: keepDays ? Number(keepDays) : null,
+				testRestores: form.has('testRestores'),
+				testSchedule: text('testSchedule') || '0 4 * * 0'
 			}
 		});
 		if (!data) return fail(response.status, { message: problemMessage(error, 'Could not save.') });
@@ -67,5 +69,13 @@ export const actions: Actions = {
 		if (!data)
 			return fail(response.status, { message: problemMessage(error, 'Could not start a backup.') });
 		return { message: 'Backup queued: it starts within a minute.' };
+	},
+	test: async (event) => {
+		const { data, error, response } = await api(event).POST('/api/v1/platform/backup/test');
+		if (!data)
+			return fail(response.status, {
+				message: problemMessage(error, 'Could not start a test restore.')
+			});
+		return { message: 'Test restore queued: it starts within a minute.' };
 	}
 };

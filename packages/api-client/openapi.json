@@ -36288,6 +36288,74 @@
 				}
 			}
 		},
+		"/api/v1/platform/backup/test": {
+			"post": {
+				"tags": ["system"],
+				"summary": "Queues a test restore of the newest backup now (Test Restore Now); a\nscheduler process starts it within seconds.",
+				"operationId": "run_backup_test",
+				"responses": {
+					"202": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/BackupTestRun"
+								}
+							}
+						}
+					},
+					"409": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"422": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/platform/backup/tests": {
+			"get": {
+				"tags": ["system"],
+				"operationId": "list_backup_tests",
+				"parameters": [
+					{
+						"name": "limit",
+						"in": "query",
+						"description": "At most this many (default 50).",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"format": "int64"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/BackupTestRun"
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/platform/email": {
 			"get": {
 				"tags": ["system"],
@@ -62965,6 +63033,14 @@
 						"type": "string",
 						"description": "Five-field cron, such as `0 2 * * *` (02:00 every day)."
 					},
+					"testRestores": {
+						"type": "boolean",
+						"description": "Restore the newest backup into a scratch database on\n`test_schedule`, to check it can be (sc-328). Backups are then\nencrypted to a key Huxley holds too ([`test_restore`])."
+					},
+					"testSchedule": {
+						"type": "string",
+						"description": "Five-field cron for test restores, in `timezone`."
+					},
 					"timezone": {
 						"type": "string",
 						"description": "IANA time zone the schedule is in."
@@ -62981,6 +63057,17 @@
 							{
 								"$ref": "#/components/schemas/BackupRun",
 								"description": "The backup queued or running, if any."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"activeTest": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/BackupTestRun",
+								"description": "The test restore queued or running, if any."
 							},
 							{
 								"type": "null"
@@ -63014,6 +63101,17 @@
 							}
 						]
 					},
+					"lastTest": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/BackupTestRun",
+								"description": "The last test restore that finished."
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"nextRunAt": {
 						"type": ["string", "null"],
 						"format": "date-time",
@@ -63022,9 +63120,77 @@
 					"settings": {
 						"$ref": "#/components/schemas/BackupSettings"
 					},
+					"testNextRunAt": {
+						"type": ["string", "null"],
+						"format": "date-time",
+						"description": "When the next test restore is (none: off)."
+					},
 					"updatedAt": {
 						"type": "string",
 						"format": "date-time"
+					}
+				}
+			},
+			"BackupTestRun": {
+				"type": "object",
+				"description": "A test restore.",
+				"required": ["id", "trigger", "status", "queuedAt"],
+				"properties": {
+					"backupId": {
+						"type": ["string", "null"],
+						"format": "uuid",
+						"description": "The backup restored."
+					},
+					"destination": {
+						"type": ["string", "null"],
+						"description": "The destination it was downloaded from."
+					},
+					"earlier": {
+						"type": ["integer", "null"],
+						"format": "int32",
+						"description": "Earlier backups an incremental one's files were read from."
+					},
+					"error": {
+						"type": ["string", "null"]
+					},
+					"fileName": {
+						"type": ["string", "null"]
+					},
+					"files": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"finishedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"queuedAt": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"rows": {
+						"type": ["integer", "null"],
+						"format": "int64"
+					},
+					"startedAt": {
+						"type": ["string", "null"],
+						"format": "date-time"
+					},
+					"status": {
+						"type": "string",
+						"description": "`queued`, `running`, `succeeded` or `failed`."
+					},
+					"tables": {
+						"type": ["integer", "null"],
+						"format": "int32"
+					},
+					"trigger": {
+						"type": "string",
+						"description": "`schedule` or `manual`."
 					}
 				}
 			},

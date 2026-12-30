@@ -21,6 +21,7 @@
 pub mod archive;
 pub mod dump;
 pub mod incremental;
+pub mod test_restore;
 mod upload;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -97,6 +98,18 @@ pub struct Settings {
     /// And none older than this many days (none: no age limit).
     #[serde(default)]
     pub keep_days: Option<i32>,
+    /// Restore the newest backup into a scratch database on
+    /// `test_schedule`, to check it can be (sc-328). Backups are then
+    /// encrypted to a key Huxley holds too ([`test_restore`]).
+    #[serde(default)]
+    pub test_restores: bool,
+    /// Five-field cron for test restores, in `timezone`.
+    #[serde(default = "default_test_schedule")]
+    pub test_schedule: String,
+}
+
+fn default_test_schedule() -> String {
+    "0 4 * * 0".into()
 }
 
 const fn default_full_every() -> i32 {
@@ -203,6 +216,13 @@ pub struct State {
     /// Where backups can go: the root organization's storage integrations
     /// and their connections.
     pub choices: Vec<Destination>,
+    /// When the next test restore is (none: off).
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub test_next_run_at: Option<OffsetDateTime>,
+    /// The test restore queued or running, if any.
+    pub active_test: Option<test_restore::TestRun>,
+    /// The last test restore that finished.
+    pub last_test: Option<test_restore::TestRun>,
 }
 
 /// A storage integration backups can go to.
@@ -277,6 +297,8 @@ type SettingsRow = (
     Option<i32>,
     Option<OffsetDateTime>,
     OffsetDateTime,
+    bool,
+    String,
 );
 
 async fn read_settings(
@@ -284,7 +306,7 @@ async fn read_settings(
 ) -> EngineResult<(Settings, Option<OffsetDateTime>, OffsetDateTime)> {
     let r: SettingsRow = sqlx::query_as(
         "SELECT enabled, recipients, include_files, full_every, schedule, timezone, keep_count, \
-                keep_days, next_run_at, updated_at \
+                keep_days, next_run_at, updated_at, test_enabled, test_schedule \
            FROM system_backup_settings WHERE id",
     )
     .fetch_one(&mut *conn)
@@ -315,6 +337,8 @@ async fn read_settings(
             timezone: r.5,
             keep_count: r.6,
             keep_days: r.7,
+            test_restores: r.10,
+            test_schedule: r.11,
         },
         r.8,
         r.9,
@@ -380,6 +404,9 @@ pub async fn get(conn: &mut PgConnection) -> EngineResult<State> {
         last_failure: one_run(conn, "status = 'failed'").await?,
         updated_at,
         choices: choices(conn).await?,
+        test_next_run_at: test_restore::next_at(conn).await?,
+        active_test: test_restore::one(conn, "status IN ('queued', 'running')").await?,
+        last_test: test_restore::one(conn, "status IN ('succeeded', 'failed')").await?,
     })
 }
 
@@ -572,7 +599,40 @@ pub async fn set(
     if s.keep_days.is_some_and(|d| !(1..=3650).contains(&d)) {
         return Err(invalid("keepDays", "from 1 to 3650 days, or none"));
     }
+    if s.test_restores && (s.destinations.is_empty() || s.recipients.is_empty()) {
+        return Err(invalid(
+            "testRestores",
+            "choose where backups go and add a public key first",
+        ));
+    }
+    s.test_schedule = s
+        .test_schedule
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    huxley_hwf::cron::Cron::parse(&s.test_schedule).map_err(|m| invalid("testSchedule", m))?;
     let next = next_after(&s.schedule, &s.timezone, OffsetDateTime::now_utc());
+    let test_next = s
+        .test_restores
+        .then(|| next_after(&s.test_schedule, &s.timezone, OffsetDateTime::now_utc()))
+        .flatten();
+    sqlx::query(
+        "UPDATE system_backup_settings SET test_enabled = $1, test_schedule = $2, \
+                test_next_run_at = $3, \
+                test_recipient = CASE WHEN $1 THEN test_recipient END, \
+                test_identity = CASE WHEN $1 THEN test_identity END WHERE id",
+    )
+    .bind(s.test_restores)
+    .bind(&s.test_schedule)
+    .bind(test_next)
+    .execute(&mut *conn)
+    .await?;
+    if !s.test_restores {
+        // The key is gone: no backup so far can be tested.
+        sqlx::query("UPDATE system_backups SET test_key = false WHERE test_key")
+            .execute(&mut *conn)
+            .await?;
+    }
     sqlx::query(
         "UPDATE system_backup_settings SET enabled = $1, recipients = $2, include_files = $3, \
                 full_every = $4, schedule = $5, timezone = $6, keep_count = $7, keep_days = $8, \
@@ -628,6 +688,7 @@ pub async fn set(
     if places_of(&before) != places_of(&s)
         || before.recipients != s.recipients
         || before.include_files != s.include_files
+        || before.test_restores != s.test_restores
     {
         // A new destination or key can't use the backups before it: start
         // over with a full one.
@@ -653,6 +714,8 @@ pub async fn set(
             "timezone": s.timezone,
             "keepCount": s.keep_count,
             "keepDays": s.keep_days,
+            "testRestores": s.test_restores,
+            "testSchedule": s.test_schedule,
         })),
     )
     .await?;
@@ -712,6 +775,8 @@ struct Outcome {
     index: Option<Vec<Indexed>>,
     /// Why it failed, if it did (some destinations may still have it).
     error: Option<String>,
+    /// Encrypted to the test-restore key too.
+    test_key: bool,
 }
 
 /// The last full backup's files, from `system_backup_files`.
@@ -1079,6 +1144,21 @@ impl Engine {
             tx.commit().await.map_err(|e| e.to_string())?;
             (previous, since)
         };
+        // With test restores on, Huxley's own test key can read it too.
+        let mut recipients = settings.recipients.clone();
+        let test_key = settings.test_restores;
+        if test_key {
+            let mut tx = begin_scoped(self.db(), &OrgScope::System)
+                .await
+                .map_err(|e| e.to_string())?;
+            let root = root_org(&mut tx).await.map_err(|e| e.to_string())?;
+            let public = self
+                .test_recipient(&mut tx, root, &settings.recipients)
+                .await
+                .map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(|e| e.to_string())?;
+            recipients.push(public);
+        }
         let kind = incremental::next_kind(
             settings.include_files,
             !previous.is_empty(),
@@ -1113,12 +1193,13 @@ impl Engine {
             storage,
             previous: (kind == Kind::Incremental).then_some(&previous),
         });
-        let writing = write_archive(owner, plan, &name, settings.recipients.clone(), out_tx);
+        let writing = write_archive(owner, plan, &name, recipients, out_tx);
         let (written, _, uploaded) =
             tokio::join!(writing, teeing, futures_util::future::join_all(uploading));
         let mut outcome = Outcome {
             kind,
             name: name.clone(),
+            test_key,
             ..Outcome::default()
         };
         let mut errors: Vec<String> = uploads
@@ -1310,7 +1391,7 @@ impl Engine {
             sqlx::query(
                 "UPDATE system_backups SET kind = $2, file_name = $3, bucket = $4, object_key = $5, \
                         size_bytes = $6, tables = $7, rows = $8, files = $9, file_bytes = $10, \
-                        files_unchanged = $11, pruned = $12 WHERE id = $1",
+                        files_unchanged = $11, pruned = $12, test_key = $13 WHERE id = $1",
             )
             .bind(run_id)
             .bind(o.kind.key())
@@ -1324,6 +1405,7 @@ impl Engine {
             .bind(i64::try_from(o.summary.file_bytes).unwrap_or(i64::MAX))
             .bind(i32::try_from(o.summary.files_unchanged).unwrap_or(i32::MAX))
             .bind(pruned)
+            .bind(o.test_key)
             .execute(&mut *tx)
             .await?;
         }
@@ -1420,24 +1502,57 @@ async fn fail_notice(
     run_id: Uuid,
     message: &str,
 ) -> EngineResult<()> {
+    alert(
+        conn,
+        root,
+        &Alert {
+            event: FAILED_EVENT,
+            subject: "backup",
+            id: run_id,
+            payload: json!({ "backupId": run_id, "error": message }),
+            title: "A system backup failed",
+        },
+        message,
+    )
+    .await
+}
+
+/// A failure to tell people about.
+struct Alert {
+    /// The audit action and event type.
+    event: &'static str,
+    subject: &'static str,
+    id: Uuid,
+    payload: Json,
+    title: &'static str,
+}
+
+/// Audits `alert`, emits its event, and notifies the people who manage
+/// backups.
+async fn alert(
+    conn: &mut PgConnection,
+    root: Uuid,
+    alert: &Alert,
+    message: &str,
+) -> EngineResult<()> {
     let ctx = RequestContext::system(Via::System);
     audit::record(
         conn,
         &ctx,
-        AuditRecord::new("backup.failed")
+        AuditRecord::new(alert.event)
             .org(root)
-            .target("backup", run_id)
+            .target(alert.subject, alert.id)
             .details(json!({ "error": message })),
     )
     .await?;
     outbox::emit(
         conn,
         DomainEvent {
-            event_type: FAILED_EVENT,
+            event_type: alert.event,
             org_id: Some(root),
-            subject_type: "backup",
-            subject_id: run_id,
-            payload: json!({ "backupId": run_id, "error": message }),
+            subject_type: alert.subject,
+            subject_id: alert.id,
+            payload: alert.payload.clone(),
         },
     )
     .await?;
@@ -1450,7 +1565,7 @@ async fn fail_notice(
             huxley_notify::Notice {
                 user_id,
                 kind: huxley_notify::kinds::BACKUP_FAILED,
-                title: "A system backup failed",
+                title: alert.title,
                 body: message,
                 link: Some("/settings/backups"),
             },
@@ -1461,9 +1576,16 @@ async fn fail_notice(
     Ok(())
 }
 
+/// What the scheduler claimed to run.
+enum Claimed {
+    Backup(Uuid),
+    Test(Uuid),
+}
+
 /// One pass of the scheduler: fails backups whose process stopped, queues
-/// the scheduled one when it's due, and claims the next queued backup.
-async fn tick(engine: &Engine) -> EngineResult<Option<Uuid>> {
+/// the scheduled one when it's due, and claims the next queued backup (or,
+/// with none, test restore).
+async fn tick(engine: &Engine) -> EngineResult<Option<Claimed>> {
     let mut tx = begin_scoped(engine.db(), &OrgScope::System).await?;
     let stale: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE system_backups SET status = 'failed', finished_at = now(), \
@@ -1526,6 +1648,12 @@ async fn tick(engine: &Engine) -> EngineResult<Option<Uuid>> {
     )
     .fetch_optional(&mut *tx)
     .await?;
+    let claimed = match claimed {
+        Some(id) => Some(Claimed::Backup(id)),
+        None => test_restore::tick(&mut tx, STALE_SECS)
+            .await?
+            .map(Claimed::Test),
+    };
     tx.commit().await?;
     Ok(claimed)
 }
@@ -1541,7 +1669,19 @@ pub async fn run_scheduler(
 ) {
     loop {
         match tick(&engine).await {
-            Ok(Some(run_id)) => {
+            Ok(Some(Claimed::Test(id))) => {
+                tracing::info!(%id, "test-restoring the newest backup");
+                tokio::select! {
+                    () = shutdown.cancelled() => return,
+                    result = engine.run_test_restore(&owner, id) => {
+                        if let Err(e) = result {
+                            tracing::error!(error = %e, %id, "recording a test restore failed");
+                        }
+                    }
+                }
+                continue;
+            }
+            Ok(Some(Claimed::Backup(run_id))) => {
                 tracing::info!(%run_id, "backing up");
                 tokio::select! {
                     // A backup stopped by shutdown is marked failed by

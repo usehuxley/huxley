@@ -149,7 +149,7 @@ pub mod kinds {
         },
         Kind {
             key: BACKUP_FAILED,
-            description: "A system backup failed (people who manage backups)",
+            description: "A system backup or backup test restore failed (people who manage backups)",
             in_app: true,
             email: true,
             mandatory: false,

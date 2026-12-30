@@ -1,4 +1,5 @@
-//! System backups (ADR-145): the settings, Back Up Now, and the history.
+//! System backups (ADR-145): the settings, Back Up Now, test restores, and
+//! the history.
 //! Needs `platform:backup:manage` (instance-wide).
 
 use axum::extract::{Query, State};
@@ -8,6 +9,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::{OrgScope, begin_scoped};
 use huxley_engine::EngineError;
+use huxley_engine::backup::test_restore::{self, TestRun};
 use huxley_engine::backup::{self, Run, Settings, State as BackupState};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -20,6 +22,8 @@ pub fn routes() -> Router<AppState> {
         .route("/platform/backup", get(get_backup).put(put_backup))
         .route("/platform/backup/run", post(run_backup))
         .route("/platform/backup/runs", get(list_runs))
+        .route("/platform/backup/test", post(run_test_restore))
+        .route("/platform/backup/tests", get(list_test_restores))
 }
 
 fn map(e: EngineError) -> ApiError {
@@ -109,6 +113,50 @@ pub async fn list_runs(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let runs = backup::runs(&mut tx, query.limit.unwrap_or(50))
+        .await
+        .map_err(map)?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok(Json(runs))
+}
+
+/// Queues a test restore of the newest backup now (Test Restore Now); a
+/// scheduler process starts it within seconds.
+#[utoipa::path(post, path = "/api/v1/platform/backup/test", operation_id = "run_backup_test", tag = "system",
+    responses((status = 202, body = TestRun),
+              (status = 409, body = ApiError, content_type = "application/problem+json"),
+              (status = 422, body = ApiError, content_type = "application/problem+json")))]
+pub async fn run_test_restore(
+    State(state): State<AppState>,
+    authed: Authed,
+) -> ApiResult<(StatusCode, Json<TestRun>)> {
+    authed.require_instance(permissions::BACKUP_MANAGE)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let run = test_restore::request(&mut tx, &authed.user.ctx)
+        .await
+        .map_err(map)?;
+    let Some(run) = run else {
+        return Err(ApiError::conflict(
+            "A test restore is already queued or running.",
+        ));
+    };
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    Ok((StatusCode::ACCEPTED, Json(run)))
+}
+
+#[utoipa::path(get, path = "/api/v1/platform/backup/tests", operation_id = "list_backup_tests", tag = "system",
+    params(RunsQuery), responses((status = 200, body = Vec<TestRun>)))]
+pub async fn list_test_restores(
+    State(state): State<AppState>,
+    authed: Authed,
+    Query(query): Query<RunsQuery>,
+) -> ApiResult<Json<Vec<TestRun>>> {
+    authed.require_instance(permissions::BACKUP_MANAGE)?;
+    let mut tx = begin_scoped(&state.db, &OrgScope::System)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let runs = test_restore::runs(&mut tx, query.limit.unwrap_or(20))
         .await
         .map_err(map)?;
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;

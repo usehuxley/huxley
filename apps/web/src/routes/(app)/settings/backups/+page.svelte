@@ -286,6 +286,28 @@
 						/>
 					</Field>
 				</div>
+				<fieldset class="flex flex-col gap-2 sm:col-span-2">
+					<legend class="mb-1 text-sm font-medium text-fg">Test Restores</legend>
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="testRestores" checked={b.settings.testRestores} />
+						Test Restore on a Schedule
+					</label>
+					<p class="text-xs text-fg-muted">
+						Downloads the newest backup, restores it into a new scratch database on the same
+						PostgreSQL server (never the live one), checks it, and drops it. If it fails, you're
+						told as for a failed backup. To decrypt it, Huxley makes a key of its own and adds it to
+						the backups' public keys, sealed with this instance's key-encryption key: anyone with
+						the database and that key could read the backups, as they could the live data. The
+						database user needs permission to create databases.
+					</p>
+					<Field
+						label="Test Schedule (Cron)"
+						for="backup-test-schedule"
+						hint="Five fields, in the time zone above. 0 4 * * 0: Sundays at 04:00"
+					>
+						<Input id="backup-test-schedule" name="testSchedule" value={b.settings.testSchedule} />
+					</Field>
+				</fieldset>
 				<div class="sm:col-span-2"><Button type="submit" variant="primary">Save</Button></div>
 			</form>
 		</Card>
@@ -320,10 +342,41 @@
 							The last attempt failed {when(b.lastFailure.finishedAt)}: {b.lastFailure.error}
 						</li>
 					{/if}
+					<li>
+						{#if b.activeTest}
+							<Badge tone="info">
+								{b.activeTest.status === 'running' ? 'Testing' : 'Test Queued'}
+							</Badge>
+							since {when(b.activeTest.startedAt ?? b.activeTest.queuedAt)}
+						{:else if b.lastTest?.status === 'succeeded'}
+							Last test restore {when(b.lastTest.finishedAt)}: worked,
+							<span class="font-mono text-xs">{b.lastTest.fileName}</span>
+							from {b.lastTest.destination} ({b.lastTest.tables} tables, {b.lastTest.rows?.toLocaleString()}
+							rows, {b.lastTest.files} files{b.lastTest.earlier
+								? `, ${b.lastTest.earlier} earlier backups`
+								: ''}).
+						{:else if b.lastTest}
+							<span class="text-danger-fg">
+								The last test restore failed {when(b.lastTest.finishedAt)}: {b.lastTest.error}
+							</span>
+						{:else}
+							No test restore yet.
+						{/if}
+						{#if b.settings.testRestores && b.testNextRunAt}
+							Next {when(b.testNextRunAt)}.
+						{/if}
+					</li>
 				</ul>
-				<form method="POST" action="?/run" use:enhance={said}>
-					<Button type="submit" disabled={!!b.active}>Back Up Now</Button>
-				</form>
+				<div class="flex gap-2">
+					<form method="POST" action="?/run" use:enhance={said}>
+						<Button type="submit" disabled={!!b.active}>Back Up Now</Button>
+					</form>
+					{#if b.settings.testRestores}
+						<form method="POST" action="?/test" use:enhance={said}>
+							<Button type="submit" disabled={!!b.activeTest}>Test Restore Now</Button>
+						</form>
+					{/if}
+				</div>
 			</div>
 		</Card>
 

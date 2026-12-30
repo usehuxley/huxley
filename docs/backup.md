@@ -46,9 +46,26 @@ Built-in backups are a full, off-site copy any instance can have from the UI. Th
    - **All Files Every**: how often a backup has every stored file (default every 7th backup). The backups between are **incremental**: they upload only the files that are new or changed since the backup before (the database is always backed up whole). Set it to 1 for every backup to have all files.
    - **Schedule**: **Daily** or **Weekly** at a time, or **Custom (Cron)**, in the **Time Zone** (default 02:00 UTC every day).
    - **Keep Backups**: how many to keep (default 14). **Delete After (Days)**: also delete backups older than this. The newest is always kept, and so is every backup a kept incremental one needs (the ones before it, back to the last one with all files), so you may see a few more than you asked for.
+   - **Test Restores**: see [Test restores](#test-restores).
 4. Tick **Back Up on Schedule**, click **Save**, then **Back Up Now** to check it works. The backup starts within a minute; **Status** and **History** show how it went.
 
 You need the **`platform:backup:manage`** permission (owners have it).
+
+### Test restores
+
+A backup you've never restored is a hope, not a backup. With **Test Restore on a Schedule** on, Huxley checks the newest backup on the **Test Schedule** (cron, in the backups' time zone; default `0 4 * * 0`, Sundays at 04:00), or when you click **Test Restore Now**:
+
+1. It downloads the newest backup from a destination that has it (and, for an incremental one, the earlier backups it needs).
+2. It decrypts it and restores it into a **new scratch database** on the same PostgreSQL server, named `huxley_restore_test_…`: migrations, every table, every foreign key, and every stored file read and checked (files aren't written anywhere).
+3. It drops the scratch database, whether the restore worked or not. It never restores into the live database: the scratch one is made new each time, and the restore refuses a database that already has Huxley's tables.
+
+**Status** shows the last test restore. When one fails, the people with `platform:backup:manage` get the same notification as for a failed backup (**A backup test restore failed**), the audit log records `backup.test_failed` (`backup.test_succeeded` when it works), and the event `backup.test_failed` can start a workflow.
+
+What it needs and what it changes:
+
+- **A key Huxley can decrypt with.** Huxley never has your private keys, so when test restores are on it makes an age key pair of its own and adds the public key to every backup's recipients (the same kind as yours, post-quantum or classic). The private key is stored encrypted with this instance's key-encryption key. Whoever has both the database and that key could decrypt the backups, which is no more than they could read in the live database already. Turning test restores off forgets the key; backups made before can't be tested after that. The first backup after turning them on has all files, so the whole chain can be read.
+- **Permission to create databases**: the database user Huxley migrates with needs `CREATEDB` (and to create the extensions Huxley uses, as for the live database). Managed PostgreSQL's admin user has it.
+- **Room**: the scratch database is as big as the live one while the test runs. Schedule it when the server is quiet.
 
 ### What's in a backup
 
@@ -69,7 +86,7 @@ Without the key-encryption key, connection credentials, vault entries and other 
 
 ### When a backup fails
 
-- People with `platform:backup:manage` get a notification, **A system backup failed**, in the app and by email, with the reason.
+- People with `platform:backup:manage` get a notification, **A system backup failed**, in the app and by email, with the reason (also sent when a [test restore](#test-restores) fails).
 - With more than one destination, one that fails (a bucket gone, a key revoked) doesn't stop the others: the backup is still uploaded to them, but it counts as failed, and **History** shows which destination failed. The next backup then has all files again, so every destination has a whole chain.
 - The audit log records `backup.failed` (and `backup.succeeded`).
 - The events `backup.failed` and `backup.succeeded` can start a workflow, for example to post to Teams or open a ticket.
