@@ -65,9 +65,18 @@ jobs:
         run: sh scripts/lint-package.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
       - name: Install and use it outside the repo
         run: sh packages/sdk/scripts/smoke-test.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
-      - name: npm publish --dry-run (the tarball)
+      # npm's dry run asks the registry and refuses a version that's already
+      # on npm, as the current one is until the next bump: skip it then.
+      - name: npm stage publish --dry-run (the tarball)
         working-directory: ${{ runner.temp }}/sdk
-        run: npm publish ./usehuxley-sdk-*.tgz --dry-run --access public
+        run: |
+          version=$(node -p "require('$GITHUB_WORKSPACE/packages/sdk/package.json').version")
+          if npm view "@usehuxley/sdk@$version" version > /dev/null 2>&1; then
+            echo "::notice::@usehuxley/sdk@$version is already on npm, so npm's dry run would refuse it: skipped."
+          else
+            case "$version" in *-*) tag=next ;; *) tag=latest ;; esac
+            npm stage publish "./usehuxley-sdk-$version.tgz" --dry-run --access public --tag "$tag"
+          fi
       # Scripts off: prepublishOnly refuses any publish outside sdk-publish.yml,
       # and dist/ is already built by the pack above.
       - name: pnpm publish --dry-run

@@ -1,6 +1,6 @@
 # Releasing @usehuxley/sdk
 
-The SDK is published to npm only by the **Publish SDK** workflow ([`.github/workflows/sdk-publish.yml`](../../.github/workflows/sdk-publish.yml)), which runs only when started by hand. `npm publish` or `pnpm publish` anywhere else stops at the `prepublishOnly` guard (`scripts/publish-guard.ts`).
+The SDK is staged on npm only by the **Publish SDK** workflow, and goes live when a maintainer approves it on npm with 2FA. The workflow is ([`.github/workflows/sdk-publish.yml`](../../.github/workflows/sdk-publish.yml)), which runs only when started by hand. `npm publish` or `pnpm publish` anywhere else stops at the `prepublishOnly` guard (`scripts/publish-guard.ts`).
 
 ## How the package is built
 
@@ -11,17 +11,18 @@ The SDK is published to npm only by the **Publish SDK** workflow ([`.github/work
   - `scripts/lint-package.sh`: [publint](https://publint.dev), [arethetypeswrong](https://arethetypeswrong.github.io) (ESM-only profile), no tests, fixtures, configs or env files, every source map's sources packed, under 1 MB;
   - checks the packed `package.json` isn't private and has no `workspace:` ranges;
   - `scripts/smoke-test.sh`: installs the tarball into a project outside the repository, type-checks a workflow against the published types, builds it with `huxley-sdk` and imports the package from JavaScript;
-  - `npm publish --dry-run` on the tarball and `pnpm publish --dry-run`.
+  - `npm stage publish --dry-run` on the tarball (skipped while the version is already on npm, which npm's dry run refuses) and `pnpm publish --dry-run`.
 
 ## Versions
 
-Independent semver, starting at 0.1.0 (see [Versions](../../docs/sdk.md#versions) in the SDK guide). Bump `version` in `package.json` in a pull request, with an entry in [`CHANGELOG.md`](CHANGELOG.md) that says which commit of `main` the release's types come from. A prerelease version (`0.2.0-rc.1`) is published with the `next` dist-tag, anything else with `latest`. The workflow refuses a version that's already on npm.
+Independent semver, starting at 0.1.0 (see [Versions](../../docs/sdk.md#versions) in the SDK guide). Bump `version` in `package.json` in a pull request, with an entry in [`CHANGELOG.md`](CHANGELOG.md) that says which commit of `main` the release's types come from. A prerelease version (`0.2.0-rc.1`) is published with the `next` dist-tag, anything else with `latest`. The workflow refuses a version that's already on npm, and npm refuses one that's already staged.
 
 ## Publishing a version
 
 1. Merge the version bump to `main`.
-2. Dry run: **Actions → Publish SDK → Run workflow**, branch `main`, **version** set to the version in `package.json`, **dry run** left ticked. It builds, tests, lints and packs the package and shows the tarball listing and the `publish --dry-run` output. Nothing is published. (Dry runs also work from other branches.)
-3. Publish: run it again with **dry run** unticked. The `publish` job runs only on `main`, waits for a reviewer on the `npm` environment, then publishes the tarball the first job tested, with provenance.
+2. Dry run: **Actions → Publish SDK → Run workflow**, branch `main`, **version** set to the version in `package.json`, **dry run** left ticked. It builds, tests, lints and packs the package and shows the tarball listing and the `stage publish --dry-run` output. Nothing is staged. (Dry runs also work from other branches.)
+3. Stage: run it again with **dry run** unticked. The `publish` job runs only on `main`, waits for a reviewer on the `npm` environment, then stages the tarball the first job tested with `npm stage publish`, with provenance. A staged version isn't public, and its version number is taken.
+4. Approve: on npmjs.com, **@usehuxley/sdk → Staged Packages → Approve**, or `npm stage list @usehuxley/sdk` and `npm stage approve <stage-id>`. Both ask for 2FA. The version goes live with the dist-tag it was staged with. To drop a staged version instead, use **Reject** or `npm stage reject <stage-id>`. The tag can't be changed on a staged version: reject it and stage it again.
 
 ## One-time setup
 
@@ -31,29 +32,17 @@ Independent semver, starting at 0.1.0 (see [Versions](../../docs/sdk.md#versions
   - **Required reviewers:** the maintainers who approve releases. Tick **Prevent self-review** if more than one person can approve.
   - **Deployment branches and tags:** **Selected branches and tags**, then add the branch rule `main`.
 
-### npm: the first publish
+### npm
 
-npm configures trusted publishing per package, and only for a package that already exists, so the first publish uses a short-lived token:
-
-1. On npmjs.com, check you're an owner of the `usehuxley` organization (or in a team with write access to new packages), with two-factor authentication on.
-2. **Avatar → Access Tokens → Generate New Token → Granular Access Token:**
-   - **Expiration:** 7 days.
-   - **Packages and scopes:** Read and write, scoped to `@usehuxley` (the organization).
-   - **Organizations:** no access.
-   - **Bypass two-factor authentication:** on (CI can't answer an OTP prompt).
-3. On GitHub, **Settings → Environments → npm → Environment secrets → Add secret** `NPM_TOKEN` (on the environment, not the repository).
-4. Run the workflow with **dry run** unticked and approve it.
-
-### npm: switch to trusted publishing
+The package exists (0.1.0 was published with a short-lived token, before trusted publishing could be set up).
 
 1. **npmjs.com → @usehuxley/sdk → Settings → Trusted publishing → GitHub Actions** (the fields are case-sensitive):
    - **Organization or user:** `usehuxley`
    - **Repository:** `huxley`
    - **Workflow filename:** `sdk-publish.yml`
    - **Environment name:** `npm`
-   - **Allowed actions:** `npm publish`
-2. Publish the next version within 2 days: npm drops a new trusted publisher configuration that hasn't published in that time (delete it and add it again if that happens).
-3. Delete the `NPM_TOKEN` environment secret and revoke the token on npmjs.com.
-4. **npmjs.com → @usehuxley/sdk → Settings → Publishing access:** "Require two-factor authentication and disallow tokens". Trusted publishing keeps working.
+   - **Allowed actions:** leave `npm publish` and `npm dist-tag` unticked. `npm stage publish` is always allowed, and it's all the workflow does.
+2. A new trusted publisher must be used within 2 days, or npm drops it (delete it and add it again if that happens).
+3. **npmjs.com → @usehuxley/sdk → Settings → Publishing access:** "Require two-factor authentication and disallow tokens". Trusted publishing keeps working.
 
-With the secret gone the workflow uses trusted publishing only; with it present, npm still tries trusted publishing first. Provenance needs the repository to be public; npm adds it automatically under trusted publishing.
+Existing trusted publishers can't be edited: delete one and add it again to change it. Staging needs npm 11.15.0 or later (the workflow checks). The OIDC token CI gets can only stage, never approve. Provenance needs the repository to be public.
