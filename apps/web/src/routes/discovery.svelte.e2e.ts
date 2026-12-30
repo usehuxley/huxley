@@ -58,6 +58,12 @@ async function setUp(stamp: string, network?: (tail: string) => Hosts) {
 			ip: '10.42.0.20',
 			macs: [{ mac: `00:c0:b7:00:${tail}`, via: 'neighbour' }],
 			l2_adjacent: true,
+			open_tcp: [80, 443],
+			// One record per port: the legacy TLS one shows too (sc-427).
+			http: [
+				{ port: 80, title: 'Management Card' },
+				{ port: 443, legacy_tls: true }
+			],
 			snmp: {
 				sys_descr: 'APC Web/SNMP Management Card',
 				sys_object_id: '1.3.6.1.4.1.318.1.3.27',
@@ -140,6 +146,11 @@ test.describe('network discovery', () => {
 		await expect(ups).toContainText('UPS');
 		await ups.getByText('Why?').click();
 		await expect(ups.getByRole('list', { name: 'Evidence' })).toContainText('APC');
+		const upsPages = ups.getByRole('list', { name: 'Web pages' });
+		await expect(upsPages.getByRole('listitem')).toHaveText([
+			'Web :80 "Management Card"',
+			'Web :443 (legacy TLS only)'
+		]);
 		await ups.getByRole('button', { name: 'Approve' }).click();
 		await expect(page.getByText(`ups-${stamp} approved as an asset.`)).toBeVisible();
 		await expect(queue.getByRole('listitem')).toHaveCount(2);
@@ -198,6 +209,10 @@ test.describe('network discovery', () => {
 		const network = page.getByRole('list', { name: 'Identifiers' });
 		await expect(network).toContainText(`00:c0:b7:00:${octets(stamp)}`);
 		await expect(page.getByText('10.42.0.20').first()).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Web pages' }).getByRole('listitem')).toHaveText([
+			':80 "Management Card"',
+			':443 (legacy TLS only)'
+		]);
 	});
 
 	test('a client is opted in and its profiles are made, changed and deleted', async ({ page }) => {

@@ -27,7 +27,7 @@
       "snmp": { "sys_name": "MikroTik", "sys_descr": "RouterOS RB750Gr3", "sys_object_id": "1.3.6.1.4.1.14988.1", "sys_services": 78 } }] },
   { "name": "FortiGate 60F", "expect": "firewall", "min": 80,
     "hosts": [{ "ip": "10.0.0.1", "macs": [{ "mac": "00:09:0f:09:00:01", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [443],
-      "http": { "port": 443, "title": "FortiGate" },
+      "http": [{ "port": 443, "title": "FortiGate" }],
       "snmp": { "sys_name": "FGT60F-HQ", "sys_descr": "Fortinet FortiGate-60F v7.4.3", "sys_object_id": "1.3.6.1.4.1.12356.101.1.641", "sys_services": 78,
         "entity": [{ "class": "chassis", "serial": "FGT60FTK21000001" }] } }] },
   { "name": "SonicWall TZ", "expect": "firewall", "min": 70,
@@ -46,7 +46,7 @@
         "ups": { "battery_status": "normal", "runtime_minutes": 42, "load_percent": 31, "model": "Smart-UPS 1500", "firmware": "UPS 09.3" } } }] },
   { "name": "Synology DiskStation", "expect": "nas", "min": 70,
     "hosts": [{ "ip": "192.168.1.70", "macs": [{ "mac": "00:11:32:00:00:70", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [5000, 5001, 445],
-      "http": { "port": 5000, "title": "Synology DiskStation - nas01" },
+      "http": [{ "port": 5000, "title": "Synology DiskStation - nas01" }],
       "snmp": { "sys_name": "nas01", "sys_descr": "Linux nas01 4.4.302+ #69057 SMP x86_64", "sys_object_id": "1.3.6.1.4.1.6574.1" } }] },
   { "name": "Hikvision camera", "expect": "camera", "min": 45,
     "hosts": [{ "ip": "192.168.1.80", "macs": [{ "mac": "00:bc:99:00:00:80", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [80, 554, 8000] }] },
@@ -58,8 +58,12 @@
     "hosts": [{ "ip": "192.168.1.120", "macs": [{ "mac": "da:a1:19:12:34:56", "via": "neighbour" }], "l2_adjacent": true }] },
   { "name": "Redirected to another device's page", "expect": "unknown_device", "max": 39,
     "hosts": [{ "ip": "192.168.1.121", "macs": [{ "mac": "da:a1:19:12:34:57", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [80],
-      "http": { "port": 80, "title": "FortiGate", "url": "https://192.168.1.1/login" } }] },
+      "http": [{ "port": 80, "title": "FortiGate", "url": "https://192.168.1.1/login" }] }] },
   { "name": "Only legacy TLS", "expect": "unknown_device", "max": 39,
     "hosts": [{ "ip": "192.168.1.122", "macs": [{ "mac": "da:a1:19:12:34:58", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [443],
-      "http": { "port": 443, "legacy_tls": true } }] }
+      "http": [{ "port": 443, "legacy_tls": true }] }] },
+  { "name": "Web pages on three ports", "expect": "nas", "min": 40,
+    "hosts": [{ "ip": "192.168.1.71", "macs": [{ "mac": "00:11:32:00:00:71", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [5000, 5001, 8080],
+      "http": [{ "port": 5000, "legacy_tls": true }, { "port": 5001, "title": "Synology DiskStation" },
+        { "port": 8080, "title": "FortiGate", "url": "https://192.168.1.1/login" }] }] }
 ]

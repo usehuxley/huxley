@@ -22,7 +22,7 @@ Each device gets a suggested asset type and a confidence from 0 to 100, with the
 - LLDP and CDP capabilities, the device's own and what its neighbours report about it (a switch that reports a phone on a port, for example);
 - SNMP: the services it says it offers, its maker's identifier (Cisco, Fortinet, APC and so on), and whether it answers the printer or UPS tables;
 - open ports (9100 for printers, 554 for cameras, 5060 for phones);
-- the services it announces over mDNS and SSDP, and its web page's title;
+- the services it announces over mDNS and SSDP, and its web pages' titles (one for each web port);
 - who made its network card, from the IEEE's public register of MAC address blocks.
 
 Below a confidence of 40, the suggestion is **Unidentified Device**.
@@ -71,7 +71,7 @@ Pick several devices to **Approve Picked** (each as its suggested type) or **Ign
 
 People who can review get a notification when a scan finds new devices waiting. The **Network discovery** pack (`huxley/network-discovery`) sends it. It's installed with Assets and CMDB; change who's told in its workflow.
 
-An asset that discovery or the agent knows shows a **Network** card, with its addresses, maker, when it was last seen, and the MAC addresses and SNMP engine IDs that recognise it. **Connected To** lists what it's plugged into (or, for a switch, what's plugged into it): the device at the other end, the ports at both ends, the VLAN, and how Huxley knows (LLDP, CDP, FDB, or API for a link a UniFi or Meraki controller reported).
+An asset that discovery or the agent knows shows a **Network** card, with its addresses, maker, its **Web pages** (each web port's title or `Server` header, where a redirect led, and **legacy TLS only**, as on the Discovery page), when it was last seen, and the MAC addresses and SNMP engine IDs that recognise it. **Connected To** lists what it's plugged into (or, for a switch, what's plugged into it): the device at the other end, the ports at both ends, the VLAN, and how Huxley knows (LLDP, CDP, FDB, or API for a link a UniFi or Meraki controller reported).
 
 ## Topology
 
@@ -219,7 +219,7 @@ A **profile** says what to scan for a client, usually at one of its sites. They'
 |---|---|
 | **Ranges** | Up to 64 networks to scan, such as `192.168.10.0/24`. **Exclude** lists networks inside them to leave alone. |
 | **Methods** | Neighbour tables, the ARP nudge, ping, TCP ports, mDNS (Bonjour) services, SSDP (UPnP) devices and NetBIOS names (all by default; the last three ask only on the collector's own subnets), and SNMP (see [SNMP](#snmp)). |
-| **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports, over HTTP or HTTPS. It follows redirects on the same address and to other addresses in the scan's ranges, and shows where it ended up; a device that offers only TLS 1.1 or older shows **legacy TLS only** ([what the scan does](agents.md#network-discovery-from-a-device)). |
+| **TCP ports** | Up to 64 ports to try. None: the usual 14 (remote access, the web, file sharing and printing). **Read web page titles** reads the `Server` header and title of open web ports, over HTTP or HTTPS. Each web port that answered has its own record. It follows redirects on the same address and to other addresses in the scan's ranges, and shows where it ended up; a device that offers only TLS 1.1 or older shows **legacy TLS only** ([what the scan does](agents.md#network-discovery-from-a-device)). |
 | **Rate** | Probes a second, 1 to 1000 (default 25). The device's own limit may be lower. |
 | **Longest run** | 30 seconds to a day (default 15 minutes). |
 | **Collectors** | Up to 8 of the client's own agent devices, in order. |

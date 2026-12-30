@@ -210,6 +210,19 @@ async fn scans_are_reconciled_into_devices_and_assets() {
         (status.as_str(), asset_id, possible),
         ("new", None, Some(nas))
     );
+    // Its web pages, one record per port (sc-427).
+    let services: Json = sqlx::query_scalar(
+        "SELECT services FROM discovered_devices WHERE org_id = $1 AND display_name = 'nas01'",
+    )
+    .bind(org)
+    .fetch_one(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        services["http"],
+        json!([{ "ip": "192.168.1.70", "port": 5000, "server": null,
+                 "title": "Synology DiskStation - nas01", "url": null, "legacyTls": false }])
+    );
     // Five addresses of one router are one device.
     let ips: Vec<String> = sqlx::query_scalar(
         "SELECT unnest(ips)::text FROM discovered_devices WHERE org_id = $1 AND display_name = 'gw-01'",

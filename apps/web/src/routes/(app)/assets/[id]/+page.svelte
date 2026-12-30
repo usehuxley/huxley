@@ -8,6 +8,7 @@
 	import { KINDS, relationLabel, statusLabel, statusTone } from '#lib/assets/form.ts';
 	import DependencyMap from '#lib/assets/DependencyMap.svelte';
 	import PrintTagsDialog from '#lib/assets/PrintTagsDialog.svelte';
+	import { webLines } from '#lib/discovery/web.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -339,6 +340,18 @@
 								<div>
 									<dt class="text-fg-muted">Description</dt>
 									<dd class="text-xs break-words text-fg">{d.sysDescr}</dd>
+								</div>
+							{/if}
+							{#if webLines(d.services).length}
+								<div>
+									<dt class="text-fg-muted">Web pages</dt>
+									<dd>
+										<ul class="text-xs break-words text-fg" aria-label="Web pages">
+											{#each webLines(d.services) as line, i (i)}
+												<li>{line}</li>
+											{/each}
+										</ul>
+									</dd>
 								</div>
 							{/if}
 							<div>

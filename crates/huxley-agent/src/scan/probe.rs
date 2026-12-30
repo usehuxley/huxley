@@ -93,16 +93,11 @@ pub struct Page {
 }
 
 impl Page {
-    /// How much it says about the address probed: nothing (0); a `Server`
-    /// header or legacy TLS (1); another address's title (2); a title of
-    /// its own (3).
-    pub fn rank(&self) -> u8 {
-        match (&self.title, self.elsewhere) {
-            (Some(_), false) => 3,
-            (Some(_), true) => 2,
-            (None, _) if self.server.is_some() || self.legacy_tls => 1,
-            (None, _) => 0,
-        }
+    /// Whether it's worth a record: a title, a `Server` header or legacy
+    /// TLS. (Which page classifies the host is the server's choice,
+    /// `Host::best_page`.)
+    pub fn says_something(&self) -> bool {
+        self.title.is_some() || self.server.is_some() || self.legacy_tls
     }
 }
 

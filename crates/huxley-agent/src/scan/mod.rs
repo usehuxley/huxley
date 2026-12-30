@@ -243,7 +243,8 @@ struct Seen {
     open: BTreeSet<u16>,
     /// Refused a connection: something's there.
     answered: bool,
-    page: Option<(u16, probe::Page)>,
+    /// The web pages that said something, by port (sc-427: one each).
+    pages: BTreeMap<u16, probe::Page>,
     /// What it said about itself over mDNS, SSDP or `NetBIOS`.
     heard: services::Heard,
     snmp: Option<discovery::Snmp>,
@@ -583,11 +584,8 @@ async fn tcp_sweep(
                         if let Ok(mut f) = found.lock() {
                             f.with(ip, |s| {
                                 s.open.insert(*port);
-                                // The first page that says the most.
-                                if let Some(page) = page
-                                    && page.rank() > s.page.as_ref().map_or(0, |(_, p)| p.rank())
-                                {
-                                    s.page = Some((*port, page));
+                                if let Some(page) = page.filter(probe::Page::says_something) {
+                                    s.pages.insert(*port, page);
                                 }
                             });
                         }
@@ -697,8 +695,8 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
             rtt_ms: s.rtt_ms,
             open_tcp: s.open.iter().copied().take(64).collect(),
             http: s
-                .page
-                .as_ref()
+                .pages
+                .iter()
                 .filter(|_| http_head)
                 .map(|(port, page)| Http {
                     port: Some(*port),
@@ -706,7 +704,9 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
                     title: page.title.clone(),
                     url: page.url.clone(),
                     legacy_tls: page.legacy_tls,
-                }),
+                })
+                .take(64)
+                .collect(),
             snmp: s.snmp.clone(),
         })
         .collect()
@@ -840,16 +840,26 @@ mod tests {
             ip("10.9.0.7"),
             Seen {
                 open: [443].into(),
-                page: Some((
-                    80,
-                    probe::Page {
-                        server: Some("nginx".into()),
-                        title: Some("Welcome".into()),
-                        url: Some("https://10.9.0.7/login".into()),
-                        legacy_tls: true,
-                        elsewhere: false,
-                    },
-                )),
+                pages: [
+                    (
+                        80,
+                        probe::Page {
+                            server: Some("nginx".into()),
+                            title: Some("Welcome".into()),
+                            url: Some("https://10.9.0.7/login".into()),
+                            legacy_tls: false,
+                            elsewhere: false,
+                        },
+                    ),
+                    (
+                        443,
+                        probe::Page {
+                            legacy_tls: true,
+                            ..probe::Page::default()
+                        },
+                    ),
+                ]
+                .into(),
                 ..Seen::default()
             },
         );
@@ -861,14 +871,24 @@ mod tests {
             ["10.9.0.7", "192.168.10.1"]
         );
         assert!(!hosts[0].l2_adjacent);
-        assert!(hosts[0].http.is_none(), "no GET unless the job asked");
+        assert_eq!(
+            hosts[0].http,
+            Vec::<Http>::new(),
+            "no GET unless the job asked"
+        );
         assert!(hosts[1].l2_adjacent);
         assert_eq!(hosts[1].macs[0].via, MacVia::Neighbour);
-        let http = results(&seen, &attached, true)[0].http.clone().unwrap();
-        assert_eq!(http.server.as_deref(), Some("nginx"));
-        assert_eq!(http.title.as_deref(), Some("Welcome"));
-        assert_eq!(http.url.as_deref(), Some("https://10.9.0.7/login"));
-        assert!(http.legacy_tls);
+        // One record per port: the legacy TLS one isn't hidden by the
+        // page with a title (sc-427).
+        let http = results(&seen, &attached, true)[0].http.clone();
+        assert_eq!(http.len(), 2);
+        assert_eq!(http[0].port, Some(80));
+        assert_eq!(http[0].server.as_deref(), Some("nginx"));
+        assert_eq!(http[0].title.as_deref(), Some("Welcome"));
+        assert_eq!(http[0].url.as_deref(), Some("https://10.9.0.7/login"));
+        assert!(!http[0].legacy_tls);
+        assert_eq!(http[1].port, Some(443));
+        assert!(http[1].legacy_tls);
     }
 
     /// A job as the core would hand it over, with a stand-in network
@@ -1035,12 +1055,16 @@ mod tests {
                 h.macs.iter().map(|m| m.mac.as_str()).collect::<Vec<_>>(),
                 h.l2_adjacent,
                 h.open_tcp,
-                h.http.as_ref().map(|x| (
-                    x.server.as_deref(),
-                    x.title.as_deref(),
-                    x.url.as_deref(),
-                    x.legacy_tls
-                )),
+                h.http
+                    .iter()
+                    .map(|x| (
+                        x.port,
+                        x.server.as_deref(),
+                        x.title.as_deref(),
+                        x.url.as_deref(),
+                        x.legacy_tls
+                    ))
+                    .collect::<Vec<_>>(),
                 h.mdns,
                 h.ssdp,
                 h.netbios,
@@ -1070,8 +1094,10 @@ mod tests {
             match kind {
                 "" => {}
                 "^" => {
-                    let seen = host.http.as_ref().and_then(|x| x.title.as_deref());
-                    assert_eq!(seen, Some(value), "{want}: {host:?}");
+                    assert!(
+                        host.http.iter().any(|x| x.title.as_deref() == Some(value)),
+                        "{want}: {host:?}"
+                    );
                 }
                 "+" => {
                     let (kind, value) = value.split_once('=').unwrap();
@@ -1085,13 +1111,8 @@ mod tests {
                             .netbios
                             .as_ref()
                             .is_some_and(|n| n.name.as_deref() == Some(value)),
-                        "url" => host
-                            .http
-                            .as_ref()
-                            .is_some_and(|x| x.url.as_deref() == Some(value)),
-                        "tls" => {
-                            value == "legacy" && host.http.as_ref().is_some_and(|x| x.legacy_tls)
-                        }
+                        "url" => host.http.iter().any(|x| x.url.as_deref() == Some(value)),
+                        "tls" => value == "legacy" && host.http.iter().any(|x| x.legacy_tls),
                         other => panic!("unknown record kind {other}"),
                     };
                     assert!(ok, "{want}: {host:?}");
@@ -1114,8 +1135,12 @@ mod tests {
                     snmp()
                 ),
                 "=" => {
-                    let seen = host.http.as_ref().and_then(|x| x.server.as_deref());
-                    assert!(seen.is_some_and(|s| s.contains(value)), "{want}: {host:?}");
+                    assert!(
+                        host.http
+                            .iter()
+                            .any(|x| x.server.as_deref().is_some_and(|s| s.contains(value))),
+                        "{want}: {host:?}"
+                    );
                 }
                 other => panic!("unknown expectation {other:?} in {want}"),
             }
