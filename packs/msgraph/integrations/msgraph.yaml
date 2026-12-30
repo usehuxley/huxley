@@ -10,8 +10,10 @@ info:
     UserAuthenticationMethod.Read.All, DeviceManagementManagedDevices.Read.All and
     Policy.Read.All; for the access map's enterprise apps and privileged
     identities Application.Read.All, Directory.Read.All, AuditLog.Read.All
-    (apps' and users' last sign-in) and RoleEligibilitySchedule.Read.Directory
-    (PIM-eligible roles)). Set the tenant to the directory (tenant) ID or a verified
+    (apps' and users' last sign-in), RoleEligibilitySchedule.Read.Directory
+    (PIM-eligible roles), RoleManagementPolicy.Read.Directory (what
+    activating them needs), PrivilegedEligibilitySchedule.Read.AzureADGroup
+    and RoleManagementPolicy.Read.AzureADGroup (PIM for Groups)). Set the tenant to the directory (tenant) ID or a verified
     domain.
 servers:
   - url: https://graph.microsoft.com/v1.0
@@ -710,6 +712,37 @@ paths:
       parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/expand" }]
       responses:
         "200": { description: The eligible role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /policies/roleManagementPolicyAssignments:
+    get:
+      operationId: listRoleManagementPolicyAssignments
+      summary: List PIM role management policy assignments
+      description: >-
+        Which PIM policy applies to each Entra ID role or PIM for Groups
+        membership; with $expand=policy($expand=rules), what activating it
+        needs (approval, MFA or an authentication context, justification,
+        the longest activation). $filter is required: "scopeId eq '/' and
+        scopeType eq 'DirectoryRole'" for roles (needs
+        RoleManagementPolicy.Read.Directory), "scopeId eq '{group ID}' and
+        scopeType eq 'Group'" for a group (needs
+        RoleManagementPolicy.Read.AzureADGroup).
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/expand" }]
+      responses:
+        "200": { description: The policy assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /identityGovernance/privilegedAccess/group/eligibilityScheduleInstances:
+    get:
+      operationId: listGroupEligibilityScheduleInstances
+      summary: List PIM for Groups eligible members and owners
+      description: >-
+        Who may activate membership or ownership of a group through PIM for
+        Groups (accessId member or owner). $filter is required: "groupId eq
+        '{group ID}'" or "principalId eq '{ID}'". With $expand=principal, the
+        user. Needs PrivilegedEligibilitySchedule.Read.AzureADGroup, and
+        Entra ID P2 or ID Governance in the tenant.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/expand" }]
+      responses:
+        "200": { description: The eligible members and owners, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
   /../beta/reports/servicePrincipalSignInActivities:
     get:
       operationId: listServicePrincipalSignInActivities

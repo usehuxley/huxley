@@ -111,14 +111,14 @@ impl Engine {
     }
 
     /// One call: the body, or with `pages` every page's items
-    /// (`{items, truncated}`). The failure's message otherwise.
+    /// (`{items, truncated}`). The failure otherwise.
     async fn idp_call(
         &self,
         c: &Conn<'_>,
         action: &str,
         inputs: Json,
         pages: Option<u64>,
-    ) -> Result<Json, String> {
+    ) -> Result<Json, Failed> {
         let mut request = json!({
             "action": format!("{}/{action}", c.integration),
             "connection": c.key,
@@ -130,11 +130,17 @@ impl Engine {
         }
         match self.poll_action(c.org, &request).await {
             Ok(Ok(body)) => Ok(body),
-            Ok(Err(failure)) => Err(format!(
-                "{action}: {}",
-                failure["message"].as_str().unwrap_or("the call failed")
-            )),
-            Err(e) => Err(format!("{action}: {e}")),
+            Ok(Err(failure)) => Err(Failed {
+                message: format!(
+                    "{action}: {}",
+                    failure["message"].as_str().unwrap_or("the call failed")
+                ),
+                transient: transient(&failure),
+            }),
+            Err(e) => Err(Failed {
+                message: format!("{action}: {e}"),
+                transient: true,
+            }),
         }
     }
 
@@ -146,7 +152,7 @@ impl Engine {
         inputs: Json,
         max_pages: u64,
         warnings: &mut Vec<String>,
-    ) -> Result<Vec<Json>, String> {
+    ) -> Result<Vec<Json>, Failed> {
         let body = self.idp_call(c, action, inputs, Some(max_pages)).await?;
         if body["truncated"] == json!(true) {
             warnings.push(format!(
@@ -263,7 +269,11 @@ impl Engine {
             role_definitions: &r.definitions,
             role_assignments: &r.assigned,
             role_eligibilities: r.eligible.as_deref(),
+            role_policies: r.policies.as_deref(),
             group_members: r.members.clone(),
+            group_eligibilities: r.pim.eligible.clone(),
+            group_policies: r.pim.policies.clone(),
+            stale: r.stale.clone(),
             registration: registration.as_deref(),
             complete: r.complete,
         });
@@ -297,9 +307,9 @@ impl Engine {
         let mut found = HashMap::new();
         let one = self.entra_sign_in(c, first).await.ok()?;
         found.insert(one.0, one.1);
-        let calls: Vec<BoxFuture<'_, Result<(String, Json), String>>> =
+        let calls: Vec<BoxFuture<'_, Result<(String, Json), Failed>>> =
             rest.iter().map(|u| self.entra_sign_in(c, u)).collect();
-        let read: Vec<Result<(String, Json), String>> = stream::iter(calls)
+        let read: Vec<Result<(String, Json), Failed>> = stream::iter(calls)
             .buffer_unordered(PARALLEL)
             .collect()
             .await;
@@ -311,7 +321,7 @@ impl Engine {
         &'a self,
         c: &'a Conn<'a>,
         user: &'a str,
-    ) -> BoxFuture<'a, Result<(String, Json), String>> {
+    ) -> BoxFuture<'a, Result<(String, Json), Failed>> {
         Box::pin(async move {
             let body = self
                 .idp_call(
@@ -380,8 +390,10 @@ impl Engine {
             .ok()?;
         // Without Entra ID P2 (or ID Governance), or without
         // RoleEligibilitySchedule.Read.Directory, Graph refuses: only the
-        // active assignments are mapped.
-        let eligible = self
+        // active assignments are mapped. A timeout or server error keeps
+        // the last sync's eligible roles, marked stale (sc-429).
+        let mut stale = Vec::new();
+        let eligible = match self
             .idp_list(
                 c,
                 "listRoleEligibilityScheduleInstances",
@@ -390,7 +402,30 @@ impl Engine {
                 warnings,
             )
             .await
-            .ok();
+        {
+            Ok(list) => Some(list),
+            Err(f) => {
+                if f.transient {
+                    stale.push("role:".to_owned());
+                }
+                None
+            }
+        };
+        // What activating each needs (sc-429): read when someone is eligible.
+        let policies = match &eligible {
+            Some(list) if !list.is_empty() => self
+                .idp_list(
+                    c,
+                    "listRoleManagementPolicyAssignments",
+                    json!({ "$filter": "scopeId eq '/' and scopeType eq 'DirectoryRole'",
+                            "$expand": "policy($expand=rules)" }),
+                    10,
+                    warnings,
+                )
+                .await
+                .ok(),
+            _ => None,
+        };
         let groups: Vec<String> = assigned
             .iter()
             .chain(eligible.iter().flatten())
@@ -416,12 +451,100 @@ impl Engine {
                 Err(_) => complete = false,
             }
         }
+        let pim = self
+            .entra_pim_groups(c, &groups, &mut stale, warnings)
+            .await;
         Some(EntraRoles {
             definitions,
             assigned,
             eligible,
+            policies,
             members,
+            pim,
+            stale,
             complete,
+        })
+    }
+
+    /// PIM for Groups (sc-429): the eligible members and owners of each
+    /// group holding a role, and what activating them needs. A group whose
+    /// eligibility timed out or failed on Graph's side is named in `stale`
+    /// (`group:<id>`); one Graph refuses (no permission, no licence) has
+    /// none, with a warning.
+    async fn entra_pim_groups(
+        &self,
+        c: &Conn<'_>,
+        groups: &[String],
+        stale: &mut Vec<String>,
+        warnings: &mut Vec<String>,
+    ) -> PimGroups {
+        let calls: Vec<BoxFuture<'_, PimGroup>> =
+            groups.iter().map(|g| self.entra_pim_group(c, g)).collect();
+        let found: Vec<PimGroup> = stream::iter(calls)
+            .buffer_unordered(PARALLEL)
+            .collect()
+            .await;
+        let mut pim = PimGroups::default();
+        let (mut refused, mut no_policy) = (0, 0);
+        for (id, eligible, policies) in found {
+            match eligible {
+                Ok(list) => {
+                    match policies {
+                        Some(Ok(p)) => {
+                            pim.policies.insert(id.clone(), p);
+                        }
+                        Some(Err(_)) => no_policy += 1,
+                        None => {}
+                    }
+                    pim.eligible.insert(id, list);
+                }
+                Err(f) if f.transient => stale.push(format!("group:{id}")),
+                Err(_) => refused += 1,
+            }
+        }
+        stale.sort();
+        if refused > 0 {
+            warnings.push(format!(
+                "PIM for Groups eligibility couldn't be read for {refused} group{} (it needs PrivilegedEligibilitySchedule.Read.AzureADGroup, and Entra ID P2 or ID Governance): only their active members were mapped.",
+                if refused == 1 { "" } else { "s" }
+            ));
+        }
+        if no_policy > 0 {
+            warnings.push(format!(
+                "PIM for Groups activation requirements couldn't be read for {no_policy} group{} (they need RoleManagementPolicy.Read.AzureADGroup): their eligible members are scored as if activating needed nothing.",
+                if no_policy == 1 { "" } else { "s" }
+            ));
+        }
+        pim
+    }
+
+    fn entra_pim_group<'a>(&'a self, c: &'a Conn<'a>, group: &'a str) -> BoxFuture<'a, PimGroup> {
+        Box::pin(async move {
+            let mut w = Vec::new();
+            let eligible = self
+                .idp_list(
+                    c,
+                    "listGroupEligibilityScheduleInstances",
+                    json!({ "$filter": format!("groupId eq '{group}'"), "$expand": "principal" }),
+                    5,
+                    &mut w,
+                )
+                .await;
+            let policies = match &eligible {
+                Ok(list) if !list.is_empty() => Some(
+                    self.idp_list(
+                        c,
+                        "listRoleManagementPolicyAssignments",
+                        json!({ "$filter": format!("scopeId eq '{group}' and scopeType eq 'Group'"),
+                                "$expand": "policy($expand=rules)" }),
+                        2,
+                        &mut w,
+                    )
+                    .await,
+                ),
+                _ => None,
+            };
+            (group.to_owned(), eligible, policies)
         })
     }
 
@@ -739,8 +862,62 @@ struct EntraRoles {
     assigned: Vec<Json>,
     /// `None`: PIM-eligible assignments couldn't be read.
     eligible: Option<Vec<Json>>,
+    /// The roles' PIM policies (sc-429); `None`: not read.
+    policies: Option<Vec<Json>>,
     members: HashMap<String, Vec<Json>>,
+    pim: PimGroups,
+    /// Eligibility that failed for now (sc-429): see
+    /// [`entra::People::stale`].
+    stale: Vec<String>,
     complete: bool,
+}
+
+/// PIM for Groups, by group ID (sc-429): eligible members and owners, and
+/// the groups' policies.
+#[derive(Default)]
+struct PimGroups {
+    eligible: HashMap<String, Vec<Json>>,
+    policies: HashMap<String, Vec<Json>>,
+}
+
+/// A group's ID, its PIM eligibility, and (when someone is eligible) its
+/// policies.
+type PimGroup = (
+    String,
+    Result<Vec<Json>, Failed>,
+    Option<Result<Vec<Json>, Failed>>,
+);
+
+/// A failed call (sc-429): its message, and whether it may work next time
+/// (a timeout, a network error, a rate limit, or a 5xx) rather than being
+/// refused (403, a missing licence, a bad request).
+#[derive(Debug)]
+struct Failed {
+    message: String,
+    transient: bool,
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<Failed> for String {
+    fn from(f: Failed) -> Self {
+        f.message
+    }
+}
+
+/// Whether an action's failure may pass: see [`Failed`].
+fn transient(failure: &Json) -> bool {
+    match failure["kind"].as_str() {
+        Some("timeout" | "network" | "rate_limited" | "internal") => true,
+        Some("http") => failure["status"]
+            .as_u64()
+            .is_none_or(|s| s >= 500 || s == 408 || s == 429),
+        _ => false,
+    }
 }
 
 /// What [`Engine::google_people`] read.

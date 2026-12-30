@@ -15,6 +15,7 @@
 		NODE_KINDS,
 		PRIVILEGES,
 		SOURCES,
+		activationText,
 		bandLabel,
 		bandTone,
 		impact,
@@ -45,6 +46,13 @@
 	);
 	const privilegeOf = (e: AccessEdge) =>
 		e.privilege ? ` · ${named(PRIVILEGES, e.privilege)}` : '';
+	/** An eligible edge's note (sc-422, sc-429): what activating it takes,
+	 * and whether it's kept from an earlier sync. */
+	const eligibleOf = (e: AccessEdge) => {
+		if (!e.eligible) return '';
+		const parts = ['eligible', activationText(e.activation), e.stale ? 'stale' : null];
+		return ` (${parts.filter(Boolean).join('; ')})`;
+	};
 	const textarea =
 		'w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-sm text-fg';
 
@@ -223,9 +231,7 @@
 								<li class="flex items-center gap-2 py-2 text-sm">
 									<span class="text-fg-subtle">
 										{side.out ? '' : 'from'}
-										{named(EDGE_KINDS, e.kind).toLowerCase()}{privilegeOf(e)}{e.eligible
-											? ' (eligible)'
-											: ''}
+										{named(EDGE_KINDS, e.kind).toLowerCase()}{privilegeOf(e)}{eligibleOf(e)}
 									</span>
 									<a
 										href={resolve('/(app)/compliance/access-map/[id]', { id: other })}
