@@ -94,14 +94,19 @@ jobs:
         run: sh scripts/lint-package.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
       - name: Install and use it outside the repo
         run: sh packages/sdk/scripts/smoke-test.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
-      # `npm publish --dry-run` checks the tarball without asking the registry.
-      # (`npm stage publish --dry-run` refuses a version that's already on npm,
-      # which a dry run of a published version is.)
-      - name: What npm would get (dry run)
+      # npm's dry runs ask the registry and refuse a version that's already
+      # on npm, which a dry run of a released version is: skip it then.
+      - name: What npm would stage (dry run)
         working-directory: ${{ runner.temp }}/sdk
         env:
           DIST_TAG: ${{ steps.version.outputs.dist_tag }}
-        run: npm publish ./usehuxley-sdk-*.tgz --dry-run --access public --tag "$DIST_TAG"
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if npm view "@usehuxley/sdk@$VERSION" version > /dev/null 2>&1; then
+            echo "::notice::@usehuxley/sdk@$VERSION is already on npm, so npm's dry run would refuse it: skipped."
+          else
+            npm stage publish "./usehuxley-sdk-$VERSION.tgz" --dry-run --access public --tag "$DIST_TAG"
+          fi
       # Scripts off: prepublishOnly would stop it (it lets only the real
       # publish below through), and dist/ is already built by the pack.
       - name: pnpm publish --dry-run
