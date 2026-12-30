@@ -162,9 +162,10 @@ impl PoolKey {
 /// What the pools need to know of a connection.
 pub(crate) trait Pooled {
     /// Whether it's known to be gone: its tunnel's target closed it, or
-    /// the tunnel ended (sc-430). It's dropped, never handed out; the step
-    /// connects afresh.
-    fn gone(&self) -> bool {
+    /// the tunnel ended (sc-430), or (where the socket can be looked at
+    /// without waiting) the server closed it while idle (sc-434). It's
+    /// dropped, never handed out; the step connects afresh.
+    fn gone(&mut self) -> bool {
         false
     }
 }
@@ -207,7 +208,7 @@ impl<T: Pooled> Pool<T> {
     pub(crate) fn take(&self, key: &PoolKey) -> Option<T> {
         let mut idle = self.idle.lock().ok()?;
         for list in idle.values_mut() {
-            list.retain(|(conn, since)| since.elapsed() < IDLE && !conn.gone());
+            list.retain_mut(|(conn, since)| since.elapsed() < IDLE && !conn.gone());
         }
         idle.retain(|_, list| !list.is_empty());
         let found = idle.get_mut(key).and_then(Vec::pop).map(|(c, _)| c);
@@ -241,6 +242,14 @@ impl<T: Pooled> Pool<T> {
 }
 
 impl<T> Pool<T> {
+    /// Drops every idle connection for `key`: one was found closed by the
+    /// server, which usually means the rest were too (it restarted).
+    pub(crate) fn forget(&self, key: &PoolKey) {
+        if let Ok(mut idle) = self.idle.lock() {
+            idle.remove(key);
+        }
+    }
+
     /// Keeps a connection for the next step, within the limits (the
     /// oldest go first).
     pub(crate) fn put(&self, key: PoolKey, conn: T) {

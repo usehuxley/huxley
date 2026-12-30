@@ -374,10 +374,20 @@ fn healthy_replicas(reply: Reply) -> Vec<Node> {
 }
 
 impl super::Pooled for RedisConn {
-    fn gone(&self) -> bool {
-        self.tunnel
+    fn gone(&mut self) -> bool {
+        if self
+            .tunnel
             .as_ref()
             .is_some_and(huxley_agent_gateway::tunnels::Ended::is_ended)
+        {
+            return true;
+        }
+        // An idle connection is owed nothing: if anything can be read now
+        // (the end of the stream after the server restarted, timed it out
+        // or killed it, an error, or bytes it sent before closing), it's
+        // not one to send a command on (sc-434). Looked at without waiting.
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        tokio::io::AsyncBufRead::poll_fill_buf(std::pin::Pin::new(&mut self.io), &mut cx).is_ready()
     }
 }
 
@@ -1604,6 +1614,35 @@ mod tests {
         let mut io = BufStream::new(Box::new(server) as Box<dyn Io>);
         let mut budget = budget;
         read_reply(&mut io, &mut budget, 0).await
+    }
+
+    /// sc-434: a pooled connection the server closed, or sent anything
+    /// on, while it sat idle isn't handed out again.
+    #[tokio::test]
+    async fn idle_connections_the_server_closed_are_gone() {
+        use crate::database::Pooled as _;
+        let conn = |server: tokio::io::DuplexStream| RedisConn {
+            io: BufStream::new(Box::new(server) as Box<dyn Io>),
+            resp3: false,
+            server: String::new(),
+            cluster: false,
+            expires: None,
+            device: None,
+            tunnel: None,
+        };
+        let (other, server) = tokio::io::duplex(1024);
+        let mut idle = conn(server);
+        assert!(!idle.gone(), "open and quiet");
+        drop(other);
+        assert!(idle.gone(), "closed by the server");
+
+        let (mut other, server) = tokio::io::duplex(1024);
+        let mut idle = conn(server);
+        other
+            .write_all(b"-ERR closing idle client\r\n")
+            .await
+            .unwrap();
+        assert!(idle.gone(), "the server said something unasked");
     }
 
     #[tokio::test]
