@@ -460,6 +460,22 @@ impl H {
         rows
     }
 
+    /// `org`'s links to neighbours it doesn't know: (from, the neighbour's
+    /// MAC, its port).
+    async fn neighbour_macs(&self, org: Uuid) -> Vec<(String, String, Option<String>)> {
+        let mut rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT a.display_name, l.b_mac::text, l.b_port FROM network_links l \
+             JOIN discovered_devices a ON a.id = l.a_device \
+             WHERE l.org_id = $1 AND l.b_device IS NULL",
+        )
+        .bind(org)
+        .fetch_all(&self.pools.owner)
+        .await
+        .unwrap();
+        rows.sort();
+        rows
+    }
+
     async fn scan_source(&self, scan: &Json) -> String {
         sqlx::query_scalar("SELECT source FROM discovery_scans WHERE id = $1::text::uuid")
             .bind(scan.as_str().unwrap())
@@ -597,8 +613,10 @@ async fn unifi_devices_and_clients_are_imported_with_their_uplinks() {
         warning.contains("192.168.1.300") && warning.contains("isn't an IP address"),
         "{warning}"
     );
-    // Two uplinks and two wired clients' switch ports.
-    assert_eq!(site["links"], 4, "{out}");
+    // Two uplinks, two wired clients' switch ports (one of them, the
+    // printer, also seen over LLDP) and two LLDP neighbours that aren't
+    // UniFi devices.
+    assert_eq!(site["links"], 6, "{out}");
     assert_eq!(h.scan_source(&site["scan"]).await, "unifi");
 
     let calls = h.calls.lock().unwrap().clone();
@@ -634,15 +652,37 @@ async fn unifi_devices_and_clients_are_imported_with_their_uplinks() {
     assert_eq!(found["ACME-PC7"]["via"], json!(["api"]));
     // Control characters are taken out of names.
     assert!(found.contains_key("Printer Room"), "{found:?}");
-    // Each device's own port to the one it connects up to, and the switch
-    // port each wired client is on, as UniFi's API said.
+    // Each device's own port to the one it connects up to, the switch port
+    // each wired client is on, and the LLDP neighbours from the classic
+    // lldp_table that aren't UniFi devices, as UniFi's API said. A
+    // neighbour discovery doesn't know is linked by its MAC alone; UniFi
+    // devices in the table (the uplink again, the AP) aren't repeated, and
+    // one whose chassis ID isn't a MAC, with nothing else to go by, is left
+    // out.
     assert_eq!(
         h.links(client).await,
         [
             link("Core Switch", Some("12"), "Printer Room"),
+            unknown("Core Switch", "20"),
             link("Core Switch", Some("24"), "Gateway"),
             link("Core Switch", Some("7"), "ACME-PC7"),
+            unknown("Gateway", "9"),
             link("Lobby AP", Some("1"), "Core Switch"),
+        ]
+    );
+    assert_eq!(
+        h.neighbour_macs(client).await,
+        [
+            (
+                "Core Switch".to_owned(),
+                "00:0c:29:00:00:20".to_owned(),
+                Some("gi1/0/48".to_owned())
+            ),
+            (
+                "Gateway".to_owned(),
+                "00:24:d1:00:00:09".to_owned(),
+                Some("LAN1".to_owned())
+            ),
         ]
     );
 }
@@ -811,6 +851,16 @@ fn link(
         from.to_owned(),
         port.map(str::to_owned),
         Some(to.to_owned()),
+        "api".to_owned(),
+    )
+}
+
+/// A link to a neighbour discovery doesn't know, as `H::links` gives it.
+fn unknown(from: &str, port: &str) -> (String, Option<String>, Option<String>, String) {
+    (
+        from.to_owned(),
+        Some(port.to_owned()),
+        None,
         "api".to_owned(),
     )
 }

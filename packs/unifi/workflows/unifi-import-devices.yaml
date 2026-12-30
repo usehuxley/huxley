@@ -8,8 +8,9 @@ metadata:
     points) and the clients connected now, and feeds them into network
     discovery, where they're matched to devices found before and to assets.
     New ones wait for review. A device's model, serial number, firmware and
-    role come from UniFi; the device it connects up to, and the switch port
-    each wired client is on, become links in the topology. Each UniFi site
+    role come from UniFi; the device it connects up to, the other devices
+    it sees over LLDP, and the switch port each wired client is on, become
+    links in the topology. Each UniFi site
     is kept as its own import. Uses the UniFi connection nearest the run: a
     client's own when it runs in the client's organization. With Every
     Client, it imports each client below that has its own UniFi
@@ -163,8 +164,9 @@ spec:
               with:
                 siteId: "{{ site.id }}"
         # The classic API: serial numbers, the ports devices connect
-        # through, and the switch port each wired client is on. A console
-        # that doesn't answer it leaves them out.
+        # through, the other devices they see over LLDP, and the switch
+        # port each wired client is on. A console that doesn't answer it
+        # leaves them out.
         - id: classic
           type: if
           condition: "{{ (inputs.classic | default(true)) and site.internalReference }}"
@@ -183,9 +185,10 @@ spec:
               with:
                 siteName: "{{ site.internalReference }}"
         # The discovery results format: each device's own view (model,
-        # serial, firmware, role as LLDP capabilities, its uplink as a
-        # neighbour, the wired clients on its ports as its forwarding
-        # table) in its snmp block, and each client's address, MAC and
+        # serial, firmware, role as LLDP capabilities, its uplink and the
+        # non-UniFi devices in its classic lldp_table as neighbours, the
+        # wired clients on its ports as its forwarding table) in its snmp
+        # block, and each client's address, MAC and
         # name. A record ingest can't take (a bad address, say) is left
         # out with a warning.
         - id: hosts
@@ -194,6 +197,7 @@ spec:
             {%- set devs = steps.devices.output.items -%}
             {%- set cdevs = steps.classic_devices.output.data if steps.classic_devices and steps.classic_devices.output and steps.classic_devices.output.data is sequence else [] -%}
             {%- set csta = steps.classic_clients.output.data if steps.classic_clients and steps.classic_clients.output and steps.classic_clients.output.data is sequence else [] -%}
+            {%- set umacs = ((devs | map(attribute='macAddress') | select | list) + (cdevs | map(attribute='mac') | select | list)) | map('string') | map('lower') | list -%}
             {"devices": [
             {%- for x in steps.details.output if x.ipAddress and x.macAddress -%}
             {%- set d = devs | selectattr('id', 'equalto', x.id) | first | default({}) -%}
@@ -212,11 +216,20 @@ spec:
             "snmp": {"sys_name": {{ n | tojson }}, "sys_descr": {{ ('Ubiquiti UniFi ' ~ (x.model or 'device')) | tojson }},
             "local_caps": {{ caps | tojson }},
             "entity": [{"class": "chassis", "manufacturer": "Ubiquiti", "model": {{ (x.model or none) | tojson }}, "serial": {{ serial | tojson }}, "firmware": {{ (x.firmwareVersion or c.version or none) | tojson }}, "name": {{ n | tojson }}}],
-            {%- if cu %}
-            "lldp": [{"chassis_id": {{ cu.uplink_mac | string | tojson }}, "local_port": {{ ((cu.port_idx | string) if cu.port_idx is not none else none) | tojson }}, "port_id": {{ ((cu.uplink_remote_port | string) if cu.uplink_remote_port is not none else none) | tojson }}}],
-            {%- else %}
-            "lldp": {{ ([{'chassis_id': up}] if up else []) | tojson }},
-            {%- endif %}
+            {%- set base = [{'chassis_id': cu.uplink_mac | string, 'local_port': ((cu.port_idx | string) if cu.port_idx is not none else none), 'port_id': ((cu.uplink_remote_port | string) if cu.uplink_remote_port is not none else none)}] if cu else ([{'chassis_id': up}] if up else []) -%}
+            "lldp": [
+            {%- for l in base -%}
+            {%- if not loop.first %},{% endif -%}
+            {{ l | tojson }}
+            {%- endfor -%}
+            {%- set lt = c.lldp_table if c.lldp_table is defined else none -%}
+            {%- for l in (lt if lt is sequence else []) if l is mapping and l.chassis_id and (l.is_wired is not defined or l.is_wired != false) and ((l.chassis_id | string | lower) not in umacs) -%}
+            {%- if base or not loop.first %},{% endif -%}
+            {"local_port": {{ (((l.local_port_idx | string) if (l.local_port_idx is defined and l.local_port_idx is number) else ((l.local_port_name or '') | string | regex_replace('\\p{C}', ''))[:200]) or none) | tojson }},
+            "chassis_id": {{ ((((l.chassis_id | string) | regex_replace('\\p{C}', ''))[:200]) or none) | tojson }},
+            "port_id": {{ ((((l.port_id or '') | string) | regex_replace('\\p{C}', ''))[:200] or none) | tojson }}}
+            {%- endfor -%}
+            ],
             "fdb": [
             {%- for w in wired if w.mac and w.sw_port is not none -%}
             {%- if not loop.first %},{% endif -%}
