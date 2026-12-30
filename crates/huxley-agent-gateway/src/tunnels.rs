@@ -705,6 +705,10 @@ struct Closer {
     registration: u64,
 }
 
+/// How long the server's end of a tunnel, done with it, waits for the
+/// gateway to end the call, so frames already queued reach it.
+const LINGER: Duration = Duration::from_secs(5);
+
 /// How long one side may refuse a frame before the tunnel is closed.
 const SEND_STALL: Duration = Duration::from_secs(60);
 
@@ -759,8 +763,15 @@ fn switched_off(
     why
 }
 
-/// Copies frames between the server's call and the agent's until either
-/// ends. Returns bytes up (agent to server), down, and why it ended.
+/// Copies frames between the server's call and the agent's until both
+/// have closed, or either ends. Returns bytes up (agent to server), down,
+/// and why it ended.
+///
+/// A `Close` is a half-close (sc-423): that side sends nothing more, and
+/// the other direction carries on, as a TCP connection's does after a FIN.
+/// Once both have closed, returning ends both calls, after every frame
+/// queued on them. A side whose stream ends without a `Close`, or whose
+/// call goes away, aborts the tunnel: both calls end.
 async fn copy(
     mut server: Streaming<BrokerUp>,
     mut agent: Streaming<TunnelUp>,
@@ -769,12 +780,22 @@ async fn copy(
     closer: &CancellationToken,
 ) -> (u64, u64, &'static str) {
     let (mut up, mut down) = (0u64, 0u64);
+    // Whether each side may still send: cleared by its Close.
+    let (mut from_server, mut from_agent) = (true, true);
+    let mut first: Option<&'static str> = None;
     let why = loop {
+        if !from_server && !from_agent {
+            break first.unwrap_or("closed");
+        }
         tokio::select! {
             () = closer.cancelled() => {
                 break switched_off(Stalled::Closed, &to_agent, &to_server, "");
             }
-            m = server.message() => match m {
+            // A call reset by its client (after its own Close too) ends
+            // the tunnel at once, not only at the next frame for it.
+            () = to_agent.closed() => break "the agent's stream closed",
+            () = to_server.closed() => break "the server's stream closed",
+            m = server.message(), if from_server => match m {
                 Ok(Some(BrokerUp { msg: Some(broker_up::Msg::Data(bytes)) })) => {
                     if bytes.len() > tunnels::MAX_FRAME {
                         break "a frame from the server was too large";
@@ -785,18 +806,17 @@ async fn copy(
                     }
                 }
                 Ok(Some(BrokerUp { msg: Some(broker_up::Msg::Close(c)) })) => {
-                    let _ = bounded(&to_agent, Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(c)) }), closer).await;
-                    break "the server closed the tunnel";
+                    if let Err(why) = bounded(&to_agent, Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(c)) }), closer).await {
+                        break switched_off(why, &to_agent, &to_server, "the agent's stream closed");
+                    }
+                    from_server = false;
+                    first.get_or_insert("the server closed the tunnel");
                 }
                 Ok(Some(_)) => break "the server sent something unexpected",
-                Ok(None) | Err(_) => {
-                    let _ = bounded(&to_agent, Ok(TunnelDown { msg: Some(tunnel_down::Msg::Close(TunnelClose {
-                        reason: "the server went away".into(),
-                    })) }), closer).await;
-                    break "the server's stream ended";
-                }
+                // Ending the agent's call (by returning) tells it.
+                Ok(None) | Err(_) => break "the server's stream ended",
             },
-            m = agent.message() => match m {
+            m = agent.message(), if from_agent => match m {
                 Ok(Some(TunnelUp { msg: Some(tunnel_up::Msg::Data(bytes)) })) => {
                     if bytes.len() > tunnels::MAX_FRAME {
                         break "a frame from the agent was too large";
@@ -807,8 +827,11 @@ async fn copy(
                     }
                 }
                 Ok(Some(TunnelUp { msg: Some(tunnel_up::Msg::Close(c)) })) => {
-                    let _ = bounded(&to_server, Ok(BrokerDown { msg: Some(broker_down::Msg::Close(c)) }), closer).await;
-                    break "the agent closed the tunnel";
+                    if let Err(why) = bounded(&to_server, Ok(BrokerDown { msg: Some(broker_down::Msg::Close(c)) }), closer).await {
+                        break switched_off(why, &to_agent, &to_server, "the server's stream closed");
+                    }
+                    from_agent = false;
+                    first.get_or_insert("the agent closed the tunnel");
                 }
                 Ok(Some(_)) => break "the agent sent something unexpected",
                 Ok(None) | Err(_) => break "the agent's stream ended",
@@ -1191,7 +1214,14 @@ impl BrokerClient {
 }
 
 /// Copies between the caller's end of the duplex and the broker call,
-/// until either closes.
+/// until the gateway ends the call.
+///
+/// Each direction closes on its own (sc-423): the caller's EOF (a
+/// `shutdown`, or dropping its end) is a `Close` up after every byte
+/// before it, and the target's `Close` is EOF on the caller's end while
+/// the caller can still write. The gateway ends the call once both have
+/// closed; the call isn't dropped before, since dropping it resets the
+/// stream and h2 drops the frames it hasn't written yet.
 async fn pump(
     stream: tokio::io::DuplexStream,
     tx: mpsc::Sender<BrokerUp>,
@@ -1202,19 +1232,36 @@ async fn pump(
     let (mut read, mut write) = tokio::io::split(stream);
     let mut buf = vec![0u8; tunnels::MAX_FRAME];
     let (mut bytes_in, mut bytes_out) = (0u64, 0u64);
+    // `None` once the caller's EOF has gone up.
+    let mut tx = Some(tx);
+    // Whether the caller can still be written to: the target's Close, or
+    // a caller that dropped its end, clears it.
+    let mut writable = true;
+    // The caller dropped its end: nothing more can reach it.
+    let mut gone = false;
+    let mut ended = false;
     loop {
+        if gone && tx.is_none() {
+            // Nothing can reach the caller, and it sends nothing more:
+            // give the frames sent a moment to go, then end the call.
+            break;
+        }
         tokio::select! {
-            n = read.read(&mut buf) => match n {
-                Ok(0) | Err(_) => {
-                    let _ = tx.send(BrokerUp { msg: Some(broker_up::Msg::Close(TunnelClose {
-                        reason: "closed by Huxley".into(),
-                    })) }).await;
-                    break;
-                }
-                Ok(n) => {
-                    bytes_out += n as u64;
-                    if tx.send(BrokerUp { msg: Some(broker_up::Msg::Data(buf[..n].to_vec())) }).await.is_err() {
-                        break;
+            n = read.read(&mut buf), if tx.is_some() => {
+                let Some(up) = tx.as_ref() else { continue };
+                match n {
+                    Ok(0) | Err(_) => {
+                        let _ = up.send(BrokerUp { msg: Some(broker_up::Msg::Close(TunnelClose {
+                            reason: "closed by Huxley".into(),
+                        })) }).await;
+                        // Ends the request stream after the Close.
+                        tx = None;
+                    }
+                    Ok(n) => {
+                        bytes_out += n as u64;
+                        if up.send(BrokerUp { msg: Some(broker_up::Msg::Data(buf[..n].to_vec())) }).await.is_err() {
+                            break;
+                        }
                     }
                 }
             },
@@ -1224,15 +1271,33 @@ async fn pump(
                         break;
                     }
                     bytes_in += bytes.len() as u64;
-                    if write.write_all(&bytes).await.is_err() {
-                        break;
+                    if writable && write.write_all(&bytes).await.is_err() {
+                        writable = false;
+                        gone = true;
                     }
                 }
-                _ => break,
+                Ok(Some(BrokerDown { msg: Some(broker_down::Msg::Close(_)) })) => {
+                    if writable {
+                        writable = false;
+                        let _ = write.shutdown().await;
+                    }
+                }
+                Ok(Some(_)) => break,
+                Ok(None) | Err(_) => {
+                    ended = true;
+                    break;
+                }
             },
         }
     }
+    drop(tx);
     let _ = write.shutdown().await;
+    if !ended {
+        let _ = tokio::time::timeout(LINGER, async {
+            while let Ok(Some(_)) = down.message().await {}
+        })
+        .await;
+    }
     let _ = done.send(Closed {
         bytes_in,
         bytes_out,
