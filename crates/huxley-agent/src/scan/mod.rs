@@ -970,7 +970,11 @@ mod tests {
     /// and `HUXLEY_DISCOVERY_LAB_EXPECT` what must be found, as `ip` (any
     /// answer), `ip:port` (that port open), `ip/mac` (seen with a MAC) or
     /// `ip=Server` (that HTTP Server header), `ip^Title` (that page
-    /// title), `ip+mdns=_type._tcp`,
+    /// title), `ip+url=URL` (a page that ended there), `ip+tls=legacy`
+    /// (a page with legacy TLS only; `legacy@443` on that port),
+    /// `ip*port` (the page on that port is the host's `best_page`),
+    /// `ip#type` (the host alone classifies as that asset type),
+    /// `ip+mdns=_type._tcp`,
     /// `ip+ssdp=Friendly` or `ip+netbios=NAME` (that service record),
     /// `ip~name` (that SNMP sysName) or `ip@slot` (the SNMP credential that
     /// answered); `!ip` must not be found. IPv6 addresses go in brackets:
@@ -1112,7 +1116,13 @@ mod tests {
                             .as_ref()
                             .is_some_and(|n| n.name.as_deref() == Some(value)),
                         "url" => host.http.iter().any(|x| x.url.as_deref() == Some(value)),
-                        "tls" => value == "legacy" && host.http.iter().any(|x| x.legacy_tls),
+                        "tls" => {
+                            let (legacy, port) = value.split_once('@').unwrap_or((value, ""));
+                            legacy == "legacy"
+                                && host.http.iter().any(|x| {
+                                    x.legacy_tls && (port.is_empty() || x.port == port.parse().ok())
+                                })
+                        }
                         other => panic!("unknown record kind {other}"),
                     };
                     assert!(ok, "{want}: {host:?}");
@@ -1122,6 +1132,18 @@ mod tests {
                     "{want}: {host:?}"
                 ),
                 "/" => assert!(!host.macs.is_empty(), "{want}: {host:?}"),
+                // The page that classifies it (sc-437): one per port comes
+                // back, and the server picks.
+                "*" => assert_eq!(
+                    host.best_page().and_then(|p| p.port),
+                    Some(value.parse().unwrap()),
+                    "{want}: {host:?}"
+                ),
+                "#" => {
+                    let devices = huxley_discovery::observe::group(std::slice::from_ref(host));
+                    let got = huxley_discovery::classify::classify(&devices[0]);
+                    assert_eq!(got.type_key, value, "{want}: {got:?}");
+                }
                 "~" => assert_eq!(
                     snmp().sys_name.as_deref(),
                     Some(value),

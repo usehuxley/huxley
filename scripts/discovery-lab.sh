@@ -30,6 +30,9 @@
 #   10.157.0.18   HTTP on 80 redirecting to HTTPS on 10.157.0.15, in the
 #                 job's networks: followed, with the URL in the results
 #   10.157.0.19   HTTPS on 443 with TLS 1.0 only: no title, but "legacy TLS"
+#   10.157.0.21   a title on 80 ("Lab LaserJet") and TLS 1.0 only on 443:
+#                 a record for each port (sc-437), the titled one is the
+#                 host's best page, and it classifies as a printer
 #   fd57::13      the same switch over IPv6 only (no IPv4 address)
 #   10.157.0.20   mDNS, SSDP and NetBIOS services (discovery-lab-services.py)
 #   10.157.0.200  a web server and the same services, outside the job's
@@ -104,6 +107,7 @@ host redir 16
 host away 17
 host via 18
 host legacy 19
+host both 21
 host outside 200
 snmp_expect=""
 if [ -n "${SNMPSIM_BIN:-}" ]; then
@@ -161,6 +165,8 @@ web redir 16:8443 "$cert" LabLogin "/>login" "/login=Lab Login"
 web away 17:80 plain LabAway "/>http://$net.200/"
 web via 18:80 plain LabVia "/>https://$net.15/"
 web legacy 19:443 "tls1.0:$cert" LabLegacy "/=Lab Legacy"
+web both 21:80 plain LabBoth "/=Lab LaserJet"
+web both 21:443 "tls1.0:$cert" LabBothOld "/=Lab Old"
 nsenter -t "${pids[ssh]}" -n python3 -c '
 import socket
 s = socket.socket()
@@ -181,7 +187,7 @@ sleep 3
 
 echo "== scanning $net.0/25 and $net6:/120 from $net.1 and $net6:1"
 HUXLEY_DISCOVERY_LAB_NETS="$net.0/25,$net6:/120" \
-HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10^Directory listing for /,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.15:443,$net.15=LabTLS,$net.15^Lab TLS,$net.16^Lab Login,$net.16=LabLogin,$net.17^Lab Moved,$net.18^Lab TLS,$net.18+url=https://$net.15/,$net.19:443,$net.19+tls=legacy,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1,![$net6:1]$snmp_expect" \
+HUXLEY_DISCOVERY_LAB_EXPECT="$net.10:80,$net.10=SimpleHTTP,$net.10^Directory listing for /,$net.10/mac,$net.11:22,$net.11/mac,$net.12,$net.12/mac,$net.15:443,$net.15=LabTLS,$net.15^Lab TLS,$net.16^Lab Login,$net.16=LabLogin,$net.17^Lab Moved,$net.18^Lab TLS,$net.18+url=https://$net.15/,$net.19:443,$net.19+tls=legacy,$net.21^Lab LaserJet,$net.21+tls=legacy@443,$net.21*80,$net.21#printer,$net.20+mdns=_ipp._tcp,$net.20+ssdp=Lab,$net.20+netbios=LABPC,!$net.200,!$net.1,![$net6:1]$snmp_expect" \
     "$binary" scan::tests::lab --ignored --exact --nocapture --test-threads=1
 rmdir "$empty"
 rm -f "$cert"
