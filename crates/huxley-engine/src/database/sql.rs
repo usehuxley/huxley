@@ -53,7 +53,7 @@ pub(crate) struct Held {
 }
 
 impl super::Pooled for Held {
-    fn gone(&self) -> bool {
+    fn gone(&mut self) -> bool {
         self.tunnel.as_ref().is_some_and(Ended::is_ended)
     }
 }
@@ -457,14 +457,18 @@ fn is_io(e: &sqlx::Error) -> bool {
 fn sqlx_error(e: &sqlx::Error, target: &Target) -> Json {
     match e {
         sqlx::Error::Database(d) => {
+            // The SQLSTATE; MySQL and MariaDB also number each error,
+            // which is the more precise of the two.
             let code = d.code().map(Cow::into_owned);
+            let number = d
+                .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+                .map(sqlx::mysql::MySqlDatabaseError::number);
             // Wrong password, unknown user (PostgreSQL 28xxx; MySQL 1045, 1044).
-            let auth = code
-                .as_deref()
-                .is_some_and(|c| c.starts_with("28") || c == "1045" || c == "1044");
+            let auth = code.as_deref().is_some_and(|c| c.starts_with("28"))
+                || matches!(number, Some(1045 | 1044));
             // Cancelled for taking too long (PostgreSQL 57014, MySQL 3024,
             // MariaDB 1969).
-            let timed_out = matches!(code.as_deref(), Some("57014" | "3024" | "1969"));
+            let timed_out = code.as_deref() == Some("57014") || matches!(number, Some(3024 | 1969));
             let kind = if auth {
                 "auth"
             } else if timed_out {
@@ -473,6 +477,16 @@ fn sqlx_error(e: &sqlx::Error, target: &Target) -> Json {
                 "database"
             };
             let mut failure = error(kind, scrub(d.message(), target));
+            // The server ended the session (PostgreSQL 57P01–57P05, and
+            // connection exceptions 08xxx on both; MySQL 1053 shutting
+            // down, MariaDB 1927 connection killed): it can't be reused.
+            if code
+                .as_deref()
+                .is_some_and(|c| c.starts_with("57P") || c.starts_with("08"))
+                || matches!(number, Some(1053 | 1927))
+            {
+                failure["broken"] = json!(true);
+            }
             failure["code"] = json!(code);
             failure
         }
@@ -503,6 +517,10 @@ fn mssql_error(e: &tiberius::error::Error, target: &Target) -> Json {
                 "database"
             };
             let mut failure = error(kind, scrub(token.message(), target));
+            // Severity 20 and above: SQL Server closed the connection.
+            if token.class() >= 20 {
+                failure["broken"] = json!(true);
+            }
             failure["code"] = json!(token.code());
             failure
         }
@@ -602,11 +620,7 @@ impl Engine {
             timeout: statement_timeout(&target.profile, input),
             read_only: target.profile.read_only,
         };
-        let pooled = self
-            .databases
-            .sql
-            .take_for(self, &target, &target.pool_key())
-            .await;
+        let pooled = self.pooled_sql(&target, limits.timeout).await;
         let (Held { conn, tunnel }, device) = match pooled {
             Some(found) => found,
             None => match Box::pin(connect(self, &target)).await {
@@ -656,6 +670,53 @@ impl Engine {
             )),
         })
     }
+
+    /// A pooled connection for the target, if one is idle and still
+    /// good. A direct one the server may have closed while it sat idle
+    /// (restarted, idle timeout, a killed session) is checked with a round
+    /// trip that runs nothing of the step's, so a fresh connection can take
+    /// its place (sc-434). A routed one's tunnel already says when its
+    /// target closed it.
+    async fn pooled_sql(&self, target: &Target, timeout: Duration) -> Option<(Held, Option<Uuid>)> {
+        let mut pooled = self
+            .databases
+            .sql
+            .take_for(self, target, &target.pool_key())
+            .await?;
+        if pooled.0.tunnel.is_none() && !alive(&mut pooled.0.conn, timeout).await {
+            tracing::debug!(
+                connection = %target.connection_key,
+                "a pooled connection was closed by the server: connecting afresh"
+            );
+            self.databases.sql.forget(&target.pool_key());
+            return None;
+        }
+        Some(pooled)
+    }
+}
+
+/// How long a pooled connection's liveness check may take at most.
+const ALIVE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Whether a pooled connection still answers: the cheapest round trip
+/// each server has (PostgreSQL's Sync, MySQL's `COM_PING`, `SELECT 1` on
+/// SQL Server). None of the step's SQL has been sent yet, so a fresh
+/// connection may take its place; nothing is ever retried once it has.
+async fn alive(conn: &mut SqlConn, timeout: Duration) -> bool {
+    use sqlx::Connection as _;
+    let check = async {
+        match conn {
+            SqlConn::Postgres(c) => c.ping().await.is_ok(),
+            SqlConn::Mysql(c) => c.ping().await.is_ok(),
+            SqlConn::Mssql(c) => match c.simple_query("SELECT 1").await {
+                Ok(stream) => stream.into_results().await.is_ok(),
+                Err(_) => false,
+            },
+        }
+    };
+    tokio::time::timeout(timeout.min(ALIVE_TIMEOUT), check)
+        .await
+        .unwrap_or(false)
 }
 
 /// Runs the statement; hands the connection back when it's still good.

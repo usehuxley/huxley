@@ -6,9 +6,10 @@
 //! copies bytes between the LAN socket and a gRPC stream on the gateway
 //! connection. Nothing is parsed: with TLS on, it's ciphertext.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,6 +43,10 @@ const LINGER: Duration = Duration::from_secs(5);
 /// How long a tunnel with one side closed may go without a byte either
 /// way before it ends.
 const HALF_CLOSED_IDLE: Duration = Duration::from_secs(30);
+/// How long a tunnel must stay half-closed before it's counted: every
+/// tunnel is briefly, while it closes, and that isn't worth showing
+/// (sc-434).
+const HALF_CLOSED_SHOWN: Duration = Duration::from_secs(2);
 /// Open requests the core checks at once: more are dropped (the gateway
 /// times them out).
 const VERIFYING: usize = 4;
@@ -61,8 +66,8 @@ pub struct TunnelLink {
     opened: AtomicU64,
     refused: AtomicU64,
     /// Tunnels open now with one side closed, waiting for the other
-    /// (sc-430).
-    half_closed: Arc<AtomicU32>,
+    /// (sc-430), with when each half-closed.
+    half_closed: HalfClosedSet,
     /// Cancelled (and replaced) when Huxley switches tunnels off: closes
     /// the open ones.
     closer: Mutex<CancellationToken>,
@@ -183,7 +188,7 @@ impl TunnelLink {
             open: max.saturating_sub(available),
             opened: self.opened.load(Ordering::Relaxed),
             refused: self.refused.load(Ordering::Relaxed),
-            half_closed: self.half_closed.load(Ordering::Relaxed),
+            half_closed: held_half_closed(&self.half_closed, Instant::now()),
         }
     }
 }
@@ -521,28 +526,49 @@ fn millis(since: Instant) -> u64 {
 struct Stops {
     agent: CancellationToken,
     switched_off: CancellationToken,
-    half_closed: Arc<AtomicU32>,
+    half_closed: HalfClosedSet,
 }
 
-/// Counts a tunnel as half-closed from its first `Close` until it ends.
+/// The tunnels half-closed now, by id, with when each half-closed.
+type HalfClosedSet = Arc<Mutex<HashMap<Uuid, Instant>>>;
+
+/// How many tunnels have been half-closed for longer than
+/// [`HALF_CLOSED_SHOWN`] at `now`.
+fn held_half_closed(set: &HalfClosedSet, now: Instant) -> u32 {
+    set.lock().map_or(0, |set| {
+        let held = set
+            .values()
+            .filter(|since| now.saturating_duration_since(**since) >= HALF_CLOSED_SHOWN)
+            .count();
+        u32::try_from(held).unwrap_or(u32::MAX)
+    })
+}
+
+/// Keeps a tunnel in the half-closed set from its first `Close` until it
+/// ends.
 struct HalfClosed<'a> {
-    count: &'a AtomicU32,
+    set: &'a HalfClosedSet,
+    tunnel_id: Uuid,
     counted: bool,
 }
 
 impl HalfClosed<'_> {
     fn mark(&mut self) {
-        if !self.counted {
+        if !self.counted
+            && let Ok(mut set) = self.set.lock()
+        {
             self.counted = true;
-            self.count.fetch_add(1, Ordering::Relaxed);
+            set.insert(self.tunnel_id, Instant::now());
         }
     }
 }
 
 impl Drop for HalfClosed<'_> {
     fn drop(&mut self) {
-        if self.counted {
-            self.count.fetch_sub(1, Ordering::Relaxed);
+        if self.counted
+            && let Ok(mut set) = self.set.lock()
+        {
+            set.remove(&self.tunnel_id);
         }
     }
 }
@@ -594,7 +620,8 @@ async fn pipe(
     // Which side closed first, for the log.
     let mut first: Option<&'static str> = None;
     let mut half_closed = HalfClosed {
-        count: &stop.half_closed,
+        set: &stop.half_closed,
+        tunnel_id,
         counted: false,
     };
     let deadline = tokio::time::sleep(lifetime);
@@ -713,6 +740,38 @@ mod tests {
         let settings: TunnelSettings =
             toml::from_str("allow = [\"127.0.0.1:5432\"]").expect("settings");
         TunnelLink::new(settings, None)
+    }
+
+    /// sc-434: a tunnel only briefly half-closed (every tunnel, as it
+    /// closes) isn't counted; one held that way is.
+    #[test]
+    fn only_tunnels_held_half_closed_are_counted() {
+        let set = HalfClosedSet::default();
+        {
+            let mut guard = HalfClosed {
+                set: &set,
+                tunnel_id: Uuid::now_v7(),
+                counted: false,
+            };
+            guard.mark();
+            guard.mark();
+            let now = Instant::now();
+            assert_eq!(held_half_closed(&set, now), 0, "just half-closed");
+            assert_eq!(held_half_closed(&set, now + HALF_CLOSED_SHOWN), 1);
+            let mut other = HalfClosed {
+                set: &set,
+                tunnel_id: Uuid::now_v7(),
+                counted: false,
+            };
+            other.mark();
+            let later = Instant::now() + HALF_CLOSED_SHOWN;
+            assert_eq!(held_half_closed(&set, later), 2);
+        }
+        assert_eq!(
+            held_half_closed(&set, Instant::now() + HALF_CLOSED_SHOWN),
+            0,
+            "ended"
+        );
     }
 
     /// sc-395: a fresh connection's link doesn't know yet whether Huxley

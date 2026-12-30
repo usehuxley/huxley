@@ -485,6 +485,81 @@ async fn pooled_connections_are_never_shared_across_organizations_or_connections
     );
 }
 
+/// sc-434: a direct pooled connection whose backend the server ended
+/// while it sat idle is replaced: the next step runs on a fresh one. And
+/// a statement whose connection broke while it ran is never run again.
+#[tokio::test]
+async fn pooled_connections_the_server_closed_are_replaced() {
+    let Some(h) = harness_with("sql_pool_closed", local()).await else {
+        return;
+    };
+    let l = postgres_login(&h).await;
+    h.add_database("erp", &pg_doc(&l.url, &json!({})), &l).await;
+    let pid = || async {
+        h.output(
+            h.client,
+            r#"{ id: s, type: sql.query, database: erp, connection: erp-main, sql: "SELECT pg_backend_pid() AS pid" }"#,
+        )
+        .await["rows"][0]["pid"]
+            .as_i64()
+            .unwrap()
+    };
+    let owner = &h.pools.owner;
+    let gone = |pid: i64| async move {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let left: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE pid = $1")
+                    .bind(i32::try_from(pid).unwrap())
+                    .fetch_one(owner)
+                    .await
+                    .unwrap();
+            if left == 0 {
+                return;
+            }
+            assert!(Instant::now() < deadline, "backend {pid} didn't end");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let first = pid().await;
+    assert_eq!(pid().await, first, "pooled");
+    // The server ends the idle connection (as a restart or an idle
+    // timeout would).
+    let ended: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1)")
+        .bind(i32::try_from(first).unwrap())
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+    assert!(ended);
+    gone(first).await;
+    let second = pid().await;
+    assert_ne!(second, first, "a fresh connection");
+    assert_eq!(pid().await, second, "which is pooled in turn");
+
+    // A statement that ran, then lost its connection: the step fails, and
+    // the statement isn't run again on a fresh connection (the sequence
+    // moved once, which no rollback undoes).
+    sqlx::raw_sql("CREATE SEQUENCE sc434_runs; GRANT ALL ON SEQUENCE sc434_runs TO PUBLIC;")
+        .execute(&h.pools.owner)
+        .await
+        .unwrap();
+    let failure = h
+        .failure(
+            h.client,
+            r#"{ id: s, type: sql.execute, database: erp, connection: erp-main, sql: "SELECT nextval('sc434_runs'), pg_terminate_backend(pg_backend_pid())" }"#,
+        )
+        .await;
+    assert!(failure["message"].is_string(), "{failure}");
+    let runs: i64 = sqlx::query_scalar("SELECT last_value FROM sc434_runs")
+        .fetch_one(&h.pools.owner)
+        .await
+        .unwrap();
+    assert_eq!(runs, 1, "run once, never retried: {failure}");
+    gone(second).await;
+    let third = pid().await;
+    assert_ne!(third, second, "the broken connection wasn't kept");
+}
+
 #[tokio::test]
 async fn the_egress_policy_applies() {
     let Some(h) = harness_with("sql_egress", EgressConfig::default()).await else {
