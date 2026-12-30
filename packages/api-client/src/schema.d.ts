@@ -3903,11 +3903,11 @@ export interface paths {
 		};
 		/**
 		 * The connections to AI providers that belong to an organization, with
-		 *     their budgets and this month's use.
+		 *     their budgets and this period's use.
 		 */
 		get: operations['list_ai_budgets'];
 		/**
-		 * Sets (or removes) a connection's monthly token budget, its alerts and
+		 * Sets (or removes) a connection's token budget and its period, its alerts and
 		 *     whether it stops calls. Needs `ai:manage` at the connection's
 		 *     organization.
 		 */
@@ -8631,6 +8631,28 @@ export interface paths {
 		 *     import; disable it instead to keep it out of the analysis.
 		 */
 		delete: operations['delete_access_node'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/grc/access-nodes/{id}/delegation-clients': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Adds a Google Workspace domain-wide delegation client by hand to the
+		 *     tenant `id` (a `google_workspace` tenant node): one authorized before
+		 *     the admin audit log's six months, which the sync can't find. The sync
+		 *     keeps it until the log shows it removed (ADR-161, sc-415).
+		 */
+		post: operations['add_delegation_client'];
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -20661,6 +20683,20 @@ export interface components {
 		 * @enum {string}
 		 */
 		AccessDataClassification: 'none' | 'public' | 'internal' | 'confidential' | 'restricted';
+		/**
+		 * @description A domain-wide delegation client added by hand (sc-415): one authorized
+		 *     before the admin audit log's six months, so the sync can't find it.
+		 */
+		AccessDelegationClientInput: {
+			/**
+			 * @description The service account's OAuth client ID (Admin console → Security →
+			 *     API controls → Domain-wide delegation).
+			 */
+			clientId: string;
+			name?: string | null;
+			/** @description The OAuth scopes it was granted. */
+			scopes: string[];
+		};
 		AccessEdge: {
 			/** Format: uuid */
 			fromNode: string;
@@ -20930,7 +20966,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		AccessNodeKind:
-			'identity' | 'app' | 'connection' | 'agent' | 'tenant' | 'system' | 'data_store';
+			| 'identity'
+			| 'app'
+			| 'connection'
+			| 'agent'
+			| 'tenant'
+			| 'system'
+			| 'data_store'
+			| 'role'
+			| 'group';
 		AccessNodeName: {
 			/** Format: uuid */
 			id: string;
@@ -20982,6 +21026,8 @@ export interface components {
 			edgesAdded: number;
 			/** Format: int64 */
 			edgesRemoved: number;
+			/** @description Users, groups and admin roles reported. */
+			identities: number;
 			nodesAdded: number;
 			/**
 			 * Format: int64
@@ -22155,36 +22201,56 @@ export interface components {
 			from: string;
 			to: string;
 		};
-		/** @description A connection to an AI provider, its budget and this month's use. */
+		/** @description A connection to an AI provider, its budget and this period's use. */
 		AiBudget: {
 			/** @description Alert when use goes over the budget. */
 			alertExceeded: boolean;
 			/** @description Percentages of the budget that alert the people who manage AI here. */
 			alertPercents: number[];
-			/** @description The levels alerted this month: percentages, and `exceeded`. */
-			alertedThisMonth: string[];
+			/** @description The levels alerted this period: percentages, and `exceeded`. */
+			alertedThisPeriod: string[];
 			connection: string;
 			/** Format: uuid */
 			connectionId: string;
 			connectionName: string;
 			integration: string;
 			integrationName: string;
-			/**
-			 * Format: int64
-			 * @description Tokens (in and out) a calendar month may use; none: no budget.
-			 */
-			monthlyTokenBudget?: number | null;
 			/** Format: uuid */
 			orgId: string;
+			/**
+			 * @description How long the count runs (in the organization's time zone; weeks
+			 *     start on Monday). `month` when there's no budget.
+			 */
+			period: components['schemas']['AiBudgetPeriod'];
+			/**
+			 * Format: date-time
+			 * @description When the current period ends and the count starts over.
+			 */
+			periodEndsAt: string;
+			/**
+			 * Format: date
+			 * @description The current period's first day (`YYYY-MM-DD`).
+			 */
+			periodStart: string;
 			shared: boolean;
 			/** @description Refuse calls once the budget is used up (otherwise it only alerts). */
 			stopAtBudget: boolean;
 			/**
 			 * Format: int64
-			 * @description Tokens used this month, by every organization calling through it.
+			 * @description Tokens (in and out) a period may use; none: no budget.
 			 */
-			usedThisMonth: number;
+			tokenBudget?: number | null;
+			/**
+			 * Format: int64
+			 * @description Tokens used this period, by every organization calling through it.
+			 */
+			usedThisPeriod: number;
 		};
+		/**
+		 * @description How long a budget's count runs before it starts over.
+		 * @enum {string}
+		 */
+		AiBudgetPeriod: 'day' | 'week' | 'month';
 		/** @description A logged call. */
 		AiCall: {
 			connection?: string | null;
@@ -38742,14 +38808,15 @@ export interface components {
 			alertPercents?: number[] | null;
 			/** Format: uuid */
 			connectionId: string;
-			/**
-			 * Format: int64
-			 * @description Tokens (in and out) per calendar month; none removes the budget
-			 *     (and its alerts).
-			 */
-			monthlyTokenBudget?: number | null;
+			period?: components['schemas']['AiBudgetPeriod'] | null;
 			/** @description Refuse calls once the budget is used up. Default: off (alerts only). */
 			stopAtBudget?: boolean | null;
+			/**
+			 * Format: int64
+			 * @description Tokens (in and out) per period; none removes the budget (and its
+			 *     alerts).
+			 */
+			tokenBudget?: number | null;
 		};
 		SetAiSettingRequest: {
 			choice: components['schemas']['AiModelChoice'];
@@ -59466,6 +59533,31 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+		};
+	};
+	add_delegation_client: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AccessDelegationClientInput'];
+			};
+		};
+		responses: {
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccessNode'];
+				};
 			};
 		};
 	};

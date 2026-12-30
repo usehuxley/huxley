@@ -137,9 +137,10 @@ What comes from UniFi:
 | A client's MAC and IP address, and name | A device of its own. VPN clients, which have no MAC address, are left out. |
 | From the classic API: a device's serial number | Its serial number |
 | From the classic API: the port a device connects up through, and the port at the other end | The ports at both ends of its link |
+| From the classic API: the LLDP neighbours a device sees that aren't UniFi devices (`lldp_table`), such as another maker's switch or a phone | A link from that port to the neighbour: to the device with that MAC address if discovery knows it, otherwise to the MAC address alone |
 | From the classic API: the switch port each wired client is on | A link from that port to the client (only on an access port: at most two clients) |
 
-UniFi's official API doesn't give serial numbers or switch ports, so the workflow also reads UniFi's classic API (`stat/device` and `stat/sta`), which a UniFi OS console answers with the same API key. Turn **Serial Numbers and Switch Ports** off to leave it out. A console that doesn't answer it (an older one, say) is imported without them: the devices match by MAC address and their links show no ports.
+UniFi's official API doesn't give serial numbers or switch ports, so the workflow also reads UniFi's classic API (`stat/device` and `stat/sta`), which also lists the LLDP neighbours each device sees,, which a UniFi OS console answers with the same API key. Turn **Serial Numbers and Switch Ports** off to leave it out. A console that doesn't answer it (an older one, say) is imported without them: the devices match by MAC address and their links show no ports.
 
 ### Meraki
 

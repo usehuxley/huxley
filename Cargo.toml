@@ -5,11 +5,9 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "MIT"
 repository = "https://github.com/usehuxley/huxley"
-homepage = "https://usehuxley.io"
-authors = ["Huxley contributors"]
 
 [workspace.dependencies]
 # Property tests: parsers fed random and mutated input (docs/security.md).

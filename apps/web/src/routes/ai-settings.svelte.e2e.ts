@@ -318,7 +318,10 @@ test.describe('AI settings and the assistant', () => {
 			await gotoHydrated(page, '/settings/ai');
 			const budgets = page.getByRole('list', { name: 'AI budgets' });
 			const row = budgets.getByRole('listitem').filter({ hasText: name });
-			await row.getByLabel('Monthly Tokens').fill('250000');
+			await row.getByLabel('Tokens', { exact: true }).fill('250000');
+			// sc-328: per day, week or month.
+			await expect(row.getByLabel('Per')).toHaveValue('month');
+			await row.getByLabel('Per').selectOption('week');
 			// sc-312: alert levels, and whether the budget stops calls.
 			await expect(row.getByLabel('Alert At (%)')).toHaveValue('50, 80, 100');
 			await expect(row.getByLabel('Stop at Budget')).not.toBeChecked();
@@ -330,7 +333,8 @@ test.describe('AI settings and the assistant', () => {
 				.getByRole('list', { name: 'AI budgets' })
 				.getByRole('listitem')
 				.filter({ hasText: name });
-			await expect(saved).toContainText('of 250,000 (0%)');
+			await expect(saved).toContainText('this week of 250,000 (0%)');
+			await expect(saved.getByLabel('Per')).toHaveValue('week');
 			await expect(saved.getByLabel('Alert At (%)')).toHaveValue('75, 90');
 			await expect(saved.getByLabel('Alert When Exceeded')).toBeChecked();
 			await expect(saved.getByLabel('Stop at Budget')).toBeChecked();

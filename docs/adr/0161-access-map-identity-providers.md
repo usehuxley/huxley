@@ -28,7 +28,7 @@ Entra needs `Application.Read.All`, `Directory.Read.All` and `AuditLog.Read.All`
 - One **tenant** node per connection (`external_id` `tenant`), critical when added.
 - **Entra:** a node per service principal (`sp:<object id>`), except Microsoft's first-party apps (owned by Microsoft's tenants) that hold no grants: they're in every tenant and would bury the rest. Assignments and owners are read per app (one call each, 8 at a time, at most 500 apps), skipping Microsoft's own. Scopes: application permissions (app roles, resolved to their values through the resource's `appRoles`) and delegated ones (grants' `scope`), Graph's named bare, other APIs' prefixed with the API's name. Auth: app-only with application permissions, delegated with only delegated ones, else SAML or OIDC from the single sign-on mode, a managed identity as a service account, else unknown. Admin consent: an `AllPrincipals` grant or any application permission. Tenancy: single-client when the tenant owns the app, else multi-tenant with storage `vendor`. Status: disabled when `accountEnabled` is false (the provider's fact, like an agent's). Last use: `lastSignInActivity`.
 - **Google:** a node per OAuth client users hold tokens for (`client:<client id>`; the first 1,000 users), scopes unioned, and per domain-wide delegation client (`dwd:<client id>`, auth `service_account`, admin consent), replayed from the admin audit log's `AUTHORIZE_API_CLIENT_ACCESS` and `REMOVE_API_CLIENT_ACCESS`, as Google has no API listing them. Last use and the APIs called, from the token audit log's latest events (up to 3,000).
-- Each app gets `app has_scope_on tenant` with its scopes and the privilege `privilege_from_scopes` gives. That function now knows Google's scopes: read-only and user-info ones read, `admin.*` and `apps.*` administer, `cloud-platform` owns, the rest (Gmail, Drive, Calendar…) write.
+- Each app gets `app has_scope_on tenant` with its scopes and the privilege `privilege_from_scopes` gives. That function now knows Google's scopes: read-only, metadata and user-info ones read, `admin.*` and `apps.*` administer, `cloud-platform` and `admin.directory.rolemanagement` own, the rest (Gmail, Drive, Calendar…) write. Since sc-415 it ranks Microsoft's read-only permissions as read (a reporting app holding `Directory.Read.All` scored as an owner before), and only permissions that can change who holds what as owner (see ADR-160 § Seeding); a name another API's permission is prefixed with, and a permission's resource name (`AdministrativeUnit`, `DeviceManagementApps`), no longer count.
 - Neither API says which granted scopes were used, so used scopes are left to people.
 
 ### Telling imported from hand-entered, and re-syncs
@@ -49,5 +49,61 @@ Entra needs `Application.Read.All`, `Directory.Read.All` and `AuditLog.Read.All`
 - Entra apps' and Google clients' grants, consent, credentials' expiry and last use are kept up to date nightly without anyone typing them, and score as ADR-160 says (unused for 90 days, expired credentials, long lifetimes, admin consent).
 - Big tenants cost calls: two per non-Microsoft service principal and one per Google user, eight at a time. The caps (500 detailed apps, 1,000 users, 1,000 apps per connection) are warnings when hit.
 - Identities aren't imported (users, admins, groups, role assignments), nor delegated grants' per-user detail beyond a count; those stay by hand. Google clients older than the audit log's six months need adding by hand.
-- The Graph beta endpoint may change; a failure only loses last use.
+- The Graph beta endpoint may change; a failure only loses last use. Checked again for sc-415 (2026-12-29): Graph v1.0 still has no `servicePrincipalSignInActivities` (its documentation is beta only), so the pack keeps the beta path.
 - The new pack and the msgraph bump need publishing from huxley-packs (`.huxley-rev`).
+
+## Amendment (sc-415): identities, resumed token reads, older delegation clients
+
+**Privileged identities.** The sync now adds the people and roles behind the apps, so that escalation paths run through them. The new node kinds are `role` and `group` (users are `identity` nodes). `external_id` takes the forms `user:<id>`, `group:<id>` and `role:<id>`. Edges:
+
+- `user can_act_as role` and `group can_act_as role`, for each active role assignment over the whole tenant (Entra's `directoryScopeId` `/`, Google's `scopeType` `CUSTOMER`);
+- `user can_act_as group`, for each member of a group holding a role;
+- `role has_scope_on tenant`, at the role's privilege;
+- Entra apps holding a role: `app can_act_as role`;
+- an app's owners: `owner can_act_as app`, since an owner can add a credential and sign in as the app.
+
+Assignments over part of the tenant (an administrative unit or organizational unit) are listed on the identity's page without an edge: drawing one would make the holder look tenant-wide. PIM-eligible assignments aren't read.
+
+Privilege is assigned as follows:
+
+- **Owner**: Global Administrator, Privileged Role Administrator, Privileged Authentication Administrator, Partner Tier2 Support and Google's super admin.
+- **Read**: roles named "Reader", and Google roles whose privileges only retrieve.
+- **Admin**: other administrators, and Directory Synchronization Accounts.
+- **Write**: anything else.
+
+A user's or group's privilege is the highest of its roles. A role holder is therefore no escalation source, but an app owner who holds no role is one.
+
+The reads:
+
+- **Entra**: `listRoleDefinitions`, `listRoleAssignments` (`$expand=principal`, one list), `listGroupMembers` for up to 50 groups, and `listUserRegistrationDetails` for MFA. Only a user who hasn't registered is marked `not_enforced`, because registration doesn't mean MFA is enforced. These need no new permission: `Directory.Read.All` covers roles.
+- **Google**: `listUsers` with `isAdmin=true` and `isDelegatedAdmin=true`, `listRoles`, `listRoleAssignments`, and `getGroup` plus `listGroupMembers` for up to 50 groups. 2-step verification enrollment gives MFA, and `lastLoginTime` gives last use. These need two new read-only scopes, `admin.directory.rolemanagement.readonly` and `admin.directory.group.readonly`. Existing connections must sign in again. Until they do, super admins still come from `isAdmin`.
+
+The same rules as the apps apply:
+
+- Caps of 500 users and 50 groups keep the most privileged, with a warning.
+- Nodes no longer reported are deleted, or disabled when something hand-made points at them.
+- Only metadata is kept.
+- Identities are an optional part. When the roles, or a group's members, can't be read, every identity node not reported is kept with its edges, and users' and groups' privilege isn't lowered (it isn't treated as a fact). A missing permission then never empties the map.
+
+The packs are `huxley/msgraph` 1.8.0 and `huxley/googleworkspace` 1.1.0, both still to be published.
+
+**Google tokens across runs.** Reading `tokens.list` costs one call per user, so a run reads two pages of `users.list` (1,000 users, ordered by email). The rest is stored:
+
+- `grc_access_provider_cursors` holds the page token the next run starts from, and when the current pass over every user began.
+- `grc_access_provider_tokens` holds each user's clients, scopes and flags as last read (metadata only; Google never returns token values).
+
+The map's OAuth clients are built from all stored rows, not from this run's slice. When a pass ends (no next page), rows read before it began belong to users who are gone, and are deleted. A page token Google rejects restarts from the first user, with a warning. Small domains read everyone every run, as before.
+
+**Older delegation clients.** Clients older than the six-month audit log are added by hand: **Add a Delegation Client** on a Google Workspace tenant node calls `POST /api/v1/grc/access-nodes/{id}/delegation-clients` (`risk:manage`). It creates the same `dwd:<client id>` node, owned by the connection, that the sync would make from the log (marked `addedByHand`). The sync's existing rule then keeps it until the log shows it removed, and refreshes it if the log shows it authorized again.
+
+A one-time CSV import was the other option, and it is not simpler:
+
+- Google has no export to feed it.
+- It needs a file format, parsing and error reporting.
+- It ends up creating the same nodes.
+
+Manual entry fits the sync model with no new state.
+
+**Delegation's reach.** A domain-wide delegation client acts for every user, so its privilege is one level above what its scopes give one user: write becomes admin, and admin becomes owner.
+
+**Graph sign-in activity** stays on beta: v1.0 still has no `servicePrincipalSignInActivities` (checked 2026-12-29).

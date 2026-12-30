@@ -815,18 +815,49 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Checks a PEM bundle looks like certificates.
-pub fn check_ca(pem: &str) -> Result<(), String> {
+/// Checks a CA bundle: at most [`MAX_CA_BYTES`], and nothing but PEM
+/// X.509 certificates (at least one; text between them is ignored, as
+/// `openssl` writes it). A CA certificate is public: it's kept as a
+/// setting, never a secret. Returns how many certificates it has.
+///
+/// # Errors
+/// What's wrong with it.
+pub fn check_ca(pem: &str) -> Result<usize, String> {
     if pem.len() > MAX_CA_BYTES {
         return Err(format!(
             "a CA bundle of at most {} KiB",
             MAX_CA_BYTES / 1024
         ));
     }
-    if !pem.contains("-----BEGIN CERTIFICATE-----") {
+    let mut count = 0;
+    for (i, block) in x509_parser::pem::Pem::iter_from_buffer(pem.as_bytes()).enumerate() {
+        let n = i + 1;
+        let block = block.map_err(|e| format!("PEM certificate {n} doesn't parse: {e}"))?;
+        if block.label != "CERTIFICATE" {
+            return Err(format!(
+                "only certificates (-----BEGIN CERTIFICATE-----), not {}: block {n} is one",
+                block.label
+            ));
+        }
+        block
+            .parse_x509()
+            .map_err(|e| format!("PEM certificate {n} isn't an X.509 certificate: {e}"))?;
+        count += 1;
+    }
+    if count == 0 {
         return Err("PEM certificates (-----BEGIN CERTIFICATE-----)".into());
     }
-    Ok(())
+    Ok(count)
+}
+
+/// A CA bundle's SHA-256, as hex, for the audit log: says which bundle
+/// it was without copying it.
+pub fn ca_fingerprint(pem: &str) -> String {
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(pem.trim().as_bytes());
+    digest.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
 }
 
 /// Reads a duration in seconds within the limits.
@@ -1348,6 +1379,36 @@ pub async fn check_steps(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ca_bundle_is_pem_certificates_only() {
+        let pem = |_| {
+            rcgen::generate_simple_self_signed(vec!["ca.example".into()])
+                .unwrap()
+                .cert
+                .pem()
+        };
+        let (one, two) = (pem(1), pem(2));
+        assert_eq!(check_ca(&one), Ok(1));
+        // openssl's text between certificates is fine.
+        assert_eq!(
+            check_ca(&format!("subject=CN=a\n{one}\nsubject=CN=b\n{two}")),
+            Ok(2)
+        );
+        let key = rcgen::KeyPair::generate().unwrap().serialize_pem();
+        assert!(
+            check_ca(&format!("{one}{key}"))
+                .unwrap_err()
+                .contains("only certificates")
+        );
+        assert!(check_ca("no PEM here").is_err());
+        assert!(
+            check_ca("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n").is_err()
+        );
+        assert!(check_ca(&one.repeat(200)).unwrap_err().contains("KiB"));
+        assert_eq!(ca_fingerprint(&one), ca_fingerprint(&format!("  {one}\n")));
+        assert_ne!(ca_fingerprint(&one), ca_fingerprint(&two));
+    }
 
     fn imported(doc: &Json) -> Result<Imported, ImportError> {
         crate::import_value(doc.clone())

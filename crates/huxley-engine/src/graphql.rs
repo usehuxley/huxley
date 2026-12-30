@@ -94,6 +94,20 @@ pub(crate) async fn send(egress: &Egress, http: &Json, persisted: bool) -> Resul
     crate::http::request(egress, &full).await
 }
 
+/// `egress`, trusting a GraphQL API connection's own CA too (sc-418),
+/// if it has one: for direct and routed calls alike.
+pub(crate) fn with_connection_ca(
+    egress: Egress,
+    tls_ca: Option<&(String, bool)>,
+) -> Result<Egress, Json> {
+    let Some((pem, only)) = tls_ca else {
+        return Ok(egress);
+    };
+    crate::egress::Trust::from_pem(pem, *only)
+        .and_then(|trust| egress.with_trust(trust))
+        .map_err(|e| error("connection", e))
+}
+
 /// The `http.request` input that carries it.
 pub(crate) fn http_request(spec: GraphqlRequest) -> Result<Json, Json> {
     if spec.subscription.is_some() {
@@ -261,18 +275,21 @@ impl Engine {
         endpoint: &Endpoint,
         tag: &StepTag,
     ) -> Result<Egress, Json> {
-        let Some(via) = endpoint.via else {
-            return Ok(self.egress.clone());
+        let egress = match endpoint.via {
+            None => self.egress.clone(),
+            Some(via) => {
+                self.routed_egress(
+                    via,
+                    endpoint.allow_http,
+                    endpoint.for_org,
+                    endpoint.connection_id,
+                    tag,
+                    &endpoint.url,
+                )
+                .await?
+            }
         };
-        self.routed_egress(
-            via,
-            endpoint.allow_http,
-            endpoint.for_org,
-            endpoint.connection_id,
-            tag,
-            &endpoint.url,
-        )
-        .await
+        with_connection_ca(egress, endpoint.tls_ca.as_ref())
     }
 
     /// [`Self::egress_for`] with the route's parts: for `for_org`'s call
@@ -1267,6 +1284,7 @@ mod tests {
             persisted_queries: false,
             via: None,
             allow_http: false,
+            tls_ca: None,
         }
     }
 

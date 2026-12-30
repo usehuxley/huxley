@@ -1,6 +1,9 @@
 {
   "actions": {
     "listUsers": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "users" } },
-    "listActivities": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "items" } }
+    "listActivities": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "items" } },
+    "listRoles": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "items" } },
+    "listRoleAssignments": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "items" } },
+    "listGroupMembers": { "pagination": { "style": "cursor", "cursor": "nextPageToken", "param": "pageToken", "items": "members" } }
   }
 }

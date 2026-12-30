@@ -4,13 +4,14 @@ info:
   version: v1
   description: >-
     Google Workspace's Admin SDK (Directory and Reports APIs), read-only:
-    users, the OAuth tokens each has granted to apps, and the admin and token
-    audit logs (domain-wide delegation, and when apps used their tokens).
-    Create an OAuth client (web application) in a Google Cloud project with
-    the Admin SDK API on, and sign in as a super admin. The scopes:
-    admin.directory.user.readonly, admin.directory.user.security (listing
-    tokens; Google has no read-only scope for it, and Huxley only reads) and
-    admin.reports.audit.readonly.
+    users, the OAuth tokens each has granted to apps, admin roles and who
+    holds them, groups, and the admin and token audit logs (domain-wide
+    delegation, and when apps used their tokens). Create an OAuth client
+    (web application) in a Google Cloud project with the Admin SDK API on,
+    and sign in as a super admin. The scopes: admin.directory.user.readonly,
+    admin.directory.user.security (listing tokens; Google has no read-only
+    scope for it, and Huxley only reads), admin.directory.rolemanagement.readonly,
+    admin.directory.group.readonly and admin.reports.audit.readonly.
 servers:
   - url: https://admin.googleapis.com
 components:
@@ -25,9 +26,14 @@ components:
           scopes:
             https://www.googleapis.com/auth/admin.directory.user.readonly: Read users
             https://www.googleapis.com/auth/admin.directory.user.security: Read the OAuth tokens users have granted
+            https://www.googleapis.com/auth/admin.directory.rolemanagement.readonly: Read admin roles and who holds them
+            https://www.googleapis.com/auth/admin.directory.group.readonly: Read groups and their members
             https://www.googleapis.com/auth/admin.reports.audit.readonly: Read the admin and token audit logs
   parameters:
     userKey: { name: userKey, in: path, required: true, description: The user's primary email or ID, schema: { type: string } }
+    groupKey: { name: groupKey, in: path, required: true, description: The group's email or ID, schema: { type: string } }
+    customer: { name: customer, in: path, required: true, description: "The account: my_customer for your own", schema: { type: string, default: my_customer } }
+    pageToken: { name: pageToken, in: query, description: The page to read, from the last page's nextPageToken, schema: { type: string } }
     maxResults: { name: maxResults, in: query, description: Page size, schema: { type: integer, minimum: 1, maximum: 1000 } }
     fields: { name: fields, in: query, description: "Partial response, e.g. users(id,primaryEmail),nextPageToken", schema: { type: string } }
 paths:
@@ -40,6 +46,8 @@ paths:
         - { name: customer, in: query, description: "The account: my_customer for your own", schema: { type: string, default: my_customer } }
         - { name: query, in: query, description: "A search, e.g. isSuspended=false", schema: { type: string } }
         - { name: maxResults, in: query, description: Page size (1-500), schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: orderBy, in: query, description: "email, givenName or familyName", schema: { type: string } }
+        - { $ref: "#/components/parameters/pageToken" }
         - { $ref: "#/components/parameters/fields" }
       responses:
         "200":
@@ -58,6 +66,113 @@ paths:
                         primaryEmail: { type: string }
                         suspended: { type: boolean }
                         isAdmin: { type: boolean }
+                        isDelegatedAdmin: { type: boolean }
+                        isEnrolledIn2Sv: { type: boolean }
+                        isEnforcedIn2Sv: { type: boolean }
+                        lastLoginTime: { type: string }
+                  nextPageToken: { type: string }
+  /admin/directory/v1/customer/{customer}/roles:
+    get:
+      operationId: listRoles
+      summary: List admin roles
+      description: Needs admin.directory.rolemanagement.readonly.
+      tags: [Roles]
+      parameters:
+        - { $ref: "#/components/parameters/customer" }
+        - { name: maxResults, in: query, description: Page size (1-100), schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          description: The roles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        roleId: { type: string }
+                        roleName: { type: string }
+                        isSuperAdminRole: { type: boolean }
+                        isSystemRole: { type: boolean }
+                        rolePrivileges: { type: array, items: { type: object, properties: { privilegeName: { type: string }, serviceId: { type: string } } } }
+                  nextPageToken: { type: string }
+  /admin/directory/v1/customer/{customer}/roleassignments:
+    get:
+      operationId: listRoleAssignments
+      summary: List who holds each admin role
+      description: Needs admin.directory.rolemanagement.readonly. A scopeType of CUSTOMER is the whole account; ORG_UNIT one organizational unit.
+      tags: [Roles]
+      parameters:
+        - { $ref: "#/components/parameters/customer" }
+        - { name: maxResults, in: query, description: Page size (1-200), schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: The role assignments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        roleAssignmentId: { type: string }
+                        roleId: { type: string }
+                        assignedTo: { type: string }
+                        assigneeType: { type: string }
+                        scopeType: { type: string }
+                        orgUnitId: { type: string }
+                  nextPageToken: { type: string }
+  /admin/directory/v1/groups/{groupKey}:
+    get:
+      operationId: getGroup
+      summary: Get a group
+      description: Needs admin.directory.group.readonly.
+      tags: [Groups]
+      parameters: [{ $ref: "#/components/parameters/groupKey" }]
+      responses:
+        "200":
+          description: The group
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  email: { type: string }
+                  name: { type: string }
+  /admin/directory/v1/groups/{groupKey}/members:
+    get:
+      operationId: listGroupMembers
+      summary: List a group's members
+      description: Needs admin.directory.group.readonly.
+      tags: [Groups]
+      parameters:
+        - { $ref: "#/components/parameters/groupKey" }
+        - { name: maxResults, in: query, description: Page size (1-200), schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: The members
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        email: { type: string }
+                        type: { type: string }
+                        role: { type: string }
+                        status: { type: string }
                   nextPageToken: { type: string }
   /admin/directory/v1/users/{userKey}/tokens:
     get:

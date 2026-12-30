@@ -34,7 +34,7 @@ The SDK has its own [semantic version](https://semver.org), starting at 0.1.0. I
 - **HWF stays `usehuxley.io/v1`.** Every SDK version writes it, and v1 only ever gains fields (ADR-042), so a workflow built with an older SDK keeps running on newer servers. A new HWF version would come with a new major SDK version.
 - **Before 1.0,** a minor release (0.2.0) can change the SDK's functions in ways that need edits to your code; a patch release (0.1.1) only adds (new step types and fields from the schema) or fixes.
 - **From 1.0,** the usual rules: major for breaking changes, minor for additions, patch for fixes.
-- **Match your server.** An SDK newer than your Huxley server can offer step types or fields the server doesn't have yet, so use one released no later than your server.
+- **Match your server.** An SDK newer than your Huxley server can offer step types or fields the server doesn't have yet, so use one released no later than your server. The [changelog](https://github.com/usehuxley/huxley/blob/main/packages/sdk/CHANGELOG.md) says which Huxley code each release's types come from.
 
 Releases are published by the repository's **Publish SDK** workflow (`.github/workflows/sdk-publish.yml`), with npm provenance, after a maintainer approves. Prereleases (`0.2.0-rc.1`) use the `next` dist-tag: `npm install @usehuxley/sdk@next`.
 

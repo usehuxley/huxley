@@ -60,6 +60,10 @@ text_enum! {
         Tenant => "Tenant",
         System => "System",
         DataStore => "Data Store",
+        // An admin role an identity provider assigns, and a group of
+        // identities such as one holding it (sc-415).
+        Role => "Role",
+        Group => "Group",
     }
 }
 

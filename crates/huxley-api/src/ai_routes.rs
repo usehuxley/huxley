@@ -300,8 +300,8 @@ pub async fn test_choice(
     }))
 }
 
-/// A connection to an AI provider, its budget and this month's use.
-#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+/// A connection to an AI provider, its budget and this period's use.
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = AiBudget)]
 pub struct BudgetView {
@@ -312,22 +312,46 @@ pub struct BudgetView {
     pub integration: String,
     pub integration_name: String,
     pub shared: bool,
-    /// Tokens (in and out) a calendar month may use; none: no budget.
-    pub monthly_token_budget: Option<i64>,
-    /// Tokens used this month, by every organization calling through it.
-    pub used_this_month: i64,
+    /// Tokens (in and out) a period may use; none: no budget.
+    pub token_budget: Option<i64>,
+    /// How long the count runs (in the organization's time zone; weeks
+    /// start on Monday). `month` when there's no budget.
+    pub period: huxley_ai::budget::Period,
+    /// The current period's first day (`YYYY-MM-DD`).
+    #[schema(format = Date)]
+    pub period_start: String,
+    /// When the current period ends and the count starts over.
+    #[serde(with = "time::serde::rfc3339")]
+    pub period_ends_at: time::OffsetDateTime,
+    /// Tokens used this period, by every organization calling through it.
+    pub used_this_period: i64,
     /// Percentages of the budget that alert the people who manage AI here.
     pub alert_percents: Vec<i16>,
     /// Alert when use goes over the budget.
     pub alert_exceeded: bool,
     /// Refuse calls once the budget is used up (otherwise it only alerts).
     pub stop_at_budget: bool,
-    /// The levels alerted this month: percentages, and `exceeded`.
-    pub alerted_this_month: Vec<String>,
+    /// The levels alerted this period: percentages, and `exceeded`.
+    pub alerted_this_period: Vec<String>,
 }
 
+type BudgetRow = (
+    Uuid,
+    String,
+    String,
+    Uuid,
+    String,
+    String,
+    bool,
+    Option<i64>,
+    Option<String>,
+    Vec<i16>,
+    bool,
+    bool,
+);
+
 /// The connections to AI providers that belong to an organization, with
-/// their budgets and this month's use.
+/// their budgets and this period's use.
 #[utoipa::path(get, path = "/api/v1/ai/budgets", operation_id = "list_ai_budgets", tag = "ai",
     params(OrgQuery), responses((status = 200, body = Vec<BudgetView>)))]
 pub async fn list_budgets(
@@ -341,21 +365,12 @@ pub async fn list_budgets(
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(db_err)?;
-    let budgets: Vec<BudgetView> = sqlx::query_as(
-        "SELECT c.id AS connection_id, c.key AS connection, c.name AS connection_name, c.org_id, \
-                i.key AS integration, i.name AS integration_name, c.shared, \
-                b.monthly_token_budget, \
-                (SELECT coalesce(sum(a.input_tokens + a.output_tokens), 0)::bigint FROM ai_calls a \
-                  WHERE a.connection_id = c.id \
-                    AND a.created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') \
-                  AS used_this_month, \
-                coalesce(b.alert_percents, $3::smallint[]) AS alert_percents, \
-                coalesce(b.alert_exceeded, true) AS alert_exceeded, \
-                coalesce(b.stop_at_budget, false) AS stop_at_budget, \
-                array(SELECT al.level FROM ai_budget_alerts al \
-                       WHERE al.connection_id = c.id \
-                         AND al.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date \
-                       ORDER BY al.created_at, al.level) AS alerted_this_month \
+    let rows: Vec<BudgetRow> = sqlx::query_as(
+        "SELECT c.id, c.key, c.name, c.org_id, i.key, i.name, c.shared, \
+                b.token_budget, b.period, \
+                coalesce(b.alert_percents, $3::smallint[]), \
+                coalesce(b.alert_exceeded, true), \
+                coalesce(b.stop_at_budget, false) \
            FROM connections c \
            JOIN integrations i ON i.id = c.integration_id \
            JOIN integration_versions v ON v.integration_id = i.id AND v.version = i.current_version \
@@ -369,6 +384,46 @@ pub async fn list_budgets(
     .fetch_all(&mut *tx)
     .await
     .map_err(db_err)?;
+    let mut budgets = Vec::with_capacity(rows.len());
+    for r in rows {
+        let period =
+            r.8.as_deref()
+                .and_then(huxley_ai::budget::Period::parse)
+                .unwrap_or_default();
+        let window = huxley_ai::budget::current_window(&mut tx, r.0, period).await;
+        let used = huxley_ai::budget::used_since(&mut tx, r.0, window.starts)
+            .await
+            .map_err(db_err)?;
+        let alerted: Vec<String> = sqlx::query_scalar(
+            "SELECT level FROM ai_budget_alerts \
+              WHERE connection_id = $1 AND period = $2 AND period_start = $3 \
+              ORDER BY created_at, level",
+        )
+        .bind(r.0)
+        .bind(period.key())
+        .bind(window.first_day)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        budgets.push(BudgetView {
+            connection_id: r.0,
+            connection: r.1,
+            connection_name: r.2,
+            org_id: r.3,
+            integration: r.4,
+            integration_name: r.5,
+            shared: r.6,
+            token_budget: r.7,
+            period,
+            period_start: window.first_day.to_string(),
+            period_ends_at: window.ends,
+            used_this_period: used,
+            alert_percents: r.9,
+            alert_exceeded: r.10,
+            stop_at_budget: r.11,
+            alerted_this_period: alerted,
+        });
+    }
     tx.commit().await.map_err(db_err)?;
     Ok(Json(budgets))
 }
@@ -378,10 +433,14 @@ pub async fn list_budgets(
 #[schema(as = SetAiBudgetRequest)]
 pub struct SetBudgetRequest {
     pub connection_id: Uuid,
-    /// Tokens (in and out) per calendar month; none removes the budget
-    /// (and its alerts).
+    /// Tokens (in and out) per period; none removes the budget (and its
+    /// alerts).
     #[serde(default)]
-    pub monthly_token_budget: Option<i64>,
+    pub token_budget: Option<i64>,
+    /// `day`, `week` (from Monday) or `month`, in the organization's time
+    /// zone. Default: `month`.
+    #[serde(default)]
+    pub period: Option<huxley_ai::budget::Period>,
     /// Percentages of the budget (1 to 100, at most ten) to alert at.
     /// Default: 50, 80 and 100.
     #[serde(default)]
@@ -394,7 +453,7 @@ pub struct SetBudgetRequest {
     pub stop_at_budget: Option<bool>,
 }
 
-/// Sets (or removes) a connection's monthly token budget, its alerts and
+/// Sets (or removes) a connection's token budget and its period, its alerts and
 /// whether it stops calls. Needs `ai:manage` at the connection's
 /// organization.
 #[utoipa::path(put, path = "/api/v1/ai/budgets", operation_id = "set_ai_budget", tag = "ai",
@@ -406,10 +465,11 @@ pub async fn set_budget(
     authed: Authed,
     Json(body): Json<SetBudgetRequest>,
 ) -> ApiResult<StatusCode> {
-    if body.monthly_token_budget.is_some_and(|b| b <= 0) {
+    if body.token_budget.is_some_and(|b| b <= 0) {
         return Err(ApiError::validation()
-            .with_field_error("monthlyTokenBudget", "a positive number of tokens, or none"));
+            .with_field_error("tokenBudget", "a positive number of tokens, or none"));
     }
+    let period = body.period.unwrap_or_default();
     let percents = match &body.alert_percents {
         Some(p) => huxley_ai::budget::check_percents(p)
             .map_err(|m| ApiError::validation().with_field_error("alertPercents", m))?,
@@ -440,21 +500,24 @@ pub async fn set_budget(
         return Err(ApiError::validation()
             .with_field_error("connectionId", "not a connection to an AI provider"));
     }
-    match body.monthly_token_budget {
+    match body.token_budget {
         Some(budget) => {
-            // A budget of another size starts the month's alerts over.
-            sqlx::query("DELETE FROM ai_budget_alerts WHERE connection_id = $1 AND budget <> $2")
-                .bind(body.connection_id)
-                .bind(budget)
-                .execute(&mut *tx)
+            // A budget of another size or period starts its alerts over.
+            sqlx::query(
+                "DELETE FROM ai_budget_alerts WHERE connection_id = $1 AND (budget <> $2 OR period <> $3)",
+            )
+            .bind(body.connection_id)
+            .bind(budget)
+            .bind(period.key())
+            .execute(&mut *tx)
                 .await
                 .map_err(db_err)?;
             sqlx::query(
-                "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, alert_percents, \
-                                         alert_exceeded, stop_at_budget, updated_by) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (connection_id) DO UPDATE \
-                    SET monthly_token_budget = $3, alert_percents = $4, alert_exceeded = $5, \
-                        stop_at_budget = $6, updated_by = $7, updated_at = now()",
+                "INSERT INTO ai_budgets (connection_id, org_id, token_budget, alert_percents, \
+                                         alert_exceeded, stop_at_budget, updated_by, period) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (connection_id) DO UPDATE \
+                    SET token_budget = $3, alert_percents = $4, alert_exceeded = $5, \
+                        stop_at_budget = $6, updated_by = $7, period = $8, updated_at = now()",
             )
             .bind(body.connection_id)
             .bind(org_id)
@@ -463,6 +526,7 @@ pub async fn set_budget(
             .bind(alert_exceeded)
             .bind(stop_at_budget)
             .bind(authed.user.ctx.actor.id())
+            .bind(period.key())
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
@@ -485,14 +549,15 @@ pub async fn set_budget(
         huxley_db::audit::AuditRecord::new("ai.budget_set")
             .org(org_id)
             .target("connection", body.connection_id)
-            .details(match body.monthly_token_budget {
+            .details(match body.token_budget {
                 Some(budget) => serde_json::json!({
-                    "monthlyTokenBudget": budget,
+                    "tokenBudget": budget,
+                    "period": period.key(),
                     "alertPercents": percents,
                     "alertExceeded": alert_exceeded,
                     "stopAtBudget": stop_at_budget,
                 }),
-                None => serde_json::json!({ "monthlyTokenBudget": null }),
+                None => serde_json::json!({ "tokenBudget": null }),
             }),
     )
     .await
