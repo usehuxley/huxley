@@ -9645,7 +9645,7 @@
 		"/api/v1/ai/budgets": {
 			"get": {
 				"tags": ["ai"],
-				"summary": "The connections to AI providers that belong to an organization, with\ntheir budgets and this month's use.",
+				"summary": "The connections to AI providers that belong to an organization, with\ntheir budgets and this period's use.",
 				"operationId": "list_ai_budgets",
 				"parameters": [
 					{
@@ -9675,7 +9675,7 @@
 			},
 			"put": {
 				"tags": ["ai"],
-				"summary": "Sets (or removes) a connection's monthly token budget, its alerts and\nwhether it stops calls. Needs `ai:manage` at the connection's\norganization.",
+				"summary": "Sets (or removes) a connection's token budget and its period, its alerts and\nwhether it stops calls. Needs `ai:manage` at the connection's\norganization.",
 				"operationId": "set_ai_budget",
 				"requestBody": {
 					"content": {
@@ -58995,7 +58995,7 @@
 			},
 			"AiBudget": {
 				"type": "object",
-				"description": "A connection to an AI provider, its budget and this month's use.",
+				"description": "A connection to an AI provider, its budget and this period's use.",
 				"required": [
 					"connectionId",
 					"connection",
@@ -59004,11 +59004,14 @@
 					"integration",
 					"integrationName",
 					"shared",
-					"usedThisMonth",
+					"period",
+					"periodStart",
+					"periodEndsAt",
+					"usedThisPeriod",
 					"alertPercents",
 					"alertExceeded",
 					"stopAtBudget",
-					"alertedThisMonth"
+					"alertedThisPeriod"
 				],
 				"properties": {
 					"alertExceeded": {
@@ -59023,12 +59026,12 @@
 						},
 						"description": "Percentages of the budget that alert the people who manage AI here."
 					},
-					"alertedThisMonth": {
+					"alertedThisPeriod": {
 						"type": "array",
 						"items": {
 							"type": "string"
 						},
-						"description": "The levels alerted this month: percentages, and `exceeded`."
+						"description": "The levels alerted this period: percentages, and `exceeded`."
 					},
 					"connection": {
 						"type": "string"
@@ -59046,14 +59049,23 @@
 					"integrationName": {
 						"type": "string"
 					},
-					"monthlyTokenBudget": {
-						"type": ["integer", "null"],
-						"format": "int64",
-						"description": "Tokens (in and out) a calendar month may use; none: no budget."
-					},
 					"orgId": {
 						"type": "string",
 						"format": "uuid"
+					},
+					"period": {
+						"$ref": "#/components/schemas/AiBudgetPeriod",
+						"description": "How long the count runs (in the organization's time zone; weeks\nstart on Monday). `month` when there's no budget."
+					},
+					"periodEndsAt": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When the current period ends and the count starts over."
+					},
+					"periodStart": {
+						"type": "string",
+						"format": "date",
+						"description": "The current period's first day (`YYYY-MM-DD`)."
 					},
 					"shared": {
 						"type": "boolean"
@@ -59062,12 +59074,22 @@
 						"type": "boolean",
 						"description": "Refuse calls once the budget is used up (otherwise it only alerts)."
 					},
-					"usedThisMonth": {
+					"tokenBudget": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Tokens (in and out) a period may use; none: no budget."
+					},
+					"usedThisPeriod": {
 						"type": "integer",
 						"format": "int64",
-						"description": "Tokens used this month, by every organization calling through it."
+						"description": "Tokens used this period, by every organization calling through it."
 					}
 				}
+			},
+			"AiBudgetPeriod": {
+				"type": "string",
+				"description": "How long a budget's count runs before it starts over.",
+				"enum": ["day", "week", "month"]
 			},
 			"AiCall": {
 				"type": "object",
@@ -97171,14 +97193,25 @@
 						"type": "string",
 						"format": "uuid"
 					},
-					"monthlyTokenBudget": {
-						"type": ["integer", "null"],
-						"format": "int64",
-						"description": "Tokens (in and out) per calendar month; none removes the budget\n(and its alerts)."
+					"period": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/AiBudgetPeriod",
+								"description": "`day`, `week` (from Monday) or `month`, in the organization's time\nzone. Default: `month`."
+							},
+							{
+								"type": "null"
+							}
+						]
 					},
 					"stopAtBudget": {
 						"type": ["boolean", "null"],
 						"description": "Refuse calls once the budget is used up. Default: off (alerts only)."
+					},
+					"tokenBudget": {
+						"type": ["integer", "null"],
+						"format": "int64",
+						"description": "Tokens (in and out) per period; none removes the budget (and its\nalerts)."
 					}
 				},
 				"additionalProperties": false
