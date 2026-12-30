@@ -532,10 +532,8 @@ async fn ai_providers_are_added_as_integrations() {
             &s.owner,
             "PUT",
             "/api/v1/ai/budgets",
-            Some(
-                json!({ "connectionId": connection, "monthlyTokenBudget": 10,
-                         "alertPercents": [101] }),
-            ),
+            Some(json!({ "connectionId": connection, "tokenBudget": 10,
+                         "alertPercents": [101] })),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -544,10 +542,8 @@ async fn ai_providers_are_added_as_integrations() {
             &s.owner,
             "PUT",
             "/api/v1/ai/budgets",
-            Some(
-                json!({ "connectionId": connection, "monthlyTokenBudget": 10,
-                         "alertPercents": [80, 50, 80], "stopAtBudget": true }),
-            ),
+            Some(json!({ "connectionId": connection, "tokenBudget": 10,
+                         "alertPercents": [80, 50, 80], "stopAtBudget": true })),
         )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -559,12 +555,17 @@ async fn ai_providers_are_added_as_integrations() {
             None,
         )
         .await;
-    assert_eq!(budgets[0]["monthlyTokenBudget"], 10);
-    assert_eq!(budgets[0]["usedThisMonth"], 10);
+    assert_eq!(budgets[0]["tokenBudget"], 10);
+    assert_eq!(budgets[0]["usedThisPeriod"], 10);
     assert_eq!(budgets[0]["alertPercents"], json!([50, 80]));
     assert_eq!(budgets[0]["alertExceeded"], true);
     assert_eq!(budgets[0]["stopAtBudget"], true);
-    assert_eq!(budgets[0]["alertedThisMonth"], json!([]));
+    assert_eq!(budgets[0]["alertedThisPeriod"], json!([]));
+    assert_eq!(budgets[0]["period"], "month");
+    assert!(
+        budgets[0]["periodStart"].as_str().unwrap().ends_with("-01"),
+        "{budgets}"
+    );
     // Spent: the next test fails without reaching the provider.
     let (_, test) = s
         .call(
@@ -585,7 +586,7 @@ async fn ai_providers_are_added_as_integrations() {
                 &s.owner,
                 "PUT",
                 "/api/v1/ai/budgets",
-                Some(json!({ "connectionId": connection, "monthlyTokenBudget": 15 })),
+                Some(json!({ "connectionId": connection, "tokenBudget": 15 })),
             )
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
@@ -608,9 +609,9 @@ async fn ai_providers_are_added_as_integrations() {
         )
         .await;
     assert_eq!(budgets[0]["stopAtBudget"], false);
-    assert_eq!(budgets[0]["usedThisMonth"], 30);
+    assert_eq!(budgets[0]["usedThisPeriod"], 30);
     assert_eq!(
-        budgets[0]["alertedThisMonth"].as_array().unwrap().len(),
+        budgets[0]["alertedThisPeriod"].as_array().unwrap().len(),
         4,
         "{budgets}"
     );
@@ -630,6 +631,44 @@ async fn ai_providers_are_added_as_integrations() {
         "{feed}"
     );
     assert_eq!(alerts[0]["link"], format!("/settings/ai?org={}", s.org));
+
+    // sc-328: a weekly budget counts from Monday and starts its alerts
+    // over.
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/ai/budgets",
+            Some(json!({ "connectionId": connection, "tokenBudget": 15, "period": "week" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, budgets) = s
+        .call(
+            &s.owner,
+            "GET",
+            &format!("/api/v1/ai/budgets?orgId={}", s.org),
+            None,
+        )
+        .await;
+    assert_eq!(budgets[0]["period"], "week");
+    assert_eq!(budgets[0]["usedThisPeriod"], 30, "this week's calls");
+    assert_eq!(budgets[0]["alertedThisPeriod"], json!([]));
+    let monday = time::Date::parse(
+        budgets[0]["periodStart"].as_str().unwrap(),
+        &time::format_description::well_known::Iso8601::DATE,
+    )
+    .unwrap();
+    assert_eq!(monday.weekday(), time::Weekday::Monday);
+    let (status, _) = s
+        .call(
+            &s.owner,
+            "PUT",
+            "/api/v1/ai/budgets",
+            Some(json!({ "connectionId": connection, "tokenBudget": 15, "period": "year" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // Someone without ai:manage or workflow access sees none of it.
     let nobody = login(&s.app, &user(&s.pools, false).await).await;

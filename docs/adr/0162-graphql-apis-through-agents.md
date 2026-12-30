@@ -1,6 +1,6 @@
 # ADR-162: GraphQL APIs through Huxley Agent tunnels
 
-- **Status:** Accepted (2026-12-29, product owner approved option A)
+- **Status:** Accepted (2026-12-29, product owner approved option A); amended 2026-12-29 (sc-418: a connection's own CA, Tunnels in Settings)
 - **Date:** 2026-12-29
 - **Amends:** ADR-151 (tunnels through agents), ADR-159 (GraphQL APIs are integrations)
 
@@ -60,4 +60,27 @@ GraphQL connections get the **Route** picker database connections have: Direct, 
 - A device on a GraphQL route can see which host is called, when, and how much, never the credentials or data (over `https`).
 - A compromised server with the dispatch key could reach allowlisted GraphQL servers as it can databases (ADR-151); the API's own credentials still apply.
 - Audit queries for `database.tunnel_opened` must use `tunnel.opened` (no back-compat before 1.0).
-- Not done: OpenAPI and MCP connections through agents, a per-connection CA bundle for GraphQL servers with a private CA (the server's platform trust store applies), and pooling routed GraphQL clients across steps.
+- Not done: OpenAPI and MCP connections through agents, and pooling routed GraphQL clients across steps. (A per-connection CA bundle came with the amendment below.)
+
+## Amendment: a connection's own CA, and Tunnels (2026-12-29, sc-418)
+
+### A GraphQL connection's CA bundle
+
+A GraphQL server on a client's network often has a certificate from the client's own CA. With only the platform's roots, such a routed connection had to take the `allow_http_over_tunnel` opt-out (credentials readable on the path) or fail. Now a GraphQL API connection may carry its own CA bundle, reusing the setting database connections already have (ADR-143):
+
+- **`tls_ca`**: PEM certificates, kept in the connection's settings like `tls_ca` on a database connection. A CA certificate is public, so it isn't sealed as a secret, and anyone who can see the connection sees it. When it's saved, it must be at most 64 KiB and nothing but PEM blocks that parse as X.509 certificates (at least one). The stricter check applies to database bundles too, which before only had to contain `-----BEGIN CERTIFICATE-----`.
+- **`tls_ca_only: true`**: trust only the bundle, not the platform's roots as well (the default adds the bundle to them). Refused without a bundle.
+- The engine uses it for **every call through the connection, direct or routed**: queries, mutations and Relay pages, subscriptions (the WebSocket client), the API's actions, Test Connection, Browse Operations and Read Schema As, Make Actions from Operations and Try Subscription. The client for such a call is built for it (a routed call already was), with the same egress policy or route, redirects and timeouts. The host name is still checked against the certificate.
+- Only GraphQL API connections take `tls_ca_only`; other kinds can't save either setting (databases keep their own `tls_ca`, where the bundle replaces the public roots as before).
+- **Audit:** setting, replacing or removing the bundle, or changing `tls_ca_only`, writes **`connection.tls_ca_set`** with `set`, `only`, `certificates`, `sha256` and `previousSha256` (fingerprints of the trimmed PEM, never the bundle) and `via`. Database connections' `tls_ca` changes write it too.
+- **Web:** the connection editor shows **Custom CA Set** (with the number of certificates) or **No Custom CA**, a field to paste the PEM or upload a file, and **Trust Only This CA**. The list of connections shows **Custom CA**.
+
+This is not an opt-out: the certificate is verified, so `unverifiedTlsOverTunnel` stays `false` on the tunnel events.
+
+### Tunnels in Settings
+
+**Settings → Huxley Agent → Database Tunnels** is now **Tunnels**, since tunnels carry GraphQL APIs as well as databases. Same card, same API (`GET /api/v1/agents/tunnels`); no redirect is needed before 1.0.
+
+### Found on the way
+
+A target that sends its last bytes and closes the connection at once (an HTTP server answering with `Connection: close`) can lose those bytes in the tunnel: the engine's end closes without them. Keep-alive servers and database protocols don't do this, so it hasn't shown up before. Fixed in sc-423 (ADR-151: `Close` is now a half-close, and neither end drops its call before its frames are sent); the sc-418 test server now closes straight after answering.

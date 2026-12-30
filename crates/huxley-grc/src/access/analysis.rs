@@ -570,10 +570,16 @@ pub fn score_edge(
     let mut f = Vec::new();
     match e.kind {
         EdgeKind::CanActAs | EdgeKind::StoresCredentialFor | EdgeKind::Federates => {
+            // An eligible role is the holder's to activate when it likes
+            // (sc-422): scored as held.
             factor(
                 &mut f,
                 "privilege",
-                "Full control of the target",
+                if e.eligible {
+                    "Full control of the target, once activated (eligible)"
+                } else {
+                    "Full control of the target"
+                },
                 w.edge_control,
             );
         }
@@ -1062,8 +1068,18 @@ impl PartialOrd for Entry {
     }
 }
 
-/// The privilege OAuth scopes most likely give (ADR-160 § Seeding): used
-/// when importing a connection, whose scopes come from the integration.
+/// The privilege OAuth scopes most likely give (ADR-160 § Seeding, ranked
+/// as sc-415 says): used when importing a connection or an identity
+/// provider's grants.
+///
+/// Read-only scopes (`*.Read`, `*.Read.All`, `*.ReadBasic.All`,
+/// `RoleManagement.Read.Directory`…) read, so a reporting app isn't scored
+/// as an owner. Scopes that can change who holds what own the tenant:
+/// `Directory.ReadWrite.All`, `Directory.AccessAsUser.All`,
+/// `RoleManagement.ReadWrite.*`, `AppRoleAssignment.ReadWrite.All`,
+/// `Application.ReadWrite.All`, `User.ReadWrite.All`, full access and full
+/// control. Other `*.ReadWrite.All` and admin scopes administer; `write`,
+/// `send`, `create`, `delete` write.
 #[must_use]
 pub fn privilege_from_scopes(scopes: &[String]) -> Option<Privilege> {
     // `.default` (Microsoft's "whatever was consented") says nothing.
@@ -1075,48 +1091,66 @@ pub fn privilege_from_scopes(scopes: &[String]) -> Option<Privilege> {
     if known.is_empty() {
         return None;
     }
-    let mut best = Privilege::Read;
-    for l in known {
-        if let Some(p) = google_privilege(&l) {
-            if rank(Some(p)) > rank(Some(best)) {
-                best = p;
-            }
-            continue;
-        }
-        // Writing apps or users, or any directory or role scope, makes
-        // admins: tenant-wide.
-        let tenant_wide = l.ends_with("readwrite.all")
-            && (l.starts_with("application") || l.starts_with("user."));
-        let p = if tenant_wide
-            || l.contains("rolemanagement")
-            || l.starts_with("directory.")
-            || l.contains("full_access")
-            || l.contains("fullcontrol")
-        {
-            Privilege::Owner
-        } else if l.ends_with("readwrite.all") || l.contains("admin") || l.contains(".manage") {
-            Privilege::Admin
-        } else if l.contains("write")
-            || l.contains("manage")
-            || l.contains("send")
-            || l.contains("create")
-            || l.contains("delete")
-        {
-            Privilege::Write
-        } else {
-            Privilege::Read
-        };
-        if rank(Some(p)) > rank(Some(best)) {
-            best = p;
-        }
-    }
+    let best = known
+        .iter()
+        .map(|l| google_privilege(l).unwrap_or_else(|| microsoft_privilege(l)))
+        .max_by_key(|p| rank(Some(*p)))
+        .unwrap_or(Privilege::Read);
     Some(best)
 }
 
+/// A Microsoft (or other non-Google) permission's privilege. A name another
+/// API's is prefixed with (`Office 365 Exchange Online: full_access_as_app`)
+/// isn't looked at: an API named "Admin Portal" doesn't make its scopes
+/// admin ones.
+fn microsoft_privilege(l: &str) -> Privilege {
+    let l = l.rsplit_once(": ").map_or(l, |(_, scope)| scope).trim();
+    // `Resource.Operation[.Constraint]`: the resource's name
+    // (`DeviceManagementApps`, `AdministrativeUnit`) says nothing of what
+    // may be done with it.
+    let parts: Vec<&str> = match l.split_once('.') {
+        Some((_, ops)) => ops.split(['.', '_', '-', '/']).collect(),
+        None => l.split(['.', '_', '-', '/']).collect(),
+    };
+    let writes = parts.iter().any(|p| {
+        p.contains("write")
+            || p.contains("manage")
+            || matches!(*p, "send" | "create" | "delete" | "full" | "accessasuser")
+            || p.contains("fullcontrol")
+    }) || l.contains("full_access");
+    // Read-only: a `read…` part and nothing that changes anything.
+    if !writes && parts.iter().any(|p| p.starts_with("read")) {
+        return Privilege::Read;
+    }
+    let readwrite_all = l.ends_with("readwrite.all");
+    let owns = l.starts_with("directory.")
+        || (l.starts_with("rolemanagement.") && l.contains("readwrite"))
+        || (readwrite_all
+            && (l.starts_with("application.")
+                || l.starts_with("approleassignment.")
+                || l.starts_with("user.")))
+        || l.contains("full_access")
+        || l.contains("fullcontrol");
+    if owns {
+        Privilege::Owner
+    } else if readwrite_all
+        || parts
+            .iter()
+            .any(|p| p.starts_with("admin") || p.starts_with("manage"))
+    {
+        Privilege::Admin
+    } else if writes {
+        Privilege::Write
+    } else {
+        Privilege::Read
+    }
+}
+
 /// A Google OAuth scope's privilege (`https://www.googleapis.com/auth/…`,
-/// `https://mail.google.com/`): read-only ones read; Admin SDK ones
-/// administer; `cloud-platform` owns; the rest (Gmail, Drive, Calendar…)
-/// write. `None` for other scopes.
+/// `https://mail.google.com/`): read-only and metadata ones read; Admin SDK
+/// ones administer, except role management (it can make anyone a super
+/// admin) and `cloud-platform`, which own; the rest (Gmail, Drive,
+/// Calendar…) write. `None` for other scopes.
 fn google_privilege(l: &str) -> Option<Privilege> {
     if l.trim_end_matches('/') == "https://mail.google.com" {
         return Some(Privilege::Write);
@@ -1125,10 +1159,11 @@ fn google_privilege(l: &str) -> Option<Privilege> {
     Some(
         if rest.contains("readonly")
             || rest.starts_with("userinfo.")
+            || rest.ends_with(".metadata")
             || matches!(rest, "email" | "profile" | "openid")
         {
             Privilege::Read
-        } else if rest == "cloud-platform" {
+        } else if rest == "cloud-platform" || rest.starts_with("admin.directory.rolemanagement") {
             Privilege::Owner
         } else if rest.starts_with("admin.") || rest.starts_with("apps.") {
             Privilege::Admin
@@ -1202,6 +1237,7 @@ mod tests {
             used_scopes: vec![],
             notes: None,
             imported: false,
+            eligible: false,
             score: Score::default(),
         }
     }
@@ -1595,5 +1631,64 @@ mod tests {
         assert_eq!(g("userinfo.email"), Some(Privilege::Read));
         assert_eq!(s(&["https://mail.google.com/"]), Some(Privilege::Write));
         assert_eq!(s(&["openid", "email"]), Some(Privilege::Read));
+        assert_eq!(g("gmail.metadata"), Some(Privilege::Read));
+        assert_eq!(g("admin.directory.rolemanagement"), Some(Privilege::Owner));
+        assert_eq!(
+            g("admin.directory.rolemanagement.readonly"),
+            Some(Privilege::Read)
+        );
+    }
+
+    #[test]
+    fn read_only_microsoft_scopes_rank_low() {
+        let p = |v: &str| privilege_from_scopes(&[v.to_owned()]);
+        // Read-only directory and reporting apps read (sc-415).
+        for read in [
+            "Directory.Read.All",
+            "RoleManagement.Read.Directory",
+            "RoleManagement.Read.All",
+            "AuditLog.Read.All",
+            "User.ReadBasic.All",
+            "AdministrativeUnit.Read.All",
+            "DeviceManagementApps.Read.All",
+            "Application.Read.All",
+            "Office 365 Exchange Online: Exchange.Read",
+            "Admin Portal: Things.Read",
+        ] {
+            assert_eq!(p(read), Some(Privilege::Read), "{read}");
+        }
+        for owner in [
+            "Directory.ReadWrite.All",
+            "Directory.AccessAsUser.All",
+            "RoleManagement.ReadWrite.Directory",
+            "AppRoleAssignment.ReadWrite.All",
+            "Application.ReadWrite.All",
+            "User.ReadWrite.All",
+            "Office 365 Exchange Online: full_access_as_app",
+            "SharePoint: Sites.FullControl.All",
+        ] {
+            assert_eq!(p(owner), Some(Privilege::Owner), "{owner}");
+        }
+        for admin in [
+            "Group.ReadWrite.All",
+            "Mail.ReadWrite.All",
+            "Exchange.ManageAsApp",
+            "DeviceManagementApps.ReadWrite.All",
+        ] {
+            assert_eq!(p(admin), Some(Privilege::Admin), "{admin}");
+        }
+        for write in [
+            "Mail.ReadWrite",
+            "Mail.Send",
+            "Chat.Create",
+            "User.ReadWrite",
+        ] {
+            assert_eq!(p(write), Some(Privilege::Write), "{write}");
+        }
+        // The highest wins.
+        assert_eq!(
+            privilege_from_scopes(&["Directory.Read.All".into(), "Mail.Send".into()]),
+            Some(Privilege::Write)
+        );
     }
 }

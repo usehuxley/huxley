@@ -14,6 +14,7 @@ use axum::{Json, Router};
 use huxley_authz::permissions;
 use huxley_db::OrgScope;
 use huxley_grc::MODULE;
+use huxley_grc::access::idp::{self, DelegationClientInput};
 use huxley_grc::access::import::{self, ImportSummary};
 use huxley_grc::access::{
     self, AccessEdge, AccessMap, AccessNode, EdgeInput, NodeDetail, NodeInput, Scoring,
@@ -43,6 +44,10 @@ pub fn routes() -> Router<AppState> {
             get(get_access_node)
                 .put(update_access_node)
                 .delete(delete_access_node),
+        )
+        .route(
+            "/grc/access-nodes/{id}/delegation-clients",
+            post(add_delegation_client),
         )
         .route("/grc/access-edges", post(create_access_edge))
         .route(
@@ -234,6 +239,28 @@ pub async fn delete_access_node(
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Adds a Google Workspace domain-wide delegation client by hand to the
+/// tenant `id` (a `google_workspace` tenant node): one authorized before
+/// the admin audit log's six months, which the sync can't find. The sync
+/// keeps it until the log shows it removed (ADR-161, sc-415).
+#[utoipa::path(post, path = "/api/v1/grc/access-nodes/{id}/delegation-clients", tag = "compliance",
+    params(("id" = Uuid, Path)), request_body = DelegationClientInput,
+    responses((status = 201, body = AccessNode)))]
+pub async fn add_delegation_client(
+    State(state): State<AppState>,
+    authed: Authed,
+    Path(id): Path<Uuid>,
+    Json(body): Json<DelegationClientInput>,
+) -> ApiResult<(StatusCode, Json<AccessNode>)> {
+    node_at(&state, &authed, id, permissions::RISK_MANAGE).await?;
+    let ctx = authed.user.ctx.clone();
+    let n = scoped(&state, &OrgScope::System, async |tx| {
+        idp::add_delegation_client(tx, &ctx, id, &body).await
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(n)))
 }
 
 #[utoipa::path(post, path = "/api/v1/grc/access-edges", tag = "compliance",

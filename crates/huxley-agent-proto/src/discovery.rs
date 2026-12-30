@@ -23,6 +23,8 @@ pub const MAX_CHUNK_BYTES: usize = 512 * 1024;
 pub const MAX_HOSTS: usize = 4096;
 
 const MAX_TEXT: usize = 512;
+/// The longest `http.url`: a 1 KiB path, and the scheme and address.
+const MAX_URL: usize = 1100;
 const MAX_MACS: usize = 32;
 const MAX_PORTS: usize = 64;
 const MAX_INTERFACES: usize = 256;
@@ -122,12 +124,46 @@ impl MacVia {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Http {
+    /// The port probed.
     #[serde(default)]
     pub port: Option<u16>,
     #[serde(default)]
     pub server: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
+    /// The last URL asked, when redirects were followed, e.g.
+    /// `https://192.168.1.20:8443/login` (sc-421). Its host is always an
+    /// IP address, and may be another host's: the title is then that
+    /// page's, not this host's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The last page asked offers only TLS older than 1.2, which the
+    /// agent doesn't speak, so it has no title (sc-421).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy_tls: bool,
+}
+
+impl Http {
+    /// The address in [`Self::url`], if there's one.
+    pub fn url_ip(&self) -> Option<IpAddr> {
+        let url = self.url.as_deref()?;
+        let rest = url
+            .strip_prefix("http://")
+            .or_else(|| url.strip_prefix("https://"))?;
+        let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
+        if let Some(v6) = authority.strip_prefix('[') {
+            v6.split_once(']')?.0.parse().ok()
+        } else {
+            authority.split(':').next()?.parse().ok()
+        }
+    }
+
+    /// Whether the title and server are another address's than `ip`
+    /// (a redirect led there).
+    pub fn elsewhere(&self, ip: &str) -> bool {
+        self.url_ip()
+            .is_some_and(|u| ip.parse::<IpAddr>().is_ok_and(|ip| ip != u))
+    }
 }
 
 /// Read-only SNMP values from a fixed OID allowlist.
@@ -472,6 +508,15 @@ impl Host {
         if let Some(h) = &self.http {
             opt("http.server", h.server.as_ref())?;
             opt("http.title", h.title.as_ref())?;
+            if let Some(url) = &h.url
+                && (url.len() > MAX_URL
+                    || !url.bytes().all(|b| b.is_ascii_graphic())
+                    || h.url_ip().is_none())
+            {
+                return Err(DiscoveryError::Invalid(
+                    "http.url isn't an http or https URL to an IP address".into(),
+                ));
+            }
         }
         if let Some(s) = &self.snmp {
             s.check()?;
@@ -754,6 +799,7 @@ mod tests {
     fn host() -> serde_json::Value {
         json!({ "ip": "192.168.10.1", "hostname": "sw-01", "macs": [{ "mac": "00:1b:2c:3d:4e:5f", "via": "neighbour" }],
                 "l2_adjacent": true, "open_tcp": [22, 443],
+                "http": { "port": 80, "title": "Switch", "url": "https://[fd00::1]:8443/login", "legacy_tls": true },
                 "snmp": { "engine_id": "80000009030000c1b1f2a3b4", "sys_object_id": "1.3.6.1.4.1.9.1.2066",
                           "sys_services": 6,
                           "lldp": [{ "local_port": "Gi1/0/1", "caps": ["bridge", "router"] }],
@@ -768,6 +814,23 @@ mod tests {
     fn results_parse_and_refuse_what_they_should() {
         let ok = parse(&json!({ "version": 1, "hosts": [host()] })).unwrap();
         assert_eq!(ok.hosts[0].snmp.as_ref().unwrap().sys_services, Some(6));
+        let http = ok.hosts[0].http.as_ref().unwrap();
+        assert!(http.legacy_tls);
+        assert_eq!(http.url_ip(), Some("fd00::1".parse().unwrap()));
+        assert!(http.elsewhere("192.168.10.1"));
+        assert!(!http.elsewhere("fd00::1"));
+        let own = Http {
+            url: Some("http://192.168.10.1:8080/x?y".into()),
+            ..Http::default()
+        };
+        assert_eq!(own.url_ip(), Some("192.168.10.1".parse().unwrap()));
+        assert!(!own.elsewhere("192.168.10.1"));
+        assert!(!Http::default().elsewhere("192.168.10.1"));
+        // The new fields are left out when they say nothing.
+        assert_eq!(
+            serde_json::to_value(Http::default()).unwrap(),
+            json!({ "port": null, "server": null, "title": null })
+        );
 
         // Unknown fields anywhere are refused.
         let mut h = host();
@@ -788,6 +851,13 @@ mod tests {
             ("/snmp/sys_object_id", json!("1.3.6.x")),
             ("/snmp/engine_id", json!("not hex")),
             ("/snmp/fdb/0/vlan", json!(5000)),
+            ("/http/url", json!("https://router.local/")),
+            ("/http/url", json!("ftp://192.168.10.5/")),
+            ("/http/url", json!("http://192.168.10.5/a b")),
+            (
+                "/http/url",
+                json!(format!("http://192.168.10.5/{}", "a".repeat(MAX_URL))),
+            ),
         ] {
             let mut h = host();
             *h.pointer_mut(path).unwrap() = bad;

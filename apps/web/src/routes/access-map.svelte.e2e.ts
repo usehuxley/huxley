@@ -187,6 +187,14 @@ test.describe('access map', () => {
 		await expect(graph).toContainText(`Backup key ${stamp}`);
 		await expect(graph).toContainText(`Backups ${stamp}`);
 		await expect(graph).toContainText('has scope on · read');
+		// Each kind has its own look, and the legend lists the kinds shown.
+		await expect(graph.locator('[data-kind="connection"]')).toContainText(`Backup key ${stamp}`);
+		await expect(graph.locator('[data-kind="data_store"]')).toContainText('Data Store');
+		const kinds = page.getByRole('list', { name: 'Node kinds' });
+		await expect(kinds.getByRole('listitem')).toHaveText(['Connection', 'Data Store']);
+		// Few edges: every label shows, with no switch for them.
+		await expect(graph.getByTestId('access-edge-label')).toHaveCount(1);
+		await expect(page.getByRole('switch', { name: 'Show All Edge Labels' })).toHaveCount(0);
 
 		// Edit the edge: write access, with scopes.
 		await gotoHydrated(page, `/compliance/access-map/${key}`);
@@ -230,5 +238,80 @@ test.describe('access map', () => {
 			.getByRole('button', { name: 'Reset Them' })
 			.click();
 		await expect(page.getByText('These are the defaults.')).toBeVisible();
+	});
+
+	test('a busy map labels the edges under the pointer', async ({ page }) => {
+		const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		await ok(api.put('/api/v1/modules/grc', { data: { enabled: true } }));
+		const orgs = await ok<{ id: string; parentId: string | null }[]>(api.get('/api/v1/orgs'));
+		const root = orgs.find((o) => o.parentId === null)!.id;
+		const org = (
+			await ok<{ id: string }>(
+				api.post('/api/v1/orgs', {
+					data: { parentId: root, kind: 'client', name: `Busy ${stamp}` }
+				})
+			)
+		).id;
+		const node = async (data: Record<string, unknown>) =>
+			(
+				await ok<{ id: string }>(
+					api.post('/api/v1/grc/access-nodes', { data: { orgId: org, ...data } })
+				)
+			).id;
+		// One tenant with 32 apps on it: more edges than are labelled at once.
+		const tenant = await node({ kind: 'tenant', name: `Tenant ${stamp}` });
+		const helpdesk = await node({ kind: 'identity', name: `Helpdesk ${stamp}` });
+		await ok(
+			api.post('/api/v1/grc/access-edges', {
+				data: { orgId: org, fromNode: helpdesk, toNode: tenant, kind: 'can_act_as' }
+			})
+		);
+		for (let i = 0; i < 31; i++) {
+			const app = await node({ kind: 'app', name: `App ${i} ${stamp}` });
+			await ok(
+				api.post('/api/v1/grc/access-edges', {
+					data: {
+						orgId: org,
+						fromNode: app,
+						toNode: tenant,
+						kind: 'has_scope_on',
+						privilege: 'read'
+					}
+				})
+			);
+		}
+		await api.dispose();
+
+		await signInPage(page, ownerEmail, ownerPassword);
+		await gotoHydrated(page, `/compliance/access-map?org=${org}`);
+		await page.getByRole('tab', { name: 'Graph' }).click();
+		const graph = page.getByTestId('access-graph');
+		const labels = graph.getByTestId('access-edge-label');
+		await expect(graph).toContainText(`Helpdesk ${stamp}`);
+		await expect(page.getByRole('list', { name: 'Node kinds' }).getByRole('listitem')).toHaveText([
+			'Identity',
+			'App',
+			'Tenant'
+		]);
+		await expect(labels).toHaveCount(0);
+
+		// Pointing at the identity labels its edge.
+		await graph.locator('[data-kind="identity"]').hover();
+		await expect(labels).toHaveCount(1);
+		await expect(labels).toHaveText('can act as');
+		await page.mouse.move(0, 0);
+		await expect(labels).toHaveCount(0);
+
+		// Or every label, on request.
+		const all = page.getByRole('switch', { name: 'Show All Edge Labels' });
+		await all.check();
+		await expect(labels).toHaveCount(32);
+		await all.uncheck();
+		await expect(labels).toHaveCount(0);
 	});
 });

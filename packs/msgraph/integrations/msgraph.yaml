@@ -8,8 +8,10 @@ info:
     User.ReadWrite.All, Group.ReadWrite.All, Organization.Read.All,
     Mail.Send, Mail.ReadWrite to fetch a service desk mailbox, and for compliance checks
     UserAuthenticationMethod.Read.All, DeviceManagementManagedDevices.Read.All and
-    Policy.Read.All; for the access map's enterprise apps Application.Read.All,
-    Directory.Read.All and AuditLog.Read.All). Set the tenant to the directory (tenant) ID or a verified
+    Policy.Read.All; for the access map's enterprise apps and privileged
+    identities Application.Read.All, Directory.Read.All, AuditLog.Read.All
+    (apps' and users' last sign-in) and RoleEligibilitySchedule.Read.Directory
+    (PIM-eligible roles)). Set the tenant to the directory (tenant) ID or a verified
     domain.
 servers:
   - url: https://graph.microsoft.com/v1.0
@@ -36,6 +38,7 @@ components:
     folder: { name: folder, in: path, required: true, description: "A mail folder's ID or well-known name, e.g. inbox", schema: { type: string } }
     message: { name: message, in: path, required: true, description: The message's ID, schema: { type: string } }
     orderby: { name: $orderby, in: query, description: "Sort order, e.g. receivedDateTime", schema: { type: string } }
+    expand: { name: $expand, in: query, description: "Related objects to include, e.g. principal", schema: { type: string } }
   schemas:
     Subscription:
       type: object
@@ -121,6 +124,9 @@ paths:
     get:
       operationId: getUser
       summary: Get a user
+      description: >-
+        With $select=id,signInActivity, the user's last sign-in; that needs
+        AuditLog.Read.All, and Entra ID P1 or P2 in the tenant.
       tags: [Users]
       parameters: [{ $ref: "#/components/parameters/user" }, { $ref: "#/components/parameters/select" }]
       responses:
@@ -465,7 +471,7 @@ paths:
       operationId: listGroupMembers
       summary: List a group's members
       tags: [Groups]
-      parameters: [{ $ref: "#/components/parameters/group" }, { $ref: "#/components/parameters/select" }]
+      parameters: [{ $ref: "#/components/parameters/group" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/top" }]
       responses:
         "200": { description: The members, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
   /groups/{group}/members/$ref:
@@ -669,11 +675,46 @@ paths:
       parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/top" }]
       responses:
         "200": { description: The applications, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /roleManagement/directory/roleDefinitions:
+    get:
+      operationId: listRoleDefinitions
+      summary: List Entra ID roles (built-in and custom)
+      description: Needs RoleManagement.Read.Directory or Directory.Read.All.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }]
+      responses:
+        "200": { description: The roles, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /roleManagement/directory/roleAssignments:
+    get:
+      operationId: listRoleAssignments
+      summary: List active Entra ID role assignments
+      description: >-
+        Who holds each role, and over what (directoryScopeId "/" is the
+        whole tenant). With $expand=principal, the user, group or service
+        principal. Needs RoleManagement.Read.Directory or Directory.Read.All.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/expand" }]
+      responses:
+        "200": { description: The role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /roleManagement/directory/roleEligibilityScheduleInstances:
+    get:
+      operationId: listRoleEligibilityScheduleInstances
+      summary: List PIM-eligible Entra ID role assignments
+      description: >-
+        Who may activate each role through Privileged Identity Management,
+        and over what (directoryScopeId "/" is the whole tenant). With
+        $expand=principal, the user, group or service principal. Needs
+        RoleEligibilitySchedule.Read.Directory (or RoleManagement.Read.Directory),
+        and Entra ID P2 or ID Governance in the tenant.
+      tags: [Enterprise Apps]
+      parameters: [{ $ref: "#/components/parameters/filter" }, { $ref: "#/components/parameters/select" }, { $ref: "#/components/parameters/expand" }]
+      responses:
+        "200": { description: The eligible role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
   /../beta/reports/servicePrincipalSignInActivities:
     get:
       operationId: listServicePrincipalSignInActivities
       summary: List service principals' last sign-ins (Graph beta)
-      description: The beta endpoint, as v1.0 doesn't have it yet. Needs AuditLog.Read.All, and Entra ID P1 or P2 in the tenant.
+      description: The beta endpoint, as v1.0 doesn't have it yet (checked 2026-12-29). Needs AuditLog.Read.All, and Entra ID P1 or P2 in the tenant.
       tags: [Enterprise Apps]
       parameters: [{ $ref: "#/components/parameters/filter" }]
       responses:

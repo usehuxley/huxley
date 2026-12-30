@@ -361,7 +361,7 @@ pub async fn provision(
     };
     if let Some(budget) = p.monthly_token_budget {
         sqlx::query(
-            "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, stop_at_budget, updated_by) \
+            "INSERT INTO ai_budgets (connection_id, org_id, token_budget, stop_at_budget, updated_by) \
              VALUES ($1, $2, $3, true, $4)",
         )
         .bind(connection.id)

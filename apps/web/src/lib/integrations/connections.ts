@@ -49,6 +49,23 @@ export const HTTP_OVER_TUNNEL_SETTING = 'allow_http_over_tunnel';
 /** The connection's route setting (ADR-151, ADR-162). */
 export const VIA_SETTING = 'via';
 
+/** A connection's own CA bundle, PEM (ADR-143 databases, sc-418 GraphQL APIs). */
+export const TLS_CA_SETTING = 'tls_ca';
+
+/** A GraphQL connection trusts only its own CA, not the platform's roots too (sc-418). */
+export const TLS_CA_ONLY_SETTING = 'tls_ca_only';
+
+/** Whether a connection has its own CA bundle: shown as a badge. */
+export function customCa(settings: Record<string, unknown> | null | undefined): boolean {
+	const pem = settings?.[TLS_CA_SETTING];
+	return typeof pem === 'string' && certificateCount(pem) > 0;
+}
+
+/** How many PEM certificates a bundle has. */
+export function certificateCount(pem: string | null | undefined): number {
+	return pem ? (pem.match(/-----BEGIN CERTIFICATE-----/g) ?? []).length : 0;
+}
+
 /** Whether a routed connection turns `setting` on. */
 function routedWith(settings: Record<string, unknown> | null | undefined, setting: string) {
 	if (!settings || typeof settings.via !== 'string' || !settings.via) return false;
@@ -115,6 +132,17 @@ export const GRAPHQL_ROUTE_FIELDS: ConnectionField[] = [
 		label: 'HTTP Over Tunnel',
 		secret: false,
 		hint: 'Optional: true lets a routed connection use http or ws, for a lab or legacy server. A compromised device on the path could then read the credentials'
+	},
+	{
+		name: TLS_CA_SETTING,
+		label: 'CA Certificate',
+		secret: false,
+		hint: "Optional PEM, for a server whose certificate is from your or the client's own CA. Trusted beside the public roots, direct or through an agent"
+	},
+	{
+		name: TLS_CA_ONLY_SETTING,
+		label: 'Trust Only This CA',
+		secret: false
 	}
 ];
 
@@ -127,8 +155,8 @@ export const DATABASE_TLS_FIELDS: ConnectionField[] = [
 		hint: 'Optional: verify, require or disable; overrides the database'
 	},
 	{
-		name: 'tls_ca',
-		label: 'CA certificate',
+		name: TLS_CA_SETTING,
+		label: 'CA Certificate',
 		secret: false,
 		hint: 'Optional PEM, for a server with its own CA'
 	},

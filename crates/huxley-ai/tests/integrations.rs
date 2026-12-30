@@ -324,7 +324,7 @@ async fn budgets_are_per_connection() {
     let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     sqlx::query(
-        "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, stop_at_budget) \
+        "INSERT INTO ai_budgets (connection_id, org_id, token_budget, stop_at_budget) \
          VALUES ($1, $2, 60, true)",
     )
     .bind(s.msp_connection)
@@ -397,7 +397,7 @@ async fn budgets_can_alert_without_stopping() {
     let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     sqlx::query(
-        "INSERT INTO ai_budgets (connection_id, org_id, monthly_token_budget, alert_percents, alert_exceeded) \
+        "INSERT INTO ai_budgets (connection_id, org_id, token_budget, alert_percents, alert_exceeded) \
          VALUES ($1, $2, 120, '{75}', true)",
     )
     .bind(s.msp_connection)
@@ -1426,4 +1426,103 @@ async fn bedrock_api_keys_assumed_roles_and_the_servers_role() {
     }
     // No long-lived secret travelled.
     assert!(!format!("{seen:?}").contains("long/lived"));
+}
+
+/// A call logged at `at` through `connection`, of `tokens` tokens.
+async fn logged_call(
+    pools: &TestPools,
+    org: Uuid,
+    connection: Uuid,
+    tokens: i64,
+    at: time::OffsetDateTime,
+) {
+    sqlx::query(
+        "INSERT INTO ai_calls (id, org_id, connection_id, feature, model, input_tokens, outcome, created_at) \
+         VALUES ($1, $2, $3, 'test', 'm', $4, 'ok', $5)",
+    )
+    .bind(huxley_core::new_id())
+    .bind(org)
+    .bind(connection)
+    .bind(tokens)
+    .bind(at)
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn daily_budgets_start_over_at_the_organizations_midnight() {
+    use huxley_ai::budget::{Period, window};
+    let Some(pools) = pools().await else { return };
+    let s = setup(&pools).await;
+    let ai = Ai::new(pools.app.clone(), s.crypto.clone(), reqwest::Client::new());
+    // UTC+14: the organization's day is rarely UTC's.
+    let zone = "Pacific/Kiritimati";
+    sqlx::query(
+        "INSERT INTO org_settings (org_id, key, value) VALUES ($1, 'general.timezone', $2)",
+    )
+    .bind(s.msp)
+    .bind(json!(zone))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query(
+        "INSERT INTO ai_budgets (connection_id, org_id, token_budget, period, stop_at_budget) \
+         VALUES ($1, $2, 60, 'day', true)",
+    )
+    .bind(s.msp_connection)
+    .bind(s.msp)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let today = window(
+        Period::Day,
+        &jiff::tz::TimeZone::get(zone).unwrap(),
+        time::OffsetDateTime::now_utc(),
+    )
+    .unwrap();
+    // A big call just before the organization's midnight is yesterday's.
+    logged_call(
+        &pools,
+        s.msp,
+        s.msp_connection,
+        1000,
+        today.starts - time::Duration::seconds(1),
+    )
+    .await;
+    let anthropic = choice("anthropic", None, None);
+    ai.complete_with(s.msp, PURPOSE, &anthropic, &request("one"))
+        .await
+        .unwrap();
+    // One just after it counts today: 50 + 20 is over 60.
+    logged_call(
+        &pools,
+        s.msp,
+        s.msp_connection,
+        20,
+        today.starts + time::Duration::seconds(1),
+    )
+    .await;
+    let over = ai
+        .complete_with(s.msp, PURPOSE, &anthropic, &request("two"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        over,
+        AiError::OverBudget {
+            used: 70,
+            budget: 60
+        }
+    );
+    // The alerts are today's, dated by the organization's day.
+    let dated: Vec<(String, String)> = sqlx::query_as(
+        "SELECT period, period_start::text FROM ai_budget_alerts WHERE connection_id = $1 LIMIT 1",
+    )
+    .bind(s.msp_connection)
+    .fetch_all(&pools.owner)
+    .await
+    .unwrap();
+    assert_eq!(dated, [("day".to_owned(), today.first_day.to_string())]);
 }

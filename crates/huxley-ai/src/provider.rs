@@ -123,7 +123,7 @@ pub enum AiError {
         "no embeddings model is chosen for this organization (or above it): choose one in Settings → AI"
     )]
     NoEmbeddings,
-    #[error("the AI provider's monthly budget is used up ({used} of {budget} tokens)")]
+    #[error("the AI provider's budget for this period is used up ({used} of {budget} tokens)")]
     OverBudget { used: i64, budget: i64 },
     /// An AI model choice that can't be used: an unknown integration, no
     /// connection, no model (ADR-140).

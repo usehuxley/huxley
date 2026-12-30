@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState, Field, Input } from '@usehuxley/ui';
+	import { Badge, Button, Card, EmptyState, Field, Input, Select } from '@usehuxley/ui';
 	import { Sparkles } from '@lucide/svelte';
 	import ChoiceCard from '#lib/ai/ChoiceCard.svelte';
 	import type { PageProps } from './$types';
@@ -13,8 +13,15 @@
 	const when = (v: string) => new Date(v).toLocaleString();
 	const tone = (outcome: string) =>
 		outcome === 'ok' ? 'success' : outcome === 'refused' ? 'warning' : 'danger';
-	const percentUsed = (b: { usedThisMonth: number; monthlyTokenBudget?: number | null }) =>
-		b.monthlyTokenBudget ? Math.floor((b.usedThisMonth * 100) / b.monthlyTokenBudget) : 0;
+	const percentUsed = (b: { usedThisPeriod: number; tokenBudget?: number | null }) =>
+		b.tokenBudget ? Math.floor((b.usedThisPeriod * 100) / b.tokenBudget) : 0;
+	const thisPeriod = (p: string) =>
+		p === 'day' ? 'today' : p === 'week' ? 'this week' : 'this month';
+	const periods = [
+		{ value: 'day', label: 'Day' },
+		{ value: 'week', label: 'Week (From Monday)' },
+		{ value: 'month', label: 'Calendar Month' }
+	];
 	const levelLabel = (level: string) => (level === 'exceeded' ? 'exceeded' : `${level}%`);
 	let defaultHere = $derived(data.settings.workflowDefault);
 	let noProviders = $derived(
@@ -105,9 +112,10 @@
 
 	<Card title="Budgets">
 		<p class="mb-3 text-sm text-fg-muted">
-			Tokens a connection may use each calendar month (UTC), counting every organization that calls
-			through it. People who manage AI here are told when use reaches each alert level, and when it
-			goes over the budget. A budget only stops calls when Stop at Budget is on.
+			Tokens a connection may use each day, week (from Monday) or calendar month, in this
+			organization's time zone, counting every organization that calls through it. People who manage
+			AI here are told when use reaches each alert level, and when it goes over the budget. A budget
+			only stops calls when Stop at Budget is on.
 		</p>
 		{#if data.budgets.length === 0}
 			<p class="text-sm text-fg-muted">No AI provider connections here.</p>
@@ -119,14 +127,14 @@
 							<span class="font-medium">{b.integrationName}</span>
 							<span class="text-fg-muted">· {b.connectionName}</span>
 							{#if b.shared}<Badge tone="neutral">Shared</Badge>{/if}
-							{#if b.monthlyTokenBudget && b.usedThisMonth > b.monthlyTokenBudget}
+							{#if b.tokenBudget && b.usedThisPeriod > b.tokenBudget}
 								<Badge tone="danger">Over Budget</Badge>
 							{/if}
 							<span class="block text-xs text-fg-muted">
-								{b.usedThisMonth.toLocaleString()} tokens this month{b.monthlyTokenBudget
-									? ` of ${b.monthlyTokenBudget.toLocaleString()} (${percentUsed(b)}%)`
-									: ''}{b.alertedThisMonth.length
-									? ` · alerted: ${b.alertedThisMonth.map(levelLabel).join(', ')}`
+								{b.usedThisPeriod.toLocaleString()} tokens {thisPeriod(b.period)}{b.tokenBudget
+									? ` of ${b.tokenBudget.toLocaleString()} (${percentUsed(b)}%)`
+									: ''}{b.alertedThisPeriod.length
+									? ` · alerted: ${b.alertedThisPeriod.map(levelLabel).join(', ')}`
 									: ''}
 							</span>
 						</span>
@@ -138,13 +146,21 @@
 							aria-label="Budget for {b.integrationName} · {b.connectionName}"
 						>
 							<input type="hidden" name="connectionId" value={b.connectionId} />
-							<Field label="Monthly Tokens" for="budget-{b.connectionId}" hint="Empty: no budget">
+							<Field label="Tokens" for="budget-{b.connectionId}" hint="Empty: no budget">
 								<Input
 									id="budget-{b.connectionId}"
 									name="budget"
 									type="number"
 									min="1"
-									value={b.monthlyTokenBudget ?? ''}
+									value={b.tokenBudget ?? ''}
+								/>
+							</Field>
+							<Field label="Per" for="period-{b.connectionId}">
+								<Select
+									id="period-{b.connectionId}"
+									name="period"
+									value={b.period}
+									options={periods}
 								/>
 							</Field>
 							<Field
