@@ -231,6 +231,13 @@ jobs:
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-fuzz
+      # The fuzz crate is a workspace of its own with its own Cargo.lock, so
+      # a workspace dependency change can leave it behind. cargo-fuzz has no
+      # --locked flag: fail here instead (fix with a plain `cargo metadata`
+      # in crates/huxley-agent/fuzz, which updates only what's needed).
+      - name: Check the fuzz Cargo.lock is up to date
+        working-directory: crates/huxley-agent/fuzz
+        run: cargo +nightly-2026-12-30 metadata --locked --format-version 1 > /dev/null
       - name: Fuzz snmp_response
         working-directory: crates/huxley-agent
         run: |
