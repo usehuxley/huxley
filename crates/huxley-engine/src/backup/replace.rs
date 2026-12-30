@@ -167,21 +167,35 @@ pub async fn replace_instance(
 /// Where a replaced database is announced (sc-428).
 pub const REPLACED_CHANNEL: &str = "huxley_database_replaced";
 
-/// Which tables the database has: the OID of `instance_setup`, new each
-/// time the schema is made again (as [`replace_instance`] does). `None`
-/// while there's no such table.
-async fn generation(pool: &PgPool) -> Result<Option<i64>, sqlx::Error> {
-    sqlx::query_scalar("SELECT to_regclass('public.instance_setup')::oid::int8")
-        .fetch_one(pool)
-        .await
+/// How often a process looks for a restore it may not have heard of
+/// (sc-436): one cheap query.
+pub const REPLACED_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Records that this database was replaced (sc-436): a row in
+/// `database_replacements` for the OID of `public.instance_setup`, new
+/// each time the schema is made again (as [`replace_instance`] does). Only
+/// the database owner can write one, so a process can trust it where it
+/// can't trust a `NOTIFY`, and it outlasts a process that wasn't listening.
+pub async fn mark_replaced(owner: &PgPool) -> Result<(), String> {
+    sqlx::query(
+        "INSERT INTO database_replacements (instance_setup_oid) \
+         SELECT to_regclass('public.instance_setup')::oid::int8 \
+         ON CONFLICT (instance_setup_oid) DO UPDATE SET replaced_at = clock_timestamp()",
+    )
+    .execute(owner)
+    .await
+    .map(|_| ())
+    .map_err(|e| format!("recording the restore: {e}"))
 }
 
 /// Tells every Huxley process on this database that it was replaced: each
 /// stops, to be started again by its supervisor (sc-428). Their connection
 /// pools cached statements for the tables that were dropped, and much of
 /// what they read at startup (settings, keys, mailers, certificates) was
-/// the new instance's.
+/// the new instance's. [`mark_replaced`] first, for a process that misses
+/// the `NOTIFY` (sc-436).
 pub async fn announce_replaced(owner: &PgPool) -> Result<(), String> {
+    mark_replaced(owner).await?;
     sqlx::query("SELECT pg_notify($1, '')")
         .bind(REPLACED_CHANNEL)
         .execute(owner)
@@ -190,18 +204,47 @@ pub async fn announce_replaced(owner: &PgPool) -> Result<(), String> {
         .map_err(|e| format!("announcing the restore: {e}"))
 }
 
-/// Waits until this process's database is replaced under it (announced,
-/// and its tables are new since this started: anyone may `NOTIFY`, nobody
-/// but the owner can remake the tables), then returns `true`; or until
-/// `stop`, then `false`. `pool` must reach PostgreSQL directly: LISTEN
-/// needs a session of its own.
+/// Whether the database was replaced since `since` (the database's clock):
+/// [`mark_replaced`] recorded the tables it has now, after that. A row a
+/// backup brought along names tables that are gone, so it doesn't count.
+async fn replaced_since(pool: &PgPool, since: time::OffsetDateTime) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM database_replacements \
+          WHERE instance_setup_oid = to_regclass('public.instance_setup')::oid::int8 \
+            AND replaced_at > $1)",
+    )
+    .bind(since)
+    .fetch_one(pool)
+    .await
+}
+
+/// Waits until this process's database is replaced under it, then returns
+/// `true`; or until `stop`, then `false`. See
+/// [`watch_for_replacement_every`]; this checks every
+/// [`REPLACED_CHECK_EVERY`].
 pub async fn watch_for_replacement(pool: &PgPool, stop: &CancellationToken) -> bool {
+    watch_for_replacement_every(pool, stop, REPLACED_CHECK_EVERY).await
+}
+
+/// Waits until this process's database is replaced under it, then returns
+/// `true`; or until `stop`, then `false`. Replaced means [`mark_replaced`]
+/// recorded it after this started: checked when a `NOTIFY` on
+/// [`REPLACED_CHANNEL`] comes (anyone may send one, so it only says when to
+/// look), whenever the LISTEN connection comes back after it was lost
+/// (a `NOTIFY` sent meanwhile is gone), and every `every` besides (sc-436).
+/// `pool` must reach PostgreSQL directly: LISTEN needs a session of its
+/// own.
+pub async fn watch_for_replacement_every(
+    pool: &PgPool,
+    stop: &CancellationToken,
+    every: std::time::Duration,
+) -> bool {
     let pause = std::time::Duration::from_secs(5);
-    let started = loop {
-        match generation(pool).await {
-            Ok(g) => break g,
+    let started: time::OffsetDateTime = loop {
+        match sqlx::query_scalar("SELECT now()").fetch_one(pool).await {
+            Ok(at) => break at,
             Err(e) => {
-                tracing::debug!(error = %e, "can't read the database's tables yet");
+                tracing::debug!(error = %e, "can't reach the database yet");
                 tokio::select! {
                     () = stop.cancelled() => return false,
                     () = tokio::time::sleep(pause) => {}
@@ -209,42 +252,80 @@ pub async fn watch_for_replacement(pool: &PgPool, stop: &CancellationToken) -> b
             }
         }
     };
-    while !stop.is_cancelled() {
-        let mut listener = match PgListener::connect_with(pool).await {
-            Ok(listener) => listener,
-            Err(e) => {
-                tracing::warn!(error = %e, "the restore listener can't connect");
-                tokio::select! {
-                    () = stop.cancelled() => return false,
-                    () = tokio::time::sleep(pause) => continue,
-                }
+    let check = |why: &'static str| async move {
+        match replaced_since(pool, started).await {
+            Ok(true) => {
+                tracing::info!(why, "the database was replaced");
+                true
             }
-        };
-        if let Err(e) = listener.listen(REPLACED_CHANNEL).await {
-            tracing::warn!(error = %e, "LISTEN failed");
-            tokio::select! {
-                () = stop.cancelled() => return false,
-                () = tokio::time::sleep(pause) => continue,
+            Ok(false) => false,
+            // Mid-restore the tables come and go: look again later.
+            Err(e) => {
+                tracing::debug!(error = %e, why, "can't check whether the database was replaced");
+                false
             }
         }
+    };
+    let listening = async {
         loop {
-            tokio::select! {
-                () = stop.cancelled() => return false,
-                received = listener.recv() => match received {
-                    Ok(_) => match generation(pool).await {
-                        Ok(now) if now != started => return true,
-                        Ok(_) => tracing::warn!(
-                            "told the database was replaced, but its tables are the ones it had: ignored"
-                        ),
-                        Err(e) => tracing::warn!(error = %e, "checking the database after a restore"),
-                    },
+            let mut listener = match PgListener::connect_with(pool).await {
+                Ok(listener) => listener,
+                Err(e) => {
+                    tracing::warn!(error = %e, "the restore listener can't connect");
+                    tokio::time::sleep(pause).await;
+                    continue;
+                }
+            };
+            listener.eager_reconnect(true);
+            if let Err(e) = listener.listen(REPLACED_CHANNEL).await {
+                tracing::warn!(error = %e, "LISTEN failed");
+                tokio::time::sleep(pause).await;
+                continue;
+            }
+            // Listening (again): anything announced before now is missed.
+            if check("listening").await {
+                return;
+            }
+            loop {
+                match listener.try_recv().await {
+                    Ok(Some(_)) => {
+                        if check("notified").await {
+                            return;
+                        }
+                        tracing::warn!(
+                            "told the database was replaced, but no restore is recorded since this started: ignored"
+                        );
+                    }
+                    // Lost and connected again (LISTEN too).
+                    Ok(None) => {
+                        tracing::warn!("the restore listener reconnected");
+                        if check("reconnected").await {
+                            return;
+                        }
+                    }
                     Err(e) => {
                         tracing::warn!(error = %e, "the restore listener disconnected");
+                        tokio::time::sleep(pause).await;
                         break;
                     }
                 }
             }
         }
+    };
+    let polling = async {
+        let mut tick = tokio::time::interval(every);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            if check("timer").await {
+                return;
+            }
+        }
+    };
+    tokio::select! {
+        () = stop.cancelled() => false,
+        () = listening => true,
+        () = polling => true,
     }
-    false
 }

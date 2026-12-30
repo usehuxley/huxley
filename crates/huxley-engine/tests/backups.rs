@@ -1204,8 +1204,8 @@ async fn test_restores_say_when_the_login_cant_create_databases() {
 }
 
 /// sc-428: after the setup wizard's restore, every process hears that the
-/// database was replaced, but only when its tables really are new: anyone
-/// can NOTIFY.
+/// database was replaced, but only when the owner recorded it: anyone can
+/// NOTIFY.
 #[tokio::test]
 async fn processes_hear_when_the_database_is_replaced() {
     if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
@@ -1214,27 +1214,32 @@ async fn processes_hear_when_the_database_is_replaced() {
     let Some(source) = isolated("backup_replaced").await else {
         return;
     };
-    let owner = source.pools.owner.clone();
+    let (owner, app) = (source.pools.owner.clone(), source.pools.app.clone());
     let stop = tokio_util::sync::CancellationToken::new();
+    // Checking rarely: only the NOTIFY can be heard in time.
+    let hour = std::time::Duration::from_secs(3600);
     let watching = tokio::spawn({
-        let (owner, stop) = (owner.clone(), stop.clone());
-        async move { backup::replace::watch_for_replacement(&owner, &stop).await }
+        let (app, stop) = (app.clone(), stop.clone());
+        async move { backup::replace::watch_for_replacement_every(&app, &stop, hour).await }
     });
     let wait = || tokio::time::sleep(std::time::Duration::from_millis(500));
     wait().await;
-    // Announced, but the tables are the ones it started with: ignored.
-    backup::replace::announce_replaced(&owner).await.unwrap();
+    // Anyone's NOTIFY, with no restore recorded: ignored.
+    sqlx::query("SELECT pg_notify($1, '')")
+        .bind(backup::replace::REPLACED_CHANNEL)
+        .execute(&app)
+        .await
+        .unwrap();
     wait().await;
     assert!(!watching.is_finished());
+    // Nor can the app record one.
+    let denied = sqlx::query("INSERT INTO database_replacements VALUES (1)")
+        .execute(&app)
+        .await;
+    assert!(denied.is_err());
 
     // The tables made again, as the wizard's restore does, and announced.
-    sqlx::raw_sql(
-        "ALTER TABLE instance_setup RENAME TO instance_setup_before; \
-         CREATE TABLE instance_setup (LIKE instance_setup_before INCLUDING ALL)",
-    )
-    .execute(&owner)
-    .await
-    .unwrap();
+    remake_instance_setup(&owner).await;
     backup::replace::announce_replaced(&owner).await.unwrap();
     let heard = tokio::time::timeout(std::time::Duration::from_secs(10), watching)
         .await
@@ -1242,12 +1247,105 @@ async fn processes_hear_when_the_database_is_replaced() {
         .unwrap();
     assert!(heard);
 
-    // Stopping ends the watch, and says it wasn't replaced.
-    let stopped = tokio::spawn({
-        let (owner, stop) = (owner.clone(), stop.clone());
-        async move { backup::replace::watch_for_replacement(&owner, &stop).await }
+    // A process started after the restore isn't told of it again.
+    let later = tokio::spawn({
+        let (app, stop) = (app.clone(), stop.clone());
+        async move { backup::replace::watch_for_replacement_every(&app, &stop, hour).await }
     });
     wait().await;
+    sqlx::query("SELECT pg_notify($1, '')")
+        .bind(backup::replace::REPLACED_CHANNEL)
+        .execute(&app)
+        .await
+        .unwrap();
+    wait().await;
+    assert!(!later.is_finished());
+    // Stopping ends the watch, and says it wasn't replaced.
     stop.cancel();
-    assert!(!stopped.await.unwrap());
+    assert!(!later.await.unwrap());
+}
+
+/// Makes `instance_setup` again, so its OID is new, as the wizard's restore
+/// does.
+async fn remake_instance_setup(owner: &PgPool) {
+    let unique = Uuid::new_v4().simple().to_string();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE instance_setup RENAME TO instance_setup_{unique}; \
+         CREATE TABLE instance_setup (LIKE instance_setup_{unique} INCLUDING ALL)"
+    )))
+    .execute(owner)
+    .await
+    .unwrap();
+}
+
+/// sc-436: a process that missed the NOTIFY (its LISTEN connection was
+/// down) still notices the restore: when it listens again, and on its
+/// timer.
+#[tokio::test]
+async fn processes_notice_a_restore_they_did_not_hear() {
+    if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
+        return;
+    }
+    let Some(source) = isolated("backup_missed").await else {
+        return;
+    };
+    let (owner, app) = (source.pools.owner.clone(), source.pools.app.clone());
+    let stop = tokio_util::sync::CancellationToken::new();
+    let wait = || tokio::time::sleep(std::time::Duration::from_millis(500));
+    let in_time = std::time::Duration::from_secs(15);
+
+    // On the timer: recorded, never announced.
+    let polling = tokio::spawn({
+        let (app, stop) = (app.clone(), stop.clone());
+        async move {
+            backup::replace::watch_for_replacement_every(
+                &app,
+                &stop,
+                std::time::Duration::from_millis(300),
+            )
+            .await
+        }
+    });
+    wait().await;
+    assert!(!polling.is_finished());
+    remake_instance_setup(&owner).await;
+    backup::replace::mark_replaced(&owner).await.unwrap();
+    let noticed = tokio::time::timeout(in_time, polling)
+        .await
+        .expect("noticed in time")
+        .unwrap();
+    assert!(noticed);
+
+    // When the LISTEN connection comes back: checking rarely, recorded and
+    // never announced, then the connection is cut.
+    let listening = tokio::spawn({
+        let (app, stop) = (app.clone(), stop.clone());
+        async move {
+            backup::replace::watch_for_replacement_every(
+                &app,
+                &stop,
+                std::time::Duration::from_secs(3600),
+            )
+            .await
+        }
+    });
+    wait().await;
+    remake_instance_setup(&owner).await;
+    backup::replace::mark_replaced(&owner).await.unwrap();
+    wait().await;
+    assert!(!listening.is_finished());
+    let cut: Vec<bool> = sqlx::query_scalar(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+          WHERE datname = current_database() AND query ILIKE 'LISTEN %'",
+    )
+    .fetch_all(&owner)
+    .await
+    .unwrap();
+    assert!(!cut.is_empty(), "the LISTEN connection is found");
+    let noticed = tokio::time::timeout(in_time, listening)
+        .await
+        .expect("noticed in time")
+        .unwrap();
+    assert!(noticed);
+    stop.cancel();
 }

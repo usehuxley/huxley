@@ -155,6 +155,7 @@ export default defineConfig({
 					{ text: 'Operations', link: '/operations' },
 					{ text: 'Backup and restore', link: '/backup' },
 					{ text: 'Kubernetes', link: '/kubernetes' },
+					{ text: 'Plain host (systemd)', link: '/systemd' },
 					{ text: 'Cloud templates', link: '/cloud' },
 					{ text: 'Observability', link: '/observability' },
 					{ text: 'Performance and sizing', link: `${REPO}/blob/main/docs/performance.md` },

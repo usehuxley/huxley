@@ -1,0 +1,73 @@
+# The Huxley server on a plain host: `huxley serve`, all roles in one
+# process. See docs/systemd.md for installing it.
+#
+# Settings go in /etc/huxley/huxley.env (HUXLEY_* variables, see
+# docs/configuration.md). The database URL and the key-encryption key are
+# files only root reads: systemd hands them to the service as credentials.
+
+[Unit]
+Description=Huxley server
+Documentation=https://github.com/usehuxley/huxley/blob/main/docs/systemd.md
+Wants=network-online.target
+After=network-online.target postgresql.service
+# Restarted at most 10 times in 5 minutes, then left stopped.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=huxley
+Group=huxley
+EnvironmentFile=/etc/huxley/huxley.env
+LoadCredential=db_url:/etc/huxley/db_url
+LoadCredential=kek:/etc/huxley/kek
+Environment=HUXLEY_DATABASE__URL_FILE=%d/db_url
+Environment=HUXLEY_CRYPTO__KEK_FILE=%d/kek
+# File storage in /var/lib/huxley/objects, unless huxley.env points
+# HUXLEY_STORAGE__URL at a bucket.
+StateDirectory=huxley huxley/objects
+Environment=HUXLEY_STORAGE__URL=/var/lib/huxley/objects
+WorkingDirectory=/var/lib/huxley
+ExecStartPre=/usr/local/bin/huxley migrate
+ExecStart=/usr/local/bin/huxley serve --roles all
+
+# A failure, and exit status 75 after Restore From Backup in the setup
+# wizard (the database was replaced: every process starts again), restart
+# it. A stop (systemctl stop) doesn't.
+Restart=on-failure
+RestartSec=5s
+# Graceful shutdown: running steps are given time to finish.
+TimeoutStopSec=60s
+
+# Hardening. Huxley needs only the network and its state directory; it
+# starts no programs.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+# Files in a folder outside /var/lib/huxley (HUXLEY_STORAGE__URL=/srv/...)
+# need it writable: add a drop-in (systemctl edit huxley) with
+#   [Service]
+#   ReadWritePaths=/srv/huxley-objects
+
+[Install]
+WantedBy=multi-user.target
