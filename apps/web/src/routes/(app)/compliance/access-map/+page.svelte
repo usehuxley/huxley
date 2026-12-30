@@ -207,7 +207,7 @@
 						title="Whole Map"
 						description={shown.length > GRAPH_LIMIT
 							? `The ${GRAPH_LIMIT} highest-scoring of ${shown.length} nodes. Filter by kind or search to see others.`
-							: 'Each node in the column of its distance from one nothing reaches, coloured by its score.'}
+							: 'Each node in the column of its distance from one nothing reaches, its border showing its score.'}
 					>
 						{#if shown.length === 0}
 							<EmptyState title="No nodes match" description="Change the filters." />

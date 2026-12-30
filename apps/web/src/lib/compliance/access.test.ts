@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { layoutMap, providerFacts } from './access';
+import {
+	COLUMN_GAP,
+	NODE_WIDTH,
+	edgeGeometry,
+	edgeShifts,
+	layoutMap,
+	orderColumns,
+	providerFacts
+} from './access';
 
 const score = { value: 0, band: 'low' as const, factors: [] };
 const node = (id: string) => ({
@@ -26,8 +34,8 @@ describe('layoutMap', () => {
 		);
 		const x = Object.fromEntries(laid.nodes.map((n) => [n.node.id, n.position.x]));
 		expect(x.a).toBe(0);
-		expect(x.b).toBe(280);
-		expect(x.c).toBe(280);
+		expect(x.b).toBe(NODE_WIDTH + COLUMN_GAP);
+		expect(x.c).toBe(NODE_WIDTH + COLUMN_GAP);
 		// Unconnected: a root of its own.
 		expect(x.d).toBe(0);
 		expect(laid.edges).toHaveLength(3);
@@ -42,7 +50,7 @@ describe('layoutMap', () => {
 		);
 		expect(laid.nodes.map((n) => n.node.id)).toEqual(['a', 'b']);
 		expect(laid.nodes[0].position.x).toBe(0);
-		expect(laid.nodes[1].position.x).toBe(280);
+		expect(laid.nodes[1].position.x).toBe(NODE_WIDTH + COLUMN_GAP);
 		// The edge to the node left out isn't drawn.
 		expect(laid.edges.map((e) => e.id)).toEqual(['a-b', 'b-a']);
 		expect(laid.hidden).toBe(1);
@@ -108,5 +116,78 @@ describe('providerFacts', () => {
 			'Roles over part of the tenant',
 			'User Administrator (/administrativeUnits/au1)'
 		]);
+	});
+});
+
+describe('orderColumns', () => {
+	it('reorders a column to uncross its edges', () => {
+		const columns = new Map([
+			[0, ['a', 'b']],
+			[1, ['y', 'x']]
+		]);
+		orderColumns(columns, [
+			['a', 'x'],
+			['b', 'y']
+		]);
+		expect(columns.get(0)).toEqual(['a', 'b']);
+		expect(columns.get(1)).toEqual(['x', 'y']);
+	});
+
+	it('keeps the given order where nothing says otherwise', () => {
+		const columns = new Map([[0, ['c', 'a', 'b']]]);
+		orderColumns(columns, []);
+		expect(columns.get(0)).toEqual(['c', 'a', 'b']);
+	});
+});
+
+describe('edgeGeometry', () => {
+	it('labels an edge between neighbouring columns halfway, in the gap', () => {
+		const g = edgeGeometry(NODE_WIDTH, 0, NODE_WIDTH + COLUMN_GAP, 88);
+		expect(g.reversed).toBe(false);
+		expect(g.labelX).toBe(NODE_WIDTH + COLUMN_GAP / 2);
+		expect(g.labelY).toBe(44);
+	});
+
+	it('labels an edge that skips columns in the first gap, not on a column', () => {
+		const sx = NODE_WIDTH;
+		const tx = NODE_WIDTH * 2 + COLUMN_GAP * 2;
+		const g = edgeGeometry(sx, 0, tx, 176);
+		expect(g.labelX).toBeCloseTo(sx + COLUMN_GAP / 2, 0);
+		expect(g.labelY).toBeGreaterThanOrEqual(0);
+		expect(g.labelY).toBeLessThan(88);
+	});
+
+	it('draws an edge to the left from its target, the arrow at the start', () => {
+		// Source in the second column, target in the first.
+		const sx = NODE_WIDTH * 2 + COLUMN_GAP;
+		const tx = 0;
+		const g = edgeGeometry(sx, 0, tx, 0);
+		expect(g.reversed).toBe(true);
+		expect(g.path.startsWith(`M ${NODE_WIDTH} 0`)).toBe(true);
+		expect(g.labelX).toBe(NODE_WIDTH + COLUMN_GAP / 2);
+	});
+
+	it('loops an edge within a column out beside it', () => {
+		const g = edgeGeometry(NODE_WIDTH, 0, 0, 88);
+		expect(g.reversed).toBe(true);
+		expect(g.labelX).toBeGreaterThan(NODE_WIDTH + 60);
+	});
+
+	it('moves both ends by the shift', () => {
+		const g = edgeGeometry(NODE_WIDTH, 0, NODE_WIDTH + COLUMN_GAP, 0, 11);
+		expect(g.labelY).toBe(11);
+	});
+});
+
+describe('edgeShifts', () => {
+	it('spreads edges between the same two nodes, either way round', () => {
+		const s = edgeShifts([
+			{ id: '1', from: 'a', to: 'b' },
+			{ id: '2', from: 'b', to: 'a' },
+			{ id: '3', from: 'a', to: 'c' }
+		]);
+		expect(s.get('1')).toBe(-11);
+		expect(s.get('2')).toBe(11);
+		expect(s.get('3')).toBe(0);
 	});
 });
