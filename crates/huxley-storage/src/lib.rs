@@ -95,6 +95,18 @@ impl From<object_store::Error> for StorageError {
 
 pub type StorageResult<T> = Result<T, StorageError>;
 
+/// An object, as listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredFile {
+    /// Relative to the configured prefix.
+    pub key: String,
+    pub size: u64,
+    /// When it was last written, in milliseconds since 1970.
+    pub modified_ms: i64,
+    /// The store's entity tag, when it has one.
+    pub etag: Option<String>,
+}
+
 /// Puts, gets, and deletes objects. Cheap to clone.
 #[derive(Clone)]
 pub struct Storage {
@@ -282,12 +294,13 @@ impl Storage {
         &self.description
     }
 
-    /// Every object's key (relative to the prefix) and size. For backups.
-    pub async fn list_files(&self) -> StorageResult<Vec<(String, u64)>> {
+    /// Every object's key (relative to the prefix), size, last change and
+    /// entity tag, sorted by key. For backups.
+    pub async fn list_files(&self) -> StorageResult<Vec<StoredFile>> {
         use futures_util::TryStreamExt as _;
         let prefix = (!self.prefix.as_ref().is_empty()).then_some(&self.prefix);
         let objects: Vec<object_store::ObjectMeta> = self.store.list(prefix).try_collect().await?;
-        let mut out: Vec<(String, u64)> = objects
+        let mut out: Vec<StoredFile> = objects
             .into_iter()
             .filter_map(|o| {
                 let parts: Vec<String> = o
@@ -295,10 +308,15 @@ impl Storage {
                     .prefix_match(&self.prefix)?
                     .map(|p| p.as_ref().to_owned())
                     .collect();
-                Some((parts.join("/"), o.size))
+                Some(StoredFile {
+                    key: parts.join("/"),
+                    size: o.size,
+                    modified_ms: o.last_modified.timestamp_millis(),
+                    etag: o.e_tag,
+                })
             })
             .collect();
-        out.sort();
+        out.sort_by(|a, b| a.key.cmp(&b.key));
         Ok(out)
     }
 

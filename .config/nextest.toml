@@ -5,3 +5,13 @@ failure-output = "immediate-final"
 
 [profile.ci.junit]
 path = "junit.xml"
+
+# Backup restores (sc-328) each load every table in one transaction: two
+# at once, in separate test processes, run out of PostgreSQL's shared lock
+# table. One at a time.
+[test-groups]
+backup-restores = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'package(huxley-engine) & binary(backups)'
+test-group = 'backup-restores'

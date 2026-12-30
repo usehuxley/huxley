@@ -23775,22 +23775,57 @@ export interface components {
 			id: string;
 			name: string;
 		};
+		/**
+		 * @description One place backups go: a storage integration (ADR-142) of the root
+		 *     organization, one of its own connections, a bucket and a folder.
+		 */
+		BackupDestinationSetting: {
+			/** @description The bucket or container; none: the integration's default. */
+			bucket?: string | null;
+			/** Format: uuid */
+			connectionId: string;
+			/**
+			 * Format: uuid
+			 * @description Set once saved.
+			 */
+			id?: string | null;
+			/** Format: uuid */
+			integrationId: string;
+			/** @description Key prefix, such as `huxley-backups/`. */
+			prefix?: string;
+		};
 		/** @description A backup, queued, running or finished. */
 		BackupRun: {
+			/** @description The first destination's bucket and key. */
 			bucket?: string | null;
 			error?: string | null;
 			/** Format: int64 */
 			fileBytes?: number | null;
-			/** Format: int32 */
+			/** @description The backup's file name, the same at every destination. */
+			fileName?: string | null;
+			/**
+			 * Format: int32
+			 * @description Files in this backup.
+			 */
 			files?: number | null;
+			/**
+			 * Format: int32
+			 * @description Files unchanged since an earlier backup, which holds them.
+			 */
+			filesUnchanged?: number | null;
 			/** Format: date-time */
 			finishedAt?: string | null;
 			/** Format: uuid */
 			id: string;
+			/**
+			 * @description `full` (every stored file) or `incremental` (the files changed since
+			 *     the backup before), once it's started.
+			 */
+			kind?: string | null;
 			objectKey?: string | null;
 			/**
 			 * Format: int32
-			 * @description Old backups deleted after this one.
+			 * @description Old backups deleted after this one, at every destination.
 			 */
 			pruned?: number | null;
 			/** Format: date-time */
@@ -23801,7 +23836,7 @@ export interface components {
 			rows?: number | null;
 			/**
 			 * Format: int64
-			 * @description Bytes uploaded (compressed and encrypted).
+			 * @description Bytes uploaded (compressed and encrypted), to each destination.
 			 */
 			sizeBytes?: number | null;
 			/** Format: date-time */
@@ -23812,29 +23847,29 @@ export interface components {
 			tables?: number | null;
 			/** @description `schedule` or `manual`. */
 			trigger: string;
+			/** @description How the upload to each destination went. */
+			uploads: components['schemas']['BackupUpload'][];
 		};
 		/** @description Backup settings (Settings → Backups). */
 		BackupSettings: {
-			/** @description The bucket or container; none: the integration's default. */
-			bucket?: string | null;
 			/**
-			 * Format: uuid
-			 * @description Its connection: the root organization's own.
+			 * @description Where backups go (sc-328: up to five): each backup is uploaded to
+			 *     every one.
 			 */
-			connectionId?: string | null;
+			destinations?: components['schemas']['BackupDestinationSetting'][];
 			/** @description Back up on the schedule. */
 			enabled: boolean;
+			/**
+			 * Format: int32
+			 * @description Every this many backups has every stored file; those between have
+			 *     only the files changed since the backup before (1: always all).
+			 */
+			fullEvery?: number;
 			/**
 			 * @description Back up stored files (attachments, receipts, inbound email, large
 			 *     workflow data) too.
 			 */
 			includeFiles: boolean;
-			/**
-			 * Format: uuid
-			 * @description The storage integration (ADR-142) backups go to, at the root
-			 *     organization.
-			 */
-			integrationId?: string | null;
 			/**
 			 * Format: int32
 			 * @description Keep this many backups.
@@ -23845,8 +23880,6 @@ export interface components {
 			 * @description And none older than this many days (none: no age limit).
 			 */
 			keepDays?: number | null;
-			/** @description Key prefix, such as `huxley-backups/`. */
-			prefix?: string;
 			/**
 			 * @description age public keys (`age1pq1…` post-quantum, or `age1…`): anyone with
 			 *     one of the matching private keys can restore. Huxley never has them.
@@ -23864,7 +23897,7 @@ export interface components {
 			 * @description Where backups can go: the root organization's storage integrations
 			 *     and their connections.
 			 */
-			destinations: components['schemas']['BackupDestination'][];
+			choices: components['schemas']['BackupDestination'][];
 			lastFailure?: components['schemas']['BackupRun'] | null;
 			lastSuccess?: components['schemas']['BackupRun'] | null;
 			/**
@@ -23875,6 +23908,22 @@ export interface components {
 			settings: components['schemas']['BackupSettings'];
 			/** Format: date-time */
 			updatedAt: string;
+		};
+		/** @description A backup's upload to one destination. */
+		BackupUpload: {
+			bucket?: string | null;
+			/** @description `Integration · Connection`. */
+			destination: string;
+			/** Format: uuid */
+			destinationId: string;
+			error?: string | null;
+			objectKey?: string | null;
+			/** Format: int32 */
+			pruned?: number | null;
+			/** Format: int64 */
+			sizeBytes?: number | null;
+			/** @description `succeeded` or `failed`. */
+			status: string;
 		};
 		/**
 		 * @description How an Amazon Bedrock connection signs in (ADR-140).

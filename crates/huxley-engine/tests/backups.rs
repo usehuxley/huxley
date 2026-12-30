@@ -16,6 +16,10 @@ use sqlx::{Connection as _, PgPool};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+/// One restore at a time: each locks every table in one transaction, and
+/// two at once run out of PostgreSQL's shared lock table.
+static RESTORES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Some of everything the export has to handle: a dataset table and its
 /// rows, a run (a partitioned table), an audit record (the hash chain's
 /// triggers), a ticket (sequences, foreign keys).
@@ -107,6 +111,24 @@ async fn checksums(pool: &PgPool) -> Vec<(String, Option<String>)> {
 }
 
 async fn archive(pools: &TestPools, storage: Option<&Storage>, recipient: String) -> Vec<u8> {
+    let name = backup::incremental::file_name(
+        time::OffsetDateTime::now_utc(),
+        backup::incremental::Kind::Full,
+    );
+    let plan = storage.map(|storage| backup::FilePlan {
+        storage,
+        previous: None,
+    });
+    archive_with(pools, plan, &name, recipient).await.0
+}
+
+/// An archive named `name`, with the files `plan` says, and its index.
+async fn archive_with(
+    pools: &TestPools,
+    plan: Option<backup::FilePlan<'_>>,
+    name: &str,
+    recipient: String,
+) -> (Vec<u8>, Option<Vec<backup::incremental::Indexed>>) {
     let (tx, mut rx) = mpsc::channel::<Result<Bytes, String>>(8);
     let collect = tokio::spawn(async move {
         let mut out = Vec::new();
@@ -115,20 +137,25 @@ async fn archive(pools: &TestPools, storage: Option<&Storage>, recipient: String
         }
         out
     });
-    let (manifest, summary, size) =
-        backup::write_archive(&pools.owner, storage, vec![recipient], tx)
-            .await
-            .unwrap();
+    let written = backup::write_archive(&pools.owner, plan, name, vec![recipient], tx)
+        .await
+        .unwrap();
     let bytes = collect.await.unwrap();
-    assert_eq!(size as usize, bytes.len());
-    assert!(summary.tables > 100, "{} tables", summary.tables);
+    let manifest = &written.manifest;
+    assert_eq!(written.size as usize, bytes.len());
+    assert!(
+        written.summary.tables > 100,
+        "{} tables",
+        written.summary.tables
+    );
     assert_eq!(
         manifest.migrations.len(),
         huxley_db::MIGRATOR.migrations.len()
     );
+    assert_eq!(manifest.name, name);
     assert!(manifest.tables.iter().any(|t| t.schema == "datasets"));
     assert!(!manifest.tables.iter().any(|t| t.name == "_sqlx_migrations"));
-    bytes
+    (bytes, written.index)
 }
 
 /// An empty database next to the test database (not migrated: the
@@ -169,8 +196,8 @@ impl Empty {
     }
 }
 
-fn identities(key: &age::pq::Identity) -> Vec<Box<dyn age::Identity + Send + Sync>> {
-    vec![Box::new(key.clone())]
+fn identities(key: &age::pq::Identity) -> backup::Identities {
+    std::sync::Arc::new(vec![Box::new(key.clone())])
 }
 
 #[tokio::test]
@@ -178,6 +205,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
     if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
         return;
     }
+    let _one = RESTORES.lock().await;
     let Some(source) = isolated("backup_src").await else {
         return;
     };
@@ -205,6 +233,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
         Box::new(Cursor::new(bytes.clone())),
         identities(&key),
         RestoreOptions::default(),
+        None,
         &|_| {},
     )
     .await
@@ -233,6 +262,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
         Box::new(Cursor::new(bytes.clone())),
         identities(&key),
         RestoreOptions::default(),
+        None,
         &|_| {},
     )
     .await;
@@ -246,6 +276,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
             replace: true,
             files: false,
         },
+        None,
         &|_| {},
     )
     .await
@@ -267,6 +298,7 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
             replace: true,
             files: false,
         },
+        None,
         &|_| {},
     )
     .await;
@@ -284,10 +316,206 @@ async fn a_backup_restores_into_an_empty_database_exactly() {
             replace: true,
             files: false,
         },
+        None,
         &|_| {},
     )
     .await;
     assert!(wrong.is_err());
+    target.drop_it().await;
+}
+
+/// What a file storage holds, by key.
+async fn contents(storage: &Storage) -> Vec<(String, Bytes)> {
+    let mut out = Vec::new();
+    for f in storage.list_files().await.unwrap() {
+        let bytes = storage.get(&f.key).await.unwrap();
+        out.push((f.key, bytes));
+    }
+    out
+}
+
+/// sc-328: a full backup, then two incremental ones that hold only what
+/// changed; restoring the newest reads the rest from the two before it
+/// and rebuilds the whole file store (deleted files stay deleted).
+#[tokio::test]
+async fn an_incremental_chain_restores_every_file() {
+    use backup::incremental::{Indexed, Kind, file_name};
+    if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
+        return;
+    }
+    let _one = RESTORES.lock().await;
+    let Some(source) = isolated("backup_chain").await else {
+        return;
+    };
+    fill(&source.pools).await;
+    let files = Storage::memory();
+    for (key, body) in [
+        ("a.txt", "gone later"),
+        ("b.txt", "first b"),
+        ("d.txt", "same d"),
+    ] {
+        files.put(key, Bytes::from(body)).await.unwrap();
+    }
+    let key = age::pq::Identity::generate();
+    let public = key.to_public().to_string();
+    let t0 = time::OffsetDateTime::now_utc();
+    let names = [
+        file_name(t0, Kind::Full),
+        file_name(t0 + time::Duration::days(1), Kind::Incremental),
+        file_name(t0 + time::Duration::days(2), Kind::Incremental),
+    ];
+    let previous = |index: &[Indexed]| -> backup::incremental::Previous {
+        index.iter().map(|f| (f.key.clone(), f.clone())).collect()
+    };
+    let plan = |previous| backup::FilePlan {
+        storage: &files,
+        previous,
+    };
+    let (full, index) =
+        archive_with(&source.pools, Some(plan(None)), &names[0], public.clone()).await;
+    let index = index.unwrap();
+    assert_eq!(index.len(), 3);
+    assert!(index.iter().all(|f| f.held_in == names[0]));
+
+    // b changes, c is new, a goes; d stays.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    files.put("b.txt", Bytes::from("second b")).await.unwrap();
+    files.put("c.txt", Bytes::from("new c")).await.unwrap();
+    files.delete("a.txt").await.unwrap();
+    let before = previous(&index);
+    let (first, index) = archive_with(
+        &source.pools,
+        Some(plan(Some(&before))),
+        &names[1],
+        public.clone(),
+    )
+    .await;
+    let index = index.unwrap();
+    let held: Vec<(&str, &str)> = index
+        .iter()
+        .map(|f| (f.key.as_str(), f.held_in.as_str()))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            ("b.txt", names[1].as_str()),
+            ("c.txt", names[1].as_str()),
+            ("d.txt", names[0].as_str())
+        ]
+    );
+    // Only the changed files are in it.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    files
+        .put("e.txt", Bytes::from(vec![9u8; 200_000]))
+        .await
+        .unwrap();
+    let before = previous(&index);
+    let (second, index) =
+        archive_with(&source.pools, Some(plan(Some(&before))), &names[2], public).await;
+    assert_eq!(
+        index
+            .unwrap()
+            .iter()
+            .filter(|f| f.held_in == names[2])
+            .count(),
+        1
+    );
+
+    let earlier_files: std::collections::HashMap<String, Vec<u8>> = [
+        (names[0].clone(), full.clone()),
+        (names[1].clone(), first.clone()),
+    ]
+    .into_iter()
+    .collect();
+    let opened = std::sync::Mutex::new(Vec::new());
+    let earlier = |name: String| -> backup::Opening<'static> {
+        opened.lock().unwrap().push(name.clone());
+        let found = earlier_files.get(&name).cloned();
+        Box::pin(async move {
+            found
+                .map(|b| Box::new(Cursor::new(b)) as backup::Source)
+                .ok_or_else(|| "not found".to_owned())
+        })
+    };
+
+    let target = empty().await;
+    let restored_files = Storage::memory();
+    let restored = backup::restore(
+        &target.pool,
+        Some(&restored_files),
+        Box::new(Cursor::new(second.clone())),
+        identities(&key),
+        RestoreOptions::default(),
+        Some(&earlier),
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(restored.summary.files, 4);
+    assert_eq!(restored.earlier, [names[1].clone(), names[0].clone()]);
+    assert_eq!(contents(&files).await, contents(&restored_files).await);
+    assert_eq!(
+        checksums(&source.pools.owner).await,
+        checksums(&target.pool).await
+    );
+    assert_eq!(opened.lock().unwrap().len(), 2);
+
+    // Without the earlier backups, only the database can be restored.
+    let without = backup::restore(
+        &target.pool,
+        Some(&Storage::memory()),
+        Box::new(Cursor::new(second.clone())),
+        identities(&key),
+        RestoreOptions {
+            replace: true,
+            files: true,
+        },
+        None,
+        &|_| {},
+    )
+    .await;
+    assert!(without.unwrap_err().contains("incremental"));
+    backup::restore(
+        &target.pool,
+        None,
+        Box::new(Cursor::new(second.clone())),
+        identities(&key),
+        RestoreOptions {
+            replace: true,
+            files: false,
+        },
+        None,
+        &|_| {},
+    )
+    .await
+    .unwrap();
+
+    // A missing link fails the restore, and no rows change.
+    let tables_before = checksums(&target.pool).await;
+    let gone = |name: String| -> backup::Opening<'static> {
+        let found = (name == names[1]).then(|| first.clone());
+        Box::pin(async move {
+            found
+                .map(|b| Box::new(Cursor::new(b)) as backup::Source)
+                .ok_or_else(|| "no such object".to_owned())
+        })
+    };
+    let broken = backup::restore(
+        &target.pool,
+        Some(&Storage::memory()),
+        Box::new(Cursor::new(second)),
+        identities(&key),
+        RestoreOptions {
+            replace: true,
+            files: true,
+        },
+        Some(&gone),
+        &|_| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(broken.contains(&names[0]), "{broken}");
+    assert_eq!(tables_before, checksums(&target.pool).await);
     target.drop_it().await;
 }
 
@@ -416,41 +644,94 @@ async fn backs_up_to_a_real_bucket() {
     }
     let prefix = format!("live-{}/", Uuid::now_v7().simple());
     let ctx = huxley_core::RequestContext::system(huxley_core::Via::System);
+    // sc-328: two destinations (two folders of the bucket), a full backup
+    // every second one.
+    let place = |prefix: String, bucket: Option<&str>| backup::DestinationSetting {
+        id: None,
+        integration_id: integration,
+        connection_id: connection,
+        bucket: bucket.map(str::to_owned),
+        prefix,
+    };
+    let mut settings = backup::Settings {
+        enabled: false,
+        destinations: vec![
+            place(prefix.clone(), None),
+            place(format!("{prefix}copy/"), None),
+        ],
+        recipients: vec![key.to_public().to_string()],
+        include_files: true,
+        full_every: 2,
+        schedule: "0 2 * * *".into(),
+        timezone: "UTC".into(),
+        keep_count: 1,
+        keep_days: None,
+    };
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
-    backup::set(
-        &mut tx,
-        &ctx,
-        &backup::Settings {
-            enabled: false,
-            integration_id: Some(integration),
-            connection_id: Some(connection),
-            bucket: None,
-            prefix: prefix.clone(),
-            recipients: vec![key.to_public().to_string()],
-            include_files: true,
-            schedule: "0 2 * * *".into(),
-            timezone: "UTC".into(),
-            keep_count: 1,
-            keep_days: None,
-        },
-    )
-    .await
-    .unwrap();
+    backup::set(&mut tx, &ctx, &settings).await.unwrap();
     tx.commit().await.unwrap();
 
     let first = backup::back_up_now(&engine, &pools.owner, &files)
         .await
         .unwrap();
     assert_eq!(first.status, "succeeded", "{first:?}");
+    assert_eq!(first.kind.as_deref(), Some("full"));
     assert!(first.size_bytes.unwrap() > 40 * 1024 * 1024);
     assert_eq!(first.files, Some(1));
+    assert_eq!(first.uploads.len(), 2, "{first:?}");
+    assert!(first.uploads.iter().all(|u| u.status == "succeeded"));
     // Names are by the second.
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    files
+        .put("attachments/small.txt", Bytes::from_static(b"new"))
+        .await
+        .unwrap();
     let second = backup::back_up_now(&engine, &pools.owner, &files)
         .await
         .unwrap();
     assert_eq!(second.status, "succeeded", "{second:?}");
-    assert_eq!(second.pruned, Some(1), "{second:?}");
+    // Only the new file: the big one is in the first.
+    assert_eq!(second.kind.as_deref(), Some("incremental"));
+    assert_eq!(second.files, Some(1));
+    assert_eq!(second.files_unchanged, Some(1));
+    assert!(second.size_bytes.unwrap() < 10 * 1024 * 1024, "{second:?}");
+    // Keep 1, but the incremental needs the full one before it.
+    assert_eq!(second.pruned, Some(0), "{second:?}");
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let third = backup::back_up_now(&engine, &pools.owner, &files)
+        .await
+        .unwrap();
+    assert_eq!(third.status, "succeeded", "{third:?}");
+    assert_eq!(third.kind.as_deref(), Some("full"));
+    assert_eq!(third.files, Some(2));
+    // Now both earlier ones go, at each destination.
+    assert_eq!(third.pruned, Some(4), "{third:?}");
+    let second = third;
+
+    // A destination that fails doesn't stop the others; the backup counts
+    // as failed (and alerts), and the next one is full again.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    settings
+        .destinations
+        .push(place(prefix.clone(), Some("no-such-bucket-sc328")));
+    let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    backup::set(&mut tx, &ctx, &settings).await.unwrap();
+    tx.commit().await.unwrap();
+    let partly = backup::back_up_now(&engine, &pools.owner, &files)
+        .await
+        .unwrap();
+    assert_eq!(partly.status, "failed", "{partly:?}");
+    assert_eq!(partly.kind.as_deref(), Some("full"));
+    let ok: Vec<&str> = partly.uploads.iter().map(|u| u.status.as_str()).collect();
+    assert_eq!(
+        ok.iter().filter(|s| **s == "succeeded").count(),
+        2,
+        "{partly:?}"
+    );
+    assert!(
+        partly.error.as_deref().unwrap().contains("uploading"),
+        "{partly:?}"
+    );
 
     let url = if s3.is_some() { "s3" } else { "az" };
     println!(
@@ -460,5 +741,5 @@ async fn backs_up_to_a_real_bucket() {
     let mut tx = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
     let runs = backup::runs(&mut tx, 10).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(runs.len(), 2);
+    assert_eq!(runs.len(), 4);
 }

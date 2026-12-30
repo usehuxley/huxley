@@ -246,10 +246,11 @@ impl Default for RestoreOptions {
 /// this binary has every migration the backup had and that the database
 /// isn't past it.
 pub async fn prepare(owner: &PgPool, manifest: &Manifest, replace: bool) -> Result<(), String> {
-    if manifest.format != super::archive::FORMAT {
+    if !(super::archive::OLDEST_FORMAT..=super::archive::FORMAT).contains(&manifest.format) {
         return Err(format!(
-            "this backup's format is {}; this Huxley reads format {}",
+            "this backup's format is {}; this Huxley reads formats {} to {}",
             manifest.format,
+            super::archive::OLDEST_FORMAT,
             super::archive::FORMAT
         ));
     }
@@ -594,6 +595,11 @@ impl Loader {
         }
         self.conn.execute("COMMIT").await.map_err(err)?;
         Ok(self.summary)
+    }
+
+    /// The restore's transaction, for changes after the rows are loaded.
+    pub fn conn(&mut self) -> &mut PgConnection {
+        &mut self.conn
     }
 
     /// Gives up: nothing is kept.

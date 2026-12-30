@@ -31,11 +31,14 @@ pub enum BackupCommand {
     /// Restore a backup into the configured database and file storage.
     /// Restore into an empty database (after `huxley admin prepare-restore`
     /// when it's a new PostgreSQL server); configure the same key-encryption
-    /// key the backed-up instance used.
+    /// key the backed-up instance used. An incremental backup's other
+    /// files are read from the earlier backups next to it (same folder or
+    /// bucket prefix).
     Restore {
         /// The backup: a file, `-` for standard input, or `s3://bucket/key`
         /// or `az://container/key` (credentials from the usual environment
-        /// variables, as for `storage.url`).
+        /// variables, as for `storage.url`). Restore the newest one: it
+        /// names the earlier backups it needs.
         source: String,
         /// The private key file (`huxley backup keygen`, `age-keygen`).
         #[arg(long, short)]
@@ -145,7 +148,7 @@ async fn now(config: &Config) -> anyhow::Result<()> {
     }
 }
 
-fn identities(path: &PathBuf) -> anyhow::Result<Vec<Box<dyn age::Identity + Send + Sync>>> {
+fn identities(path: &PathBuf) -> anyhow::Result<backup::Identities> {
     let file =
         std::fs::File::open(path).with_context(|| format!("couldn't open {}", path.display()))?;
     let identities = age::IdentityFile::from_buffer(std::io::BufReader::new(file))
@@ -155,7 +158,27 @@ fn identities(path: &PathBuf) -> anyhow::Result<Vec<Box<dyn age::Identity + Send
     if identities.is_empty() {
         bail!("{} has no private keys", path.display());
     }
-    Ok(identities)
+    Ok(std::sync::Arc::new(identities))
+}
+
+/// Where an earlier backup `name` is: next to `source`. None for standard
+/// input.
+fn beside(source: &str, name: &str) -> Option<String> {
+    if source == "-" || backup::incremental::parse_name(name).is_none() || name.contains('/') {
+        return None;
+    }
+    if source.contains("://") {
+        let (folder, _) = source.rsplit_once('/')?;
+        return Some(format!("{folder}/{name}"));
+    }
+    let path = std::path::Path::new(source);
+    Some(
+        path.parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join(name)
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 /// Opens the backup for reading on a blocking thread.
@@ -210,8 +233,27 @@ async fn restore(
     };
     let input = open(source).await?;
     let say = |line: String| eprintln!("{line}");
-    let restored = backup::restore(&owner, storage.as_ref(), input, identities, options, &say)
-        .await
+    let from = source.to_owned();
+    let earlier = move |name: String| -> backup::Opening<'static> {
+        let at = beside(&from, &name);
+        Box::pin(async move {
+            let Some(at) = at else {
+                return Err("it can't be read from standard input".to_owned());
+            };
+            open(&at).await.map_err(|e| format!("{e:#}"))
+        })
+    };
+    let earlier: Option<backup::Earlier<'_, '_>> = (source != "-").then_some(&earlier);
+    let restored = backup::restore(
+        &owner,
+        storage.as_ref(),
+        input,
+        identities,
+        options,
+        earlier,
+        &say,
+    )
+    .await
         .map_err(|e| anyhow::anyhow!("the restore failed, and no rows were restored (the database may have been migrated first): {e}"))?;
     println!(
         "Restored {} tables ({} rows) and {} files from the backup made {}.",
@@ -220,8 +262,43 @@ async fn restore(
         restored.summary.files,
         restored.manifest.created_at
     );
+    if !restored.earlier.is_empty() {
+        println!(
+            "It's incremental: files also came from {}.",
+            restored.earlier.join(", ")
+        );
+    }
     println!(
         "Next: run `huxley migrate` if this Huxley is newer, then `huxley admin verify-restore`."
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::beside;
+
+    #[test]
+    fn earlier_backups_are_next_to_the_newest() {
+        let name = "huxley-backup-20261224T020005Z.tar.gz.age";
+        assert_eq!(
+            beside(
+                "s3://bucket/huxley/huxley-backup-20261225T020005Z-incremental.tar.gz.age",
+                name
+            )
+            .as_deref(),
+            Some("s3://bucket/huxley/huxley-backup-20261224T020005Z.tar.gz.age")
+        );
+        assert_eq!(
+            beside("/srv/backups/new.tar.gz.age", name).as_deref(),
+            Some("/srv/backups/huxley-backup-20261224T020005Z.tar.gz.age")
+        );
+        assert_eq!(
+            beside("new.tar.gz.age", name).as_deref(),
+            Some("huxley-backup-20261224T020005Z.tar.gz.age")
+        );
+        assert_eq!(beside("-", name), None, "standard input");
+        assert_eq!(beside("/srv/x", "../etc/passwd"), None);
+        assert_eq!(beside("/srv/x", "notes.txt"), None);
+    }
 }

@@ -43,12 +43,42 @@
 	const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 	// The form's own state, seeded from what's saved.
+	type Row = {
+		n: number;
+		id: string;
+		integrationId: string;
+		connectionId: string;
+		bucket: string;
+		prefix: string;
+	};
+	let counter = 0;
+	const row = (d?: Partial<Row>): Row => ({
+		n: counter++,
+		id: d?.id ?? '',
+		integrationId: d?.integrationId ?? '',
+		connectionId: d?.connectionId ?? '',
+		bucket: d?.bucket ?? '',
+		prefix: d?.prefix ?? 'huxley-backups/'
+	});
 	// svelte-ignore state_referenced_locally
-	let integrationId = $state(data.backup?.settings.integrationId ?? '');
+	let rows = $state<Row[]>(
+		(data.backup?.settings.destinations ?? []).map((d) =>
+			row({
+				id: d.id ?? '',
+				integrationId: d.integrationId,
+				connectionId: d.connectionId,
+				bucket: d.bucket ?? '',
+				prefix: d.prefix
+			})
+		)
+	);
+	// svelte-ignore state_referenced_locally
+	if (rows.length === 0) rows.push(row());
+	const choiceOf = (integrationId: string) =>
+		b?.choices.find((c) => c.integrationId === integrationId);
 	// svelte-ignore state_referenced_locally
 	let start = scheduleOf(data.backup?.settings.schedule ?? '0 2 * * *');
 	let frequency = $state<Frequency>(start.frequency);
-	let destination = $derived(b?.destinations.find((d) => d.integrationId === integrationId));
 	const select =
 		'rounded-control border border-border bg-surface px-2 py-1.5 text-sm text-fg w-full';
 </script>
@@ -61,7 +91,7 @@
 			title="Backups"
 			description="Back up the database and stored files on a schedule, encrypted on this server to your public keys before they're uploaded to a bucket. Restoring needs the matching private key, which Huxley never has."
 		>
-			{#if b.destinations.length === 0}
+			{#if b.choices.length === 0}
 				<EmptyState
 					title="No Storage Integration Yet"
 					description="Backups go to an S3 bucket or an Azure blob container. Add a storage integration with its connection to the root organization, then choose it here."
@@ -83,38 +113,92 @@
 					<input type="checkbox" name="enabled" checked={b.settings.enabled} />
 					Back Up on Schedule
 				</label>
-				<Field label="Storage" for="backup-integration">
-					<select
-						id="backup-integration"
-						name="integrationId"
-						class={select}
-						bind:value={integrationId}
-					>
-						<option value="">Choose…</option>
-						{#each b.destinations as d (d.integrationId)}
-							<option value={d.integrationId}>{d.name}</option>
-						{/each}
-					</select>
-				</Field>
-				<Field label="Connection" for="backup-connection">
-					<select id="backup-connection" name="connectionId" class={select}>
-						{#each destination?.connections ?? [] as c (c.id)}
-							<option value={c.id} selected={c.id === b.settings.connectionId}>{c.name}</option>
-						{/each}
-					</select>
-				</Field>
-				<Field
-					label="Bucket"
-					for="backup-bucket"
-					hint={destination?.defaultBucket
-						? `Empty: ${destination.defaultBucket}`
-						: 'The bucket or container'}
-				>
-					<Input id="backup-bucket" name="bucket" value={b.settings.bucket ?? ''} />
-				</Field>
-				<Field label="Folder" for="backup-prefix" hint="Key prefix, such as huxley-backups/">
-					<Input id="backup-prefix" name="prefix" value={b.settings.prefix} />
-				</Field>
+				<fieldset class="flex flex-col gap-3 sm:col-span-2">
+					<legend class="mb-1 text-sm font-medium text-fg">Destinations</legend>
+					<p class="text-xs text-fg-muted">
+						Each backup is uploaded to every destination at once. One that fails doesn't stop the
+						others, but the backup counts as failed and you're told.
+					</p>
+					{#each rows as r, i (r.n)}
+						{@const choice = choiceOf(r.integrationId)}
+						<div
+							role="group"
+							aria-label="Destination {i + 1}"
+							class="grid gap-3 rounded-control border border-border p-3 sm:grid-cols-2"
+						>
+							<input type="hidden" name="destination-{r.n}-id" value={r.id} />
+							<Field label="Storage" for="destination-{r.n}-integration">
+								<select
+									id="destination-{r.n}-integration"
+									name="destination-{r.n}-integrationId"
+									class={select}
+									bind:value={r.integrationId}
+									onchange={() =>
+										(r.connectionId = choiceOf(r.integrationId)?.connections[0]?.id ?? '')}
+								>
+									<option value="">Choose…</option>
+									{#each b.choices as c (c.integrationId)}
+										<option value={c.integrationId}>{c.name}</option>
+									{/each}
+								</select>
+							</Field>
+							<Field label="Connection" for="destination-{r.n}-connection">
+								<select
+									id="destination-{r.n}-connection"
+									name="destination-{r.n}-connectionId"
+									class={select}
+									bind:value={r.connectionId}
+								>
+									{#each choice?.connections ?? [] as c (c.id)}
+										<option value={c.id}>{c.name}</option>
+									{/each}
+								</select>
+							</Field>
+							<Field
+								label="Bucket"
+								for="destination-{r.n}-bucket"
+								hint={choice?.defaultBucket
+									? `Empty: ${choice.defaultBucket}`
+									: 'The bucket or container'}
+							>
+								<Input
+									id="destination-{r.n}-bucket"
+									name="destination-{r.n}-bucket"
+									bind:value={r.bucket}
+								/>
+							</Field>
+							<Field
+								label="Folder"
+								for="destination-{r.n}-prefix"
+								hint="Key prefix, such as huxley-backups/"
+							>
+								<Input
+									id="destination-{r.n}-prefix"
+									name="destination-{r.n}-prefix"
+									bind:value={r.prefix}
+								/>
+							</Field>
+							{#if rows.length > 1}
+								<div class="sm:col-span-2">
+									<Button
+										type="button"
+										variant="secondary"
+										onclick={() => (rows = rows.filter((x) => x.n !== r.n))}
+									>
+										Remove Destination
+									</Button>
+								</div>
+							{/if}
+						</div>
+					{/each}
+					{#if rows.length < 5}
+						<div>
+							<Button type="button" variant="secondary" onclick={() => rows.push(row())}>
+								Add Destination
+							</Button>
+						</div>
+					{/if}
+				</fieldset>
 				<div class="sm:col-span-2">
 					<Field
 						label="Public Keys"
@@ -134,6 +218,22 @@
 					<input type="checkbox" name="includeFiles" checked={b.settings.includeFiles} />
 					Include Stored Files (attachments, receipts, inbound email, large workflow data)
 				</label>
+				<div class="sm:col-span-2">
+					<Field
+						label="All Files Every"
+						for="backup-full-every"
+						hint="Backups. Those between upload only the files changed since the backup before; restoring one reads the earlier ones back to the last with all files. 1: every backup has them all."
+					>
+						<Input
+							id="backup-full-every"
+							name="fullEvery"
+							type="number"
+							min={1}
+							max={100}
+							value={b.settings.fullEvery}
+						/>
+					</Field>
+				</div>
 				<Field label="Schedule" for="backup-frequency">
 					<select id="backup-frequency" name="frequency" class={select} bind:value={frequency}>
 						<option value="daily">Daily</option>
@@ -205,8 +305,12 @@
 					</li>
 					<li>
 						{#if b.lastSuccess}
-							Last backup {when(b.lastSuccess.finishedAt)}: {size(b.lastSuccess.sizeBytes)},
-							<span class="font-mono text-xs">{b.lastSuccess.objectKey}</span>
+							Last backup {when(b.lastSuccess.finishedAt)} ({b.lastSuccess.kind === 'incremental'
+								? 'changed files'
+								: 'all files'}): {size(b.lastSuccess.sizeBytes)},
+							<span class="font-mono text-xs">{b.lastSuccess.fileName}</span>
+							to {b.lastSuccess.uploads.length}
+							{b.lastSuccess.uploads.length === 1 ? 'destination' : 'destinations'}
 						{:else}
 							No backup has finished yet.
 						{/if}
@@ -233,13 +337,29 @@
 							<span>
 								<Badge tone={tone(run.status)}>{run.status}</Badge>
 								<span class="ml-1">{run.trigger === 'manual' ? 'Back Up Now' : 'Schedule'}</span>
+								{#if run.kind}
+									<span class="text-xs text-fg-muted">
+										· {run.kind === 'incremental' ? 'Changed Files' : 'All Files'}
+									</span>
+								{/if}
 								{#if run.status === 'succeeded'}
 									<span class="text-xs text-fg-muted">
 										{size(run.sizeBytes)} · {run.tables} tables · {run.rows?.toLocaleString()} rows ·
-										{run.files} files{run.pruned ? ` · ${run.pruned} old deleted` : ''}
+										{run.files} files{run.filesUnchanged
+											? ` (${run.filesUnchanged} unchanged)`
+											: ''}{run.pruned ? ` · ${run.pruned} old deleted` : ''}
 									</span>
 								{:else if run.error}
 									<span class="text-xs text-danger-fg">{run.error}</span>
+								{/if}
+								{#if run.uploads.length > 1 || run.uploads.some((u) => u.status === 'failed')}
+									<span class="block text-xs text-fg-muted">
+										{#each run.uploads as u (u.destinationId)}
+											<span class="mr-2">
+												{u.destination}: {u.status === 'succeeded' ? 'uploaded' : 'failed'}
+											</span>
+										{/each}
+									</span>
 								{/if}
 							</span>
 							<span class="text-xs text-fg-muted">{when(run.finishedAt ?? run.queuedAt)}</span>
