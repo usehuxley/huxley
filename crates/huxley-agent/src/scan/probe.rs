@@ -1,11 +1,13 @@
 //! Probes that need no privilege (ADR-158): a TCP connect (no banner is
 //! read), an optional `GET /` on web ports for the `Server` header and the
 //! page title ([`Web`]: bounded, over TLS on HTTPS ports with no
-//! certificate checks, redirects followed only on the same address), and
+//! certificate checks, redirects followed only to addresses the scan
+//! probes anyway), and
 //! the "nudge": one UDP datagram to the discard port, which makes the
 //! system resolve the address (ARP or NDP) so it lands in the neighbour
 //! table.
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,6 +82,28 @@ pub async fn tcp(ip: IpAddr, port: u16) -> (Port, Option<tokio::net::TcpStream>)
 pub struct Page {
     pub server: Option<String>,
     pub title: Option<String>,
+    /// The last URL asked, when redirects were followed (none when it's
+    /// `GET /` on the port probed).
+    pub url: Option<String>,
+    /// The last page asked offers only TLS older than 1.2, which the scan
+    /// doesn't speak (sc-421).
+    pub legacy_tls: bool,
+    /// The last page asked is on another address than the one probed.
+    pub elsewhere: bool,
+}
+
+impl Page {
+    /// How much it says about the address probed: nothing (0); a `Server`
+    /// header or legacy TLS (1); another address's title (2); a title of
+    /// its own (3).
+    pub fn rank(&self) -> u8 {
+        match (&self.title, self.elsewhere) {
+            (Some(_), false) => 3,
+            (Some(_), true) => 2,
+            (None, _) if self.server.is_some() || self.legacy_tls => 1,
+            (None, _) => 0,
+        }
+    }
 }
 
 /// Plain HTTP or HTTPS.
@@ -118,6 +142,56 @@ pub struct Target {
     pub path: String,
 }
 
+impl Target {
+    /// As a URL, e.g. `https://192.168.1.20:8443/login`.
+    pub fn url(&self) -> String {
+        let scheme = match self.scheme {
+            Scheme::Http => "http",
+            Scheme::Https => "https",
+        };
+        format!("{scheme}://{}{}", authority(self), self.path)
+    }
+}
+
+/// `ip`, or `[ip]` for IPv6, with the port unless it's the scheme's own.
+fn authority(target: &Target) -> String {
+    let host = match target.ip {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => format!("[{v6}]"),
+    };
+    if target.port == target.scheme.default_port() {
+        host
+    } else {
+        format!("{host}:{}", target.port)
+    }
+}
+
+/// What a redirect may lead to: the job's ports, and the addresses the
+/// scan probes anyway (its ranges, as the device's config cut them down).
+#[derive(Debug, Clone, Default)]
+pub struct Scope {
+    pub ports: Vec<u16>,
+    pub addresses: BTreeSet<IpAddr>,
+}
+
+impl Scope {
+    /// Whether a redirect from `from` may go to `to`: the same address or
+    /// one the scan probes, on the same port or one the job asked for.
+    fn allows(&self, from: &Target, to: &Target) -> bool {
+        (to.ip == from.ip || self.addresses.contains(&to.ip))
+            && (to.port == from.port || self.ports.contains(&to.port))
+    }
+}
+
+/// Why a request got no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Failed {
+    /// The device offers only TLS older than 1.2.
+    LegacyTls,
+    /// Anything else (refused, silent, not HTTP, no TLS).
+    Other,
+}
+
 /// One HTTP response: its status, what the page said about itself, and
 /// where it redirects.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -128,40 +202,42 @@ pub struct Response {
 }
 
 /// The `GET /` probe for one scan: its TLS configuration (made once) and
-/// the job's ports, the only ones a redirect may lead to.
+/// the [`Scope`] redirects may lead to.
 #[derive(Clone)]
 pub struct Web {
     tls: Option<tokio_rustls::TlsConnector>,
-    ports: Vec<u16>,
+    scope: Arc<Scope>,
 }
 
 impl std::fmt::Debug for Web {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Web")
             .field("tls", &self.tls.is_some())
-            .field("ports", &self.ports)
+            .field("ports", &self.scope.ports)
+            .field("addresses", &self.scope.addresses.len())
             .finish()
     }
 }
 
 impl Web {
-    pub fn new(job_ports: &[u16]) -> Self {
+    pub fn new(scope: Scope) -> Self {
         let tls = tls_config();
         if tls.is_none() {
             tracing::warn!("no TLS configuration: HTTPS pages are skipped");
         }
         Self {
             tls: tls.map(tokio_rustls::TlsConnector::from),
-            ports: job_ports.to_vec(),
+            scope: Arc::new(scope),
         }
     }
 
     /// `GET /` on `ip:port` over `stream` (already connected, and asked
     /// over `scheme`, normally [`Scheme::of_port`]'s), then the
-    /// redirects that stay on the same address and the job's ports, up to
-    /// [`MAX_REDIRECTS`], each over a new connection that takes a turn from
-    /// `limiter`. The last page that answered; its `Server` header, or the
-    /// one before's if it has none.
+    /// redirects the [`Scope`] allows, up to [`MAX_REDIRECTS`], each over
+    /// a new connection that takes a turn from `limiter`. The last page
+    /// that answered; its `Server` header, or the one before's if it has
+    /// none. When redirects were followed, the last URL asked; and whether
+    /// that one offers only legacy TLS.
     pub async fn page(
         &self,
         stream: tokio::net::TcpStream,
@@ -176,7 +252,17 @@ impl Web {
             port,
             path: "/".into(),
         };
-        let mut response = self.fetch(stream, &target).await?;
+        let mut response = match self.fetch(stream, &target).await {
+            Ok(r) => r,
+            Err(Failed::LegacyTls) => {
+                return Some(Page {
+                    legacy_tls: true,
+                    ..Page::default()
+                });
+            }
+            Err(Failed::Other) => return None,
+        };
+        let mut followed_any = false;
         for _ in 0..MAX_REDIRECTS {
             if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
                 break;
@@ -184,7 +270,7 @@ impl Web {
             let Some(next) = response
                 .location
                 .as_deref()
-                .and_then(|l| redirect(&target, l, &self.ports))
+                .and_then(|l| redirect(&target, l, &self.scope))
             else {
                 break;
             };
@@ -192,50 +278,87 @@ impl Web {
             let (Port::Open, Some(stream)) = tcp(next.ip, next.port).await else {
                 break;
             };
-            let Some(mut followed) = self.fetch(stream, &next).await else {
-                break;
+            let mut followed = match self.fetch(stream, &next).await {
+                Ok(r) => r,
+                Err(Failed::LegacyTls) => {
+                    // Its own title, and where it led: a page that
+                    // can't be read.
+                    response.page.url = Some(next.url());
+                    response.page.legacy_tls = true;
+                    response.page.elsewhere = next.ip != ip;
+                    return Some(response.page);
+                }
+                Err(Failed::Other) => break,
             };
             if followed.page.server.is_none() {
                 followed.page.server = response.page.server.take();
             }
             response = followed;
             target = next;
+            followed_any = true;
+        }
+        if followed_any {
+            response.page.url = Some(target.url());
+            response.page.elsewhere = target.ip != ip;
         }
         Some(response.page)
     }
 
     /// One request, over TLS for HTTPS: at most [`MAX_PAGE`] bytes, within
     /// [`PAGE_TIMEOUT`] (the handshake included).
-    async fn fetch(&self, stream: tokio::net::TcpStream, target: &Target) -> Option<Response> {
+    async fn fetch(
+        &self,
+        stream: tokio::net::TcpStream,
+        target: &Target,
+    ) -> Result<Response, Failed> {
         let deadline = tokio::time::Instant::now() + PAGE_TIMEOUT;
         let request = request(target);
         let bytes = match target.scheme {
-            Scheme::Http => read_page(stream, &request, deadline).await?,
+            Scheme::Http => read_page(stream, &request, deadline).await,
             Scheme::Https => {
                 let name = rustls::pki_types::ServerName::IpAddress(target.ip.into());
-                let tls =
-                    tokio::time::timeout_at(deadline, self.tls.as_ref()?.connect(name, stream))
-                        .await
-                        .ok()?
-                        .ok()?;
-                read_page(tls, &request, deadline).await?
+                let connector = self.tls.as_ref().ok_or(Failed::Other)?;
+                let tls = tokio::time::timeout_at(deadline, connector.connect(name, stream))
+                    .await
+                    .map_err(|_| Failed::Other)?
+                    .map_err(|e| {
+                        if is_legacy_tls(&e) {
+                            Failed::LegacyTls
+                        } else {
+                            Failed::Other
+                        }
+                    })?;
+                read_page(tls, &request, deadline).await
             }
         };
-        parse_response(&bytes)
+        bytes
+            .as_deref()
+            .and_then(parse_response)
+            .ok_or(Failed::Other)
     }
+}
+
+/// Whether a TLS handshake failed because the device offers no version
+/// the scan speaks (1.2 and 1.3): it answered with an older version, or
+/// with a `protocol_version` alert. Devices that only offer TLS 1.0 or 1.1
+/// do one or the other; rustls has no older versions, and the scan uses
+/// no other TLS stack (sc-421).
+fn is_legacy_tls(e: &std::io::Error) -> bool {
+    e.get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>())
+        .is_some_and(|e| {
+            matches!(
+                e,
+                rustls::Error::PeerIncompatible(
+                    rustls::PeerIncompatible::ServerDoesNotSupportTls12Or13
+                ) | rustls::Error::AlertReceived(rustls::AlertDescription::ProtocolVersion)
+            )
+        })
 }
 
 /// The request line and headers for `target`.
 fn request(target: &Target) -> String {
-    let host = match target.ip {
-        IpAddr::V4(v4) => v4.to_string(),
-        IpAddr::V6(v6) => format!("[{v6}]"),
-    };
-    let host = if target.port == target.scheme.default_port() {
-        host
-    } else {
-        format!("{host}:{}", target.port)
-    };
+    let host = authority(target);
     format!(
         "GET {} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: Huxley-Discovery\r\nAccept: text/html\r\nConnection: close\r\n\r\n",
         target.path
@@ -328,12 +451,14 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
 }
 
 /// Where a redirect from `from` to `location` goes, if it's followed:
-/// `http` or `https` only (each asked as [`Web::fetch`] asks), on the same
-/// address, to the same port or another the job asked for. A location
-/// with a host name is never followed: the scan resolves no names, so a
-/// name can't lead it off the job's ranges. Neither is one with user
-/// info, an IPv6 zone, or anything but visible ASCII.
-pub fn redirect(from: &Target, location: &str, job_ports: &[u16]) -> Option<Target> {
+/// `http` or `https` only (each asked as [`Web::fetch`] asks), to the same
+/// address or another the scan probes anyway, on the same port or another
+/// the job asked for ([`Scope::allows`]). Never off the job's ranges as
+/// the device's config cut them down (sc-421). A location with a host name
+/// is never followed: the scan resolves no names, so a name can't lead it
+/// off the ranges. Neither is one with user info, an IPv6 zone, or
+/// anything but visible ASCII.
+pub fn redirect(from: &Target, location: &str, scope: &Scope) -> Option<Target> {
     let location = location.trim();
     if location.is_empty()
         || location.len() > MAX_LOCATION
@@ -386,8 +511,7 @@ pub fn redirect(from: &Target, location: &str, job_ports: &[u16]) -> Option<Targ
             ..from.clone()
         }
     };
-    (target.ip == from.ip && (target.port == from.port || job_ports.contains(&target.port)))
-        .then_some(target)
+    scope.allows(from, &target).then_some(target)
 }
 
 fn absolute_path(path: &str) -> String {
@@ -449,6 +573,7 @@ pub fn parse_response(response: &[u8]) -> Option<Response> {
         page: Page {
             server: server_header(head),
             title: body.and_then(title),
+            ..Page::default()
         },
         location: header(head, "location"),
     })
@@ -566,10 +691,19 @@ pub(crate) mod tests {
         Limiter::new(1000, Box::new(super::super::rate::SystemClock::default()))
     }
 
+    /// What redirects may lead to: `ports`, and `addresses` besides the
+    /// one asked.
+    fn scope(ports: &[u16], addresses: &[&str]) -> Scope {
+        Scope {
+            ports: ports.to_vec(),
+            addresses: addresses.iter().map(|a| a.parse().unwrap()).collect(),
+        }
+    }
+
     /// A plain `GET /`, no redirects.
     async fn http_page(stream: tokio::net::TcpStream, ip: IpAddr) -> Option<Page> {
         let port = stream.peer_addr().unwrap().port();
-        Web::new(&[])
+        Web::new(Scope::default())
             .page(stream, Scheme::Http, ip, port, &limiter())
             .await
     }
@@ -723,6 +857,7 @@ pub(crate) mod tests {
             Some(Page {
                 server: Some("test-httpd".into()),
                 title: Some("Test Page".into()),
+                ..Page::default()
             })
         );
         assert!(started.elapsed() < PAGE_TIMEOUT);
@@ -766,12 +901,12 @@ pub(crate) mod tests {
         }
     }
 
-    /// Redirects are followed on the same address and the job's ports
-    /// only, and never to a name.
+    /// Redirects are followed on the same address or another the scan
+    /// probes, and the job's ports, only; never to a name.
     #[test]
     fn redirects_that_are_followed() {
         let from = at(Scheme::Http, 80, "/admin/index.html");
-        let ports = [80, 443, 8443];
+        let ports = scope(&[80, 443, 8443], &["192.168.1.20", "fd00::20"]);
         let go = |l: &str| redirect(&from, l, &ports);
         assert_eq!(
             go("/login?next=%2F"),
@@ -791,6 +926,18 @@ pub(crate) mod tests {
         );
         assert_eq!(go("//192.168.1.10/x"), Some(at(Scheme::Http, 80, "/x")));
         assert_eq!(go("  /padded  "), Some(at(Scheme::Http, 80, "/padded")));
+        // Another address the scan probes (sc-421).
+        assert_eq!(
+            go("https://192.168.1.20:8443/login"),
+            Some(Target {
+                ip: "192.168.1.20".parse().unwrap(),
+                ..at(Scheme::Https, 8443, "/login")
+            })
+        );
+        assert_eq!(
+            go("http://[fd00::20]/").map(|t| t.url()).as_deref(),
+            Some("http://[fd00::20]/")
+        );
         let v6 = Target {
             ip: "fd00::10".parse().unwrap(),
             ..from.clone()
@@ -799,11 +946,19 @@ pub(crate) mod tests {
             redirect(&v6, "https://[fd00::10]:443/a", &ports).map(|t| (t.ip, t.port)),
             Some(("fd00::10".parse().unwrap(), 443))
         );
-        // Not followed: another address (even one in the same range), a
-        // name, user info, a port the job didn't ask for, other schemes,
-        // an IPv6 zone, odd characters, odd address forms.
+        // Not followed: an address the scan doesn't probe (even one in
+        // the same subnet), the same address written as IPv4-mapped IPv6,
+        // a probed address on a port the job didn't ask for, a name, user
+        // info, a port the job didn't ask for, other schemes, an IPv6
+        // zone, odd characters, odd address forms.
         for refused in [
             "http://192.168.1.11/",
+            "http://10.0.0.1/",
+            "http://8.8.8.8/",
+            "http://[::ffff:192.168.1.20]/",
+            "http://[::ffff:192.168.1.10]/",
+            "http://192.168.1.20:8080/",
+            "http://admin@192.168.1.20/",
             "https://router.local/",
             "http://localhost/",
             "http://admin@192.168.1.10/",
@@ -852,7 +1007,7 @@ pub(crate) mod tests {
         for versions in [rustls::ALL_VERSIONS, TLS12] {
             let port = server(Some(versions), answer);
             let (_, stream) = tcp(ip, port).await;
-            let page = Web::new(&[])
+            let page = Web::new(Scope::default())
                 .page(stream.unwrap(), Scheme::Https, ip, port, &limiter())
                 .await;
             assert_eq!(
@@ -860,6 +1015,7 @@ pub(crate) mod tests {
                 Some(Page {
                     server: Some("tls-httpd".into()),
                     title: Some("Secure Page".into()),
+                    ..Page::default()
                 })
             );
         }
@@ -869,7 +1025,7 @@ pub(crate) mod tests {
         assert_eq!(http_page(stream.unwrap(), ip).await, None);
         let plain = server(None, answer);
         let (_, stream) = tcp(ip, plain).await;
-        let page = Web::new(&[])
+        let page = Web::new(Scope::default())
             .page(stream.unwrap(), Scheme::Https, ip, plain, &limiter())
             .await;
         assert_eq!(page, None);
@@ -898,7 +1054,7 @@ pub(crate) mod tests {
         });
         let ask = |ports: Vec<u16>| async move {
             let (_, stream) = tcp(ip, plain).await;
-            Web::new(&ports)
+            Web::new(scope(&ports, &[]))
                 .page(stream.unwrap(), Scheme::Http, ip, plain, &limiter())
                 .await
         };
@@ -908,23 +1064,192 @@ pub(crate) mod tests {
             Some(Page {
                 server: Some("tls-httpd".into()),
                 title: Some("Log In".into()),
+                url: Some(format!("https://127.0.0.1:{tls}/login")),
+                ..Page::default()
             })
         );
         // The TLS port isn't the job's: not followed.
-        assert_eq!(
-            ask(vec![plain]).await.and_then(|p| p.title).as_deref(),
-            Some("Moved")
-        );
+        let page = ask(vec![plain]).await.unwrap();
+        assert_eq!(page.title.as_deref(), Some("Moved"));
+        assert_eq!(page.url, None);
         // Off the address: not followed (127.0.0.2 isn't asked at all).
         let away = server(None, |_| {
             "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.2/\r\n\r\n<title>Away</title>"
                 .to_owned()
         });
         let (_, stream) = tcp(ip, away).await;
-        let page = Web::new(&[away, 80])
+        let page = Web::new(scope(&[away, 80], &["127.0.0.3"]))
             .page(stream.unwrap(), Scheme::Http, ip, away, &limiter())
             .await;
         assert_eq!(page.and_then(|p| p.title).as_deref(), Some("Away"));
+    }
+
+    /// A server like [`server`] on `ip` (another loopback address).
+    #[cfg(any(target_os = "linux", windows))]
+    fn server_on(ip: &str, answer: fn(&str) -> String) -> u16 {
+        let listener = std::net::TcpListener::bind((ip, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                loop {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    tokio::spawn(serve(stream, answer));
+                }
+            });
+        });
+        port
+    }
+
+    /// A redirect to another address the scan probes is followed, and the
+    /// result says where the page came from; one to an address it doesn't
+    /// probe is never asked (sc-421). Other loopback addresses than
+    /// 127.0.0.1 need Linux or Windows.
+    #[cfg(any(target_os = "linux", windows))]
+    #[tokio::test]
+    async fn redirects_are_followed_to_other_probed_addresses() {
+        static OTHER: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        static OUTSIDE: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        static OUTSIDE_ASKED: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(0);
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let other = server_on("127.0.0.2", |_| {
+            "HTTP/1.1 200 OK\r\nServer: other-httpd\r\n\r\n<title>Controller</title>".to_owned()
+        });
+        OTHER.set(other).unwrap();
+        let outside = server_on("127.0.0.4", |_| {
+            OUTSIDE_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            "HTTP/1.1 200 OK\r\n\r\n<title>Outside</title>".to_owned()
+        });
+        OUTSIDE.set(outside).unwrap();
+        let to_other = server(None, |_| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.2:{}/ui\r\n\r\n<title>Moved</title>",
+                OTHER.get().unwrap()
+            )
+        });
+        let to_outside = server(None, |_| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.4:{}/\r\n\r\n<title>Moved</title>",
+                OUTSIDE.get().unwrap()
+            )
+        });
+        let web = Web::new(scope(
+            &[to_other, to_outside, other, outside],
+            &["127.0.0.2"],
+        ));
+        let (_, stream) = tcp(ip, to_other).await;
+        let page = web
+            .page(stream.unwrap(), Scheme::Http, ip, to_other, &limiter())
+            .await;
+        assert_eq!(
+            page,
+            Some(Page {
+                server: Some("other-httpd".into()),
+                title: Some("Controller".into()),
+                url: Some(format!("http://127.0.0.2:{other}/ui")),
+                elsewhere: true,
+                ..Page::default()
+            })
+        );
+        let (_, stream) = tcp(ip, to_outside).await;
+        let page = web
+            .page(stream.unwrap(), Scheme::Http, ip, to_outside, &limiter())
+            .await
+            .unwrap();
+        assert_eq!(page.title.as_deref(), Some("Moved"));
+        assert_eq!(page.url, None);
+        assert_eq!(OUTSIDE_ASKED.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// A TLS server stand-in that answers every hello with `reply`.
+    fn legacy_server(reply: &'static [u8]) -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                std::thread::spawn(move || {
+                    use std::io::{Read as _, Write as _};
+                    let mut buf = [0u8; 4096];
+                    let _ = stream.read(&mut buf);
+                    let _ = stream.write_all(reply);
+                    let _ = stream.read(&mut buf);
+                });
+            }
+        });
+        port
+    }
+
+    /// A TLS 1.0 `ServerHello` (`TLS_RSA_WITH_AES_128_CBC_SHA`, no
+    /// extensions), as a device that offers nothing newer answers.
+    const TLS10_HELLO: &[u8] = &[
+        0x16, 0x03, 0x01, 0x00, 0x2a, // handshake record, TLS 1.0
+        0x02, 0x00, 0x00, 0x26, // ServerHello
+        0x03, 0x01, // TLS 1.0
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+        26, 27, 28, 29, 30, 31, 32,   // random
+        0x00, // no session ID
+        0x00, 0x2f, // cipher suite
+        0x00, // no compression
+    ];
+    /// A fatal `protocol_version` alert.
+    const PROTOCOL_VERSION_ALERT: &[u8] = &[0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x46];
+    /// A fatal `handshake_failure` alert: not about versions.
+    const HANDSHAKE_FAILURE_ALERT: &[u8] = &[0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28];
+
+    /// A device that offers only TLS older than 1.2 gives no title, but the
+    /// page says so (sc-421); other TLS failures say nothing.
+    #[tokio::test]
+    async fn legacy_tls_is_recorded() {
+        static LEGACY: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let ask = |port: u16| async move {
+            let (_, stream) = tcp(ip, port).await;
+            Web::new(Scope::default())
+                .page(stream.unwrap(), Scheme::Https, ip, port, &limiter())
+                .await
+        };
+        for reply in [TLS10_HELLO, PROTOCOL_VERSION_ALERT] {
+            assert_eq!(
+                ask(legacy_server(reply)).await,
+                Some(Page {
+                    legacy_tls: true,
+                    ..Page::default()
+                })
+            );
+        }
+        assert_eq!(ask(legacy_server(HANDSHAKE_FAILURE_ALERT)).await, None);
+        assert_eq!(ask(legacy_server(b"HTTP/1.1 400 Bad\r\n\r\n")).await, None);
+
+        // A plain page redirects to one: its own title, and where it led.
+        let legacy = legacy_server(TLS10_HELLO);
+        LEGACY.set(legacy).unwrap();
+        let plain = server(None, |_| {
+            format!(
+                "HTTP/1.1 301 Moved\r\nServer: old-httpd\r\nLocation: https://127.0.0.1:{}/\r\n\r\n<title>Moved</title>",
+                LEGACY.get().unwrap()
+            )
+        });
+        let (_, stream) = tcp(ip, plain).await;
+        let page = Web::new(scope(&[plain, legacy], &[]))
+            .page(stream.unwrap(), Scheme::Http, ip, plain, &limiter())
+            .await;
+        assert_eq!(
+            page,
+            Some(Page {
+                server: Some("old-httpd".into()),
+                title: Some("Moved".into()),
+                url: Some(format!("https://127.0.0.1:{legacy}/")),
+                legacy_tls: true,
+                elsewhere: false,
+            })
+        );
     }
 
     /// A page that redirects to itself: followed [`MAX_REDIRECTS`] times.
@@ -937,7 +1262,7 @@ pub(crate) mod tests {
             format!("HTTP/1.1 307 Again\r\nLocation: /\r\n\r\n<title>Hop {n}</title>")
         });
         let (_, stream) = tcp(ip, port).await;
-        let page = Web::new(&[])
+        let page = Web::new(Scope::default())
             .page(stream.unwrap(), Scheme::Http, ip, port, &limiter())
             .await;
         assert_eq!(

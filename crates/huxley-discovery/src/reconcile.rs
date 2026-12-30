@@ -231,7 +231,7 @@ fn services(o: &Observed) -> Json {
         .hosts
         .iter()
         .filter_map(|h| h.http.as_ref())
-        .map(|h| json!({ "port": h.port, "server": h.server, "title": h.title }))
+        .map(|h| json!({ "port": h.port, "server": h.server, "title": h.title, "url": h.url, "legacyTls": h.legacy_tls }))
         .collect();
     let mdns: BTreeSet<&str> = o
         .hosts

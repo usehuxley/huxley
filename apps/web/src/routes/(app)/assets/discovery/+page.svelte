@@ -34,6 +34,7 @@
 	import TopologyMap from '#lib/discovery/TopologyMap.svelte';
 	import type { TopologyNode } from '#lib/discovery/topology.ts';
 	import { scanOpen, scanStatus, METHODS, CREATE_MISSING } from '#lib/discovery/scans.ts';
+	import { webLine, webPages } from '#lib/discovery/web.ts';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { PageProps } from './$types';
 
@@ -235,6 +236,13 @@
 										<p class="mt-1 font-mono text-xs text-fg-subtle">
 											{d.ips.join(', ')}{mac(d) ? ` · ${mac(d)}` : ''}
 										</p>
+										{#if webPages(d.services).length}
+											<ul class="mt-1 text-xs break-words text-fg-subtle" aria-label="Web pages">
+												{#each webPages(d.services) as w, i (i)}
+													<li>Web {webLine(w)}</li>
+												{/each}
+											</ul>
+										{/if}
 										<p class="mt-1 text-xs text-fg-subtle">
 											{#if showOrg}{d.orgName}{d.siteName ? ` · ${d.siteName}` : ''} ·
 											{/if}First seen {seen(d.firstSeen)}

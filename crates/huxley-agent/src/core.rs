@@ -315,6 +315,19 @@ impl Core {
         }
     }
 
+    /// Saves `state` to `state.json`. If that fails, the state held goes
+    /// back to `before`, a copy taken under the same lock before the
+    /// change (sc-421): what the core holds in memory is always what it
+    /// last saved, so a change that couldn't be kept isn't acted on, and
+    /// isn't saved later by some other change's save either.
+    fn save_or_undo(&self, state: &mut State, before: State) -> anyhow::Result<()> {
+        let saved = self.store.save(state);
+        if saved.is_err() {
+            *state = before;
+        }
+        saved
+    }
+
     fn phase(state: &State) -> Phase {
         match state.status.as_deref() {
             None => Phase::NeedsEnrolment,
@@ -489,6 +502,7 @@ impl Core {
                 status,
             } => {
                 let mut state = self.state.lock().await;
+                let before = state.clone();
                 if state.status.is_some() {
                     return error("already enrolled");
                 }
@@ -503,7 +517,7 @@ impl Core {
                     json!({ "deviceId": device_id, "status": status }),
                 )
                 .await;
-                if let Err(e) = self.store.save(&state) {
+                if let Err(e) = self.save_or_undo(&mut state, before) {
                     return error(e.to_string());
                 }
                 drop(state);
@@ -525,6 +539,7 @@ impl Core {
                 org_id,
             } => {
                 let mut state = self.state.lock().await;
+                let before = state.clone();
                 let current = state.ca_pem.clone().unwrap_or_default();
                 // The certificate must chain to what's trusted now; a new
                 // bundle only if it overlaps it.
@@ -557,7 +572,7 @@ impl Core {
                     json!({ "expiresAt": expires, "orgId": org, "caBundleChanged": bundle_changed }),
                 )
                 .await;
-                if let Err(e) = self.store.save(&state) {
+                if let Err(e) = self.save_or_undo(&mut state, before) {
                     return error(e.to_string());
                 }
                 drop(state);
@@ -571,13 +586,14 @@ impl Core {
                     return error("unexpected status");
                 }
                 let mut state = self.state.lock().await;
+                let before = state.clone();
                 if state.status.as_deref() == Some(status.as_str()) {
                     return Response::Ok;
                 }
                 let was = state.status.replace(status.clone());
                 self.record("status.changed", json!({ "from": was, "to": status }))
                     .await;
-                if let Err(e) = self.store.save(&state) {
+                if let Err(e) = self.save_or_undo(&mut state, before) {
                     return error(e.to_string());
                 }
                 drop(state);
@@ -596,13 +612,14 @@ impl Core {
                     return error("bad relay list");
                 }
                 let mut state = self.state.lock().await;
+                let before = state.clone();
                 if state.pushed_relays == relays {
                     return Response::Ok;
                 }
                 let was = std::mem::replace(&mut state.pushed_relays, relays.clone());
                 self.record("relays.pushed", json!({ "from": was, "to": relays }))
                     .await;
-                if let Err(e) = self.store.save(&state) {
+                if let Err(e) = self.save_or_undo(&mut state, before) {
                     return error(e.to_string());
                 }
                 drop(state);
@@ -674,14 +691,16 @@ impl Core {
             },
             Request::ReportDelivered { task_id, status } => {
                 let mut state = self.state.lock().await;
-                if let Some(i) = state
+                let Some(i) = state
                     .reports
                     .iter()
                     .position(|r| r.task_id == task_id && r.status == status)
-                {
-                    state.reports.remove(i);
-                }
-                match self.store.save(&state) {
+                else {
+                    return Response::Ok;
+                };
+                let before = state.clone();
+                state.reports.remove(i);
+                match self.save_or_undo(&mut state, before) {
                     Ok(()) => Response::Ok,
                     Err(e) => error(e.to_string()),
                 }
@@ -740,6 +759,7 @@ impl Core {
     /// newer than the one held. After a rotation the next root is pinned.
     async fn accept_policy(&self, signed_json: &str) -> Response {
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let pinned = match state.pinned_root.as_deref() {
             Some(text) => huxley_agent_crypto::PublicKey::from_text(text).ok(),
             None => self.config.root_key.clone(),
@@ -785,7 +805,7 @@ impl Core {
             }),
         )
         .await;
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         drop(state);
@@ -806,8 +826,9 @@ impl Core {
             .await;
             if let Some(id) = task_id {
                 let mut state = self.state.lock().await;
+                let before = state.clone();
                 push_report(&mut state, report(id, "rejected", &reason));
-                if let Err(e) = self.store.save(&state) {
+                if let Err(e) = self.save_or_undo(&mut state, before) {
                     tracing::error!(error = %e, "couldn't save the state");
                 }
             }
@@ -826,6 +847,7 @@ impl Core {
             .and_then(|b| serde_json::from_slice::<huxley_agent_proto::task::Envelope>(&b).ok())
             .map(|e| e.task_id);
         let mut state = self.state.lock().await;
+        let before = state.clone();
         // The policy was verified when it was accepted.
         let policy = state
             .policy
@@ -903,7 +925,7 @@ impl Core {
             d.insert("policyVersion".into(), json!(policy.version));
         }
         self.record("task.accepted", detail).await;
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         drop(state);
@@ -1005,6 +1027,7 @@ impl Core {
             .await;
         }
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let (Some(policy), Some(device_id), Some(org_id)) =
             (Self::held_policy(&state), state.device_id, state.org_id)
         else {
@@ -1038,7 +1061,7 @@ impl Core {
         state
             .tunnel_nonces
             .insert(request.nonce.clone(), request.expires_at);
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         // Only the device's own organization's steps, or an organization
@@ -1111,6 +1134,7 @@ impl Core {
     /// than the one held.
     async fn accept_tunnel_allowlist(&self, signed_json: &str) -> Response {
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let pinned = match state.pinned_root.as_deref() {
             Some(text) => huxley_agent_crypto::PublicKey::from_text(text).ok(),
             None => self.config.root_key.clone(),
@@ -1162,7 +1186,7 @@ impl Core {
             }),
         )
         .await;
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         drop(state);
@@ -1173,6 +1197,7 @@ impl Core {
     /// gateway serves (sc-370). It never goes down.
     async fn raise_tunnel_allowlist_floor(&self, version: u64) -> Response {
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let floor = state.tunnel_allowlist_floor.unwrap_or(0);
         if version <= floor {
             return Response::Ok;
@@ -1183,7 +1208,7 @@ impl Core {
             json!({ "version": version, "was": floor }),
         )
         .await;
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         drop(state);
@@ -1256,6 +1281,7 @@ impl Core {
         };
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let trusted = match state.update.clone() {
             Some(t) => Ok(t),
             None => Trusted::from_pinned(&pinned),
@@ -1309,7 +1335,7 @@ impl Core {
                 }
             }
         }
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         response
@@ -1323,6 +1349,7 @@ impl Core {
             return error("the piece isn't base64url");
         };
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let Some(mut download) = state.update_download.clone() else {
             return error("no update is being downloaded");
         };
@@ -1334,7 +1361,7 @@ impl Core {
         }
         if offset + bytes.len() as u64 > download.length {
             state.update_download = None;
-            let _ = self.store.save(&state);
+            let _ = self.save_or_undo(&mut state, before);
             return error("the release is longer than its metadata says");
         }
         let dir = self.store.path("updates");
@@ -1345,8 +1372,11 @@ impl Core {
                 .create(true)
                 .append(true)
                 .open(&part)?;
-            if offset == 0 {
-                file.set_len(0)?;
+            // Cut back to what `state.json` says was received: a piece
+            // written before a failed save is sent again (sc-421). A file
+            // shorter than that fails the length or digest check.
+            if file.metadata()?.len() > offset {
+                file.set_len(offset)?;
             }
             file.write_all(&bytes)
         });
@@ -1358,7 +1388,7 @@ impl Core {
             let next = download.received;
             let name = download.target.clone();
             state.update_download = Some(download);
-            if let Err(e) = self.store.save(&state) {
+            if let Err(e) = self.save_or_undo(&mut state, before) {
                 return error(e.to_string());
             }
             return Response::UpdateFetch {
@@ -1377,7 +1407,7 @@ impl Core {
                 json!({ "target": download.target, "reason": "the file isn't the verified release" }),
             )
             .await;
-            let _ = self.store.save(&state);
+            let _ = self.save_or_undo(&mut state, before);
             drop(state);
             return error("the downloaded release doesn't match its metadata");
         }
@@ -1401,7 +1431,7 @@ impl Core {
             json!({ "version": download.version, "sha384": download.sha384 }),
         )
         .await;
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         drop(state);
@@ -1420,10 +1450,12 @@ impl Core {
             // A verified update goes first.
             {
                 let mut state = self.state.lock().await;
-                if let Some(install) = state.pending_install.take() {
+                if let Some(install) = state.pending_install.clone() {
+                    let before = state.clone();
+                    state.pending_install = None;
                     self.record("update.installing", json!({ "version": install.version }))
                         .await;
-                    if let Err(e) = self.store.save(&state) {
+                    if let Err(e) = self.save_or_undo(&mut state, before) {
                         return exec_error(e);
                     }
                     drop(state);
@@ -1437,28 +1469,33 @@ impl Core {
             let next = {
                 let now = time::OffsetDateTime::now_utc().unix_timestamp();
                 let mut state = self.state.lock().await;
-                let (expired, live): (Vec<_>, Vec<_>) = std::mem::take(&mut state.pending_runs)
-                    .into_iter()
-                    .partition(|r| r.expires_at <= now);
-                state.pending_runs = live;
-                for r in expired {
-                    push_report(
-                        &mut state,
-                        report(r.task_id, "failed", "expired before it could run"),
-                    );
-                }
-                let next = if state.pending_runs.is_empty() {
+                if state.pending_runs.is_empty() {
                     None
                 } else {
-                    Some(state.pending_runs.remove(0))
-                };
-                if let Some(run) = &next {
-                    state.in_flight.push(run.task_id);
+                    let before = state.clone();
+                    let (expired, live): (Vec<_>, Vec<_>) = std::mem::take(&mut state.pending_runs)
+                        .into_iter()
+                        .partition(|r| r.expires_at <= now);
+                    state.pending_runs = live;
+                    for r in expired {
+                        push_report(
+                            &mut state,
+                            report(r.task_id, "failed", "expired before it could run"),
+                        );
+                    }
+                    let next = if state.pending_runs.is_empty() {
+                        None
+                    } else {
+                        Some(state.pending_runs.remove(0))
+                    };
+                    if let Some(run) = &next {
+                        state.in_flight.push(run.task_id);
+                    }
+                    if let Err(e) = self.save_or_undo(&mut state, before) {
+                        return exec_error(e);
+                    }
+                    next
                 }
-                if let Err(e) = self.store.save(&state) {
-                    return exec_error(e);
-                }
-                next
             };
             if let Some(run) = next {
                 return self.open_run(run).await;
@@ -1531,6 +1568,7 @@ impl Core {
     /// Records how a run ended, for the gateway and the local log.
     async fn finish(&self, task_id: Uuid, outcome: ipc::RunOutcome) -> ipc::ExecResponse {
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let Some(i) = state.in_flight.iter().position(|id| *id == task_id) else {
             return exec_error("not a run in progress");
         };
@@ -1561,7 +1599,7 @@ impl Core {
             }),
         )
         .await;
-        let saved = self.store.save(&state);
+        let saved = self.save_or_undo(&mut state, before);
         drop(state);
         match saved {
             Ok(()) => ipc::ExecResponse::Ok,
@@ -1575,11 +1613,12 @@ impl Core {
             ipc::ExecRequest::NextRun => self.next_run().await,
             ipc::ExecRequest::Started { task_id } => {
                 let mut state = self.state.lock().await;
+                let before = state.clone();
                 if !state.in_flight.contains(&task_id) {
                     return exec_error("not a run in progress");
                 }
                 push_report(&mut state, report(task_id, "running", ""));
-                match self.store.save(&state) {
+                match self.save_or_undo(&mut state, before) {
                     Ok(()) => ipc::ExecResponse::Ok,
                     Err(e) => exec_error(e),
                 }
@@ -1640,6 +1679,7 @@ impl Core {
             .await;
         };
         let mut state = self.state.lock().await;
+        let before = state.clone();
         let (Some(policy), Some(device_id), Some(org_id)) =
             (Self::held_policy(&state), state.device_id, state.org_id)
         else {
@@ -1671,7 +1711,7 @@ impl Core {
             }
         };
         state.scan_nonces.insert(job.nonce.clone(), job.expires_at);
-        if let Err(e) = self.store.save(&state) {
+        if let Err(e) = self.save_or_undo(&mut state, before) {
             return error(e.to_string());
         }
         drop(state);
