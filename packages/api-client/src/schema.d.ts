@@ -21101,6 +21101,8 @@ export interface components {
 			edgesRemoved: number;
 			/** @description Users, groups and admin roles reported. */
 			identities: number;
+			/** @description A licence the tenant lacks (e.g. Entra ID P2 for PIM, sc-435). */
+			licenceNeeded?: string | null;
 			nodesAdded: number;
 			/**
 			 * Format: int64

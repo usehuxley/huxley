@@ -648,6 +648,17 @@ paths:
         - { $ref: "#/components/parameters/top" }
       responses:
         "200": { description: The app role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
+  /servicePrincipals/{servicePrincipal}/appRoleAssignedTo:
+    get:
+      operationId: listServicePrincipalAppRoleAssignedTo
+      summary: List the users, groups and apps given a service principal's app roles
+      description: Who is assigned to the app (principalType User, Group or ServicePrincipal), and with which of its app roles (the all-zero appRoleId is default access). Needs Application.Read.All.
+      tags: [Enterprise Apps]
+      parameters:
+        - { name: servicePrincipal, in: path, required: true, description: The service principal's object ID, schema: { type: string } }
+        - { $ref: "#/components/parameters/top" }
+      responses:
+        "200": { description: The app role assignments, content: { application/json: { schema: { $ref: "#/components/schemas/DirectoryObjectList" } } } }
   /servicePrincipals/{servicePrincipal}/owners:
     get:
       operationId: listServicePrincipalOwners

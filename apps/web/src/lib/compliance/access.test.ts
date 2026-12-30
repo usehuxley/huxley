@@ -132,6 +132,25 @@ describe('providerFacts', () => {
 		expect(f.facts.some(([label]) => label === 'Admin roles')).toBe(false);
 		expect(f.userSignIns).toEqual({ interactive: '2026-12-01T09:00:00Z', nonInteractive: null });
 	});
+
+	it('marks eligibility kept stale, and lists app roles and a missing licence (sc-435)', () => {
+		const f = providerFacts({
+			provider: 'entra',
+			eligibleRoles: ['Global Administrator', 'Helpdesk Administrator'],
+			staleEligibleRoles: ['Global Administrator'],
+			eligibleGroups: ['Helpdesk Admins (member)'],
+			staleEligibleGroups: ['Helpdesk Admins (member)'],
+			appRoles: ['Payroll: Admin']
+		});
+		expect(f.facts).toContainEqual([
+			'Eligible admin roles',
+			'Global Administrator (stale), Helpdesk Administrator'
+		]);
+		expect(f.facts).toContainEqual(['Eligible groups', 'Helpdesk Admins (member) (stale)']);
+		expect(f.facts).toContainEqual(['App roles', 'Payroll: Admin']);
+		const t = providerFacts({ provider: 'entra', tenantId: 't1', licenceNeeded: 'It needs P2' });
+		expect(t.facts).toContainEqual(['Licence needed', 'It needs P2']);
+	});
 });
 
 describe('edgeLabel', () => {
