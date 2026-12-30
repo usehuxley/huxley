@@ -20687,6 +20687,25 @@ export interface components {
 			statement: string;
 		};
 		/**
+		 * @description What activating a PIM-eligible role or group membership needs (sc-429),
+		 *     from its role management policy's end-user assignment rules.
+		 */
+		AccessActivation: {
+			/** @description Someone must approve each activation. */
+			approval: boolean;
+			/**
+			 * @description A Conditional Access authentication context on activation (its
+			 *     claim value, e.g. `c1`).
+			 */
+			authContext?: string | null;
+			justification: boolean;
+			/** @description The longest activation, as an ISO 8601 duration (e.g. `PT8H`). */
+			maxDuration?: string | null;
+			/** @description MFA on activation. */
+			mfa: boolean;
+			ticketing: boolean;
+		};
+		/**
 		 * @description How it signs in.
 		 * @enum {string}
 		 */
@@ -20739,6 +20758,7 @@ export interface components {
 			scopes: string[];
 		};
 		AccessEdge: {
+			activation?: components['schemas']['AccessActivation'] | null;
 			/**
 			 * @description Eligible, not active (sc-422): an Entra ID PIM-eligible role
 			 *     assignment, which the identity must activate before it holds the
@@ -20758,6 +20778,12 @@ export interface components {
 			privilege?: components['schemas']['AccessPrivilege'] | null;
 			scopes: string[];
 			score: components['schemas']['AccessScore'];
+			/**
+			 * @description An eligible edge kept from an earlier sync (sc-429): the last read
+			 *     of eligibility failed for now (a timeout or a server error), so it
+			 *     may be out of date.
+			 */
+			stale: boolean;
 			/** Format: uuid */
 			toNode: string;
 			usedScopes: string[];

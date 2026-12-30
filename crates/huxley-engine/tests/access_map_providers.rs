@@ -48,6 +48,8 @@ struct Mock {
     roles_forbidden: bool,
     /// Users' `signInActivity` (Entra ID P1/P2 and AuditLog.Read.All).
     user_sign_ins_forbidden: bool,
+    /// PIM eligibility (roles and groups) fails with this status (sc-429).
+    eligibility_failing: Option<u16>,
     /// Google's users, a page each.
     users: Vec<String>,
     tokens: BTreeMap<String, Vec<Json>>,
@@ -196,15 +198,67 @@ async fn role_assignments(
 
 /// PIM-eligible assignments: Pia may activate Global Administrator, and
 /// Grace (who holds it) may too.
-async fn role_eligibilities(Query(q): Query<BTreeMap<String, String>>) -> axum::Json<Json> {
+async fn role_eligibilities(
+    State(state): State<Shared>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Result<axum::Json<Json>, axum::http::StatusCode> {
+    if let Some(status) = state.lock().unwrap().eligibility_failing {
+        return Err(axum::http::StatusCode::from_u16(status).unwrap());
+    }
     assert_eq!(q.get("$expand").map(String::as_str), Some("principal"));
-    axum::Json(json!({ "value": [
+    Ok(axum::Json(json!({ "value": [
         { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "directoryScopeId": "/", "memberType": "Direct",
           "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-pim", "displayName": "Pia",
                          "userPrincipalName": "pia@contoso.example", "accountEnabled": true } },
         { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "directoryScopeId": "/", "memberType": "Direct",
           "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-ga", "displayName": "Grace",
-                         "userPrincipalName": "grace@contoso.example", "accountEnabled": true } }] }))
+                         "userPrincipalName": "grace@contoso.example", "accountEnabled": true } }] })))
+}
+
+/// PIM policies (sc-429): Global Administrator needs approval and MFA to
+/// activate; the helpdesk group's membership MFA.
+async fn role_policies(Query(q): Query<BTreeMap<String, String>>) -> axum::Json<Json> {
+    assert_eq!(
+        q.get("$expand").map(String::as_str),
+        Some("policy($expand=rules)")
+    );
+    let rules = |approval: bool| {
+        json!({ "rules": [
+            { "@odata.type": "#microsoft.graph.unifiedRoleManagementPolicyApprovalRule",
+              "id": "Approval_EndUser_Assignment", "setting": { "isApprovalRequired": approval } },
+            { "@odata.type": "#microsoft.graph.unifiedRoleManagementPolicyEnablementRule",
+              "id": "Enablement_EndUser_Assignment", "enabledRules": ["MultiFactorAuthentication"] },
+            { "@odata.type": "#microsoft.graph.unifiedRoleManagementPolicyExpirationRule",
+              "id": "Expiration_EndUser_Assignment", "maximumDuration": "PT8H" }] })
+    };
+    let value = match q.get("$filter").map(String::as_str) {
+        Some("scopeId eq '/' and scopeType eq 'DirectoryRole'") => json!([
+            { "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10", "policy": rules(true) }]),
+        Some("scopeId eq 'g1' and scopeType eq 'Group'") => json!([
+            { "roleDefinitionId": "member", "policy": rules(false) },
+            { "roleDefinitionId": "owner", "policy": rules(true) }]),
+        other => panic!("policies for {other:?}"),
+    };
+    axum::Json(json!({ "value": value }))
+}
+
+/// PIM for Groups (sc-429): Pat may activate membership of the helpdesk
+/// group.
+async fn group_eligibilities(
+    State(state): State<Shared>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Result<axum::Json<Json>, axum::http::StatusCode> {
+    if let Some(status) = state.lock().unwrap().eligibility_failing {
+        return Err(axum::http::StatusCode::from_u16(status).unwrap());
+    }
+    assert_eq!(
+        q.get("$filter").map(String::as_str),
+        Some("groupId eq 'g1'")
+    );
+    Ok(axum::Json(json!({ "value": [
+        { "groupId": "g1", "accessId": "member", "principalId": "u-pat", "memberType": "Direct",
+          "principal": { "@odata.type": "#microsoft.graph.user", "id": "u-pat", "displayName": "Pat",
+                         "userPrincipalName": "pat@contoso.example", "accountEnabled": true } }] })))
 }
 
 /// A user's last sign-in.
@@ -335,6 +389,14 @@ async fn mock(state: Shared) -> u16 {
         .route(
             "/v1.0/roleManagement/directory/roleEligibilityScheduleInstances",
             get(role_eligibilities),
+        )
+        .route(
+            "/v1.0/policies/roleManagementPolicyAssignments",
+            get(role_policies),
+        )
+        .route(
+            "/v1.0/identityGovernance/privilegedAccess/group/eligibilityScheduleInstances",
+            get(group_eligibilities),
         )
         .route("/v1.0/users/{id}", get(graph_user))
         .route("/admin/directory/v1/groups/{key}", get(google_group))
@@ -597,9 +659,10 @@ async fn identity_providers_sync_into_the_access_map() {
     assert_eq!(g.connection_id, google);
     // Graph (granted nothing) and Teams are Microsoft's own: left out.
     assert_eq!(w.apps, 4, "{w:?}");
-    // Grace, Hal, Pia (eligible), Ada (an owner), the group and two roles.
-    assert_eq!(w.identities, 7, "{w:?}");
-    assert_eq!(w.nodes_added, 12); // and the tenant
+    // Grace, Hal, Pia (eligible), Pat (eligible for the group), Ada (an
+    // owner), the group and two roles.
+    assert_eq!(w.identities, 8, "{w:?}");
+    assert_eq!(w.nodes_added, 13); // and the tenant
     assert_eq!(w.warnings, Vec::<String>::new());
     assert_eq!(g.apps, 3, "{g:?}"); // Zoom, Notes App, the delegation client
 
@@ -882,6 +945,101 @@ async fn identity_providers_sync_into_the_access_map() {
     .await
     .unwrap();
     assert_eq!(left, 0);
+
+    // PIM eligibility failing for now (sc-429): the eligible edges from
+    // the last good sync are kept, marked stale; refused, they go.
+    let pim = |pools: TestPools| async move {
+        let rows: Vec<(String, String, bool, Option<Json>)> = sqlx::query_as(
+            "SELECT f.name, t.name, e.stale, e.activation FROM grc_access_edges e \
+               JOIN grc_access_nodes f ON f.id = e.from_node JOIN grc_access_nodes t ON t.id = e.to_node \
+              WHERE e.eligible ORDER BY f.name",
+        )
+        .fetch_all(&pools.owner)
+        .await
+        .unwrap();
+        rows
+    };
+    state.lock().unwrap().roles_forbidden = false;
+    let good = engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    assert!(
+        good[0].warnings.iter().all(|w| !w.contains("PIM")),
+        "{good:?}"
+    );
+    let rows = pim(pools.clone()).await;
+    let names: Vec<(&str, &str, bool)> = rows
+        .iter()
+        .map(|(f, t, s, _)| (f.as_str(), t.as_str(), *s))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Pat", "Helpdesk Admins", false),
+            ("Pia", "Global Administrator", false)
+        ]
+    );
+    // What activating them needs.
+    assert_eq!(rows[1].3.as_ref().unwrap()["approval"], json!(true));
+    assert_eq!(rows[0].3.as_ref().unwrap()["approval"], json!(false));
+    assert_eq!(rows[0].3.as_ref().unwrap()["mfa"], json!(true));
+    assert_eq!(rows[0].3.as_ref().unwrap()["maxDuration"], json!("PT8H"));
+    let n = nodes(&pools, root).await;
+    assert_eq!(n["Pat"].privilege.as_deref(), Some("admin"));
+
+    state.lock().unwrap().eligibility_failing = Some(503);
+    let failing = engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    assert!(
+        failing[0]
+            .warnings
+            .iter()
+            .any(|w| w.contains("from the last sync are kept, marked stale")),
+        "{failing:?}"
+    );
+    assert_eq!(failing[0].nodes_removed, 0, "{failing:?}");
+    let flags: Vec<bool> = pim(pools.clone()).await.iter().map(|r| r.2).collect();
+    assert_eq!(flags, [true, true]);
+    let n = nodes(&pools, root).await;
+    assert_eq!(
+        n["Pia"].privilege.as_deref(),
+        Some("owner"),
+        "kept as it was"
+    );
+    assert!(
+        edge(
+            &pools,
+            n["Global Administrator"].id,
+            n["Contoso (Entra ID)"].id,
+            "has_scope_on"
+        )
+        .await
+        .is_some()
+    );
+
+    // Read again: no longer stale.
+    state.lock().unwrap().eligibility_failing = None;
+    engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    let flags: Vec<bool> = pim(pools.clone()).await.iter().map(|r| r.2).collect();
+    assert_eq!(flags, [false, false]);
+
+    // Refused (no licence or permission): only active assignments.
+    state.lock().unwrap().eligibility_failing = Some(403);
+    let refused = engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    assert!(
+        refused[0]
+            .warnings
+            .iter()
+            .any(|w| w.contains("RoleEligibilitySchedule.Read.Directory")),
+        "{refused:?}"
+    );
+    assert!(
+        refused[0]
+            .warnings
+            .iter()
+            .any(|w| w.contains("PrivilegedEligibilitySchedule.Read.AzureADGroup")),
+        "{refused:?}"
+    );
+    assert_eq!(pim(pools.clone()).await.len(), 0);
+    let n = nodes(&pools, root).await;
+    assert!(!n.contains_key("Pia") && !n.contains_key("Pat"));
 }
 
 #[tokio::test]

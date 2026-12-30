@@ -4,6 +4,7 @@ import type { components } from '@usehuxley/api-client';
 
 export type AccessNode = components['schemas']['AccessNode'];
 export type AccessEdge = components['schemas']['AccessEdge'];
+export type Activation = components['schemas']['AccessActivation'];
 export type PathStep = components['schemas']['AccessPathStep'];
 export type NodeName = components['schemas']['AccessNodeName'];
 
@@ -130,10 +131,57 @@ export type ProviderFacts = {
 };
 
 /** An edge's label on the graph: its kind, its privilege, and whether it
- * is only eligible (a PIM-eligible role, sc-422). */
+ * is only eligible (a PIM-eligible role, sc-422), what activating it
+ * takes, and whether it's stale (sc-429). */
 export function edgeLabel(e: MapEdge) {
 	const p = e.privilege ? ` · ${named(PRIVILEGES, e.privilege).toLowerCase()}` : '';
-	return `${named(EDGE_KINDS, e.kind).toLowerCase()}${p}${e.eligible ? ' · eligible' : ''}`;
+	const needs = e.eligible ? activationShort(e.activation) : null;
+	const eligible = e.eligible ? ` · eligible${needs ? ` (${needs})` : ''}` : '';
+	return `${named(EDGE_KINDS, e.kind).toLowerCase()}${p}${eligible}${e.stale ? ' · stale' : ''}`;
+}
+
+/** What activating an eligible edge takes, in a few words: approval,
+ * MFA, or nothing known (sc-429). */
+export function activationShort(a: Activation | null | undefined): string | null {
+	if (!a) return null;
+	if (a.approval) return 'needs approval';
+	if (a.mfa || a.authContext) return 'needs MFA';
+	return null;
+}
+
+/** Everything activating an eligible edge takes (sc-429), for its node's
+ * edge list. */
+export function activationText(a: Activation | null | undefined): string | null {
+	if (!a) return null;
+	const parts: string[] = [];
+	if (a.approval) parts.push('approval');
+	if (a.mfa) parts.push('MFA');
+	if (a.authContext) parts.push(`authentication context ${a.authContext}`);
+	if (a.justification) parts.push('a justification');
+	if (a.ticketing) parts.push('a ticket number');
+	const needs = parts.length > 0 ? `needs ${listed(parts)}` : 'needs nothing more';
+	const hours = duration(a.maxDuration);
+	return hours ? `${needs}; up to ${hours}` : needs;
+}
+
+function listed(parts: string[]) {
+	return parts.length < 2
+		? parts.join('')
+		: `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** An ISO 8601 duration such as `PT8H` or `PT30M`, in words. */
+function duration(d: string | null | undefined): string | null {
+	const m = d ? /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/.exec(d) : null;
+	if (!m || (!m[1] && !m[2] && !m[3])) return null;
+	const out: string[] = [];
+	const unit = (n: string | undefined, one: string) => {
+		if (n && Number(n) > 0) out.push(`${Number(n)} ${one}${Number(n) === 1 ? '' : 's'}`);
+	};
+	unit(m[1], 'day');
+	unit(m[2], 'hour');
+	unit(m[3], 'minute');
+	return out.length > 0 ? out.join(' ') : null;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -192,6 +240,9 @@ export function providerFacts(d: Record<string, unknown>): ProviderFacts {
 	// PIM-eligible (sc-422): the user may activate them.
 	const eligible = strings(d.eligibleRoles);
 	if (eligible.length > 0) add('Eligible admin roles', eligible.join(', '));
+	// PIM for Groups (sc-429): memberships or ownerships the user may activate.
+	const groups = strings(d.eligibleGroups);
+	if (groups.length > 0) add('Eligible groups', groups.join(', '));
 	const scoped = strings(d.scopedRoles);
 	if (scoped.length > 0) add('Roles over part of the tenant', scoped.join(', '));
 	const permissions = [
@@ -480,7 +531,7 @@ export type MapEdge = Pick<
 	AccessEdge,
 	'id' | 'fromNode' | 'toNode' | 'kind' | 'privilege' | 'score'
 > &
-	Partial<Pick<AccessEdge, 'eligible'>>;
+	Partial<Pick<AccessEdge, 'eligible' | 'activation' | 'stale'>>;
 
 /**
  * A whole map laid out left to right: at most `limit` nodes (the first

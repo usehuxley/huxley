@@ -276,11 +276,49 @@ pub struct AccessEdge {
     /// assignment, which the identity must activate before it holds the
     /// role. Counted in the blast radius all the same.
     pub eligible: bool,
+    /// What activating an eligible edge needs (sc-429): Entra ID's PIM
+    /// role management policy for the role or group. `None` when it wasn't
+    /// read, or the edge isn't eligible.
+    #[sqlx(json(nullable))]
+    pub activation: Option<Activation>,
+    /// An eligible edge kept from an earlier sync (sc-429): the last read
+    /// of eligibility failed for now (a timeout or a server error), so it
+    /// may be out of date.
+    pub stale: bool,
     #[sqlx(skip)]
     pub score: Score,
 }
 
-const EDGE: &str = "SELECT id, org_id, from_node, to_node, kind, privilege, scopes, used_scopes, notes, imported, eligible \
+/// What activating a PIM-eligible role or group membership needs (sc-429),
+/// from its role management policy's end-user assignment rules.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AccessActivation)]
+#[allow(clippy::struct_excessive_bools)] // the policy's own switches
+pub struct Activation {
+    /// Someone must approve each activation.
+    pub approval: bool,
+    /// MFA on activation.
+    pub mfa: bool,
+    /// A Conditional Access authentication context on activation (its
+    /// claim value, e.g. `c1`).
+    pub auth_context: Option<String>,
+    pub justification: bool,
+    pub ticketing: bool,
+    /// The longest activation, as an ISO 8601 duration (e.g. `PT8H`).
+    pub max_duration: Option<String>,
+}
+
+impl Activation {
+    /// Whether activating takes a second factor (MFA or an authentication
+    /// context).
+    #[must_use]
+    pub fn strong_auth(&self) -> bool {
+        self.mfa || self.auth_context.is_some()
+    }
+}
+
+const EDGE: &str = "SELECT id, org_id, from_node, to_node, kind, privilege, scopes, used_scopes, notes, imported, eligible, activation, stale \
      FROM grc_access_edges";
 
 /// Totals for the map's header.

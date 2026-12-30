@@ -192,6 +192,8 @@ weights! {
     }
     "Edges" {
         edge_control = 30: "Full control (can act as, stores credential for, federates)",
+        edge_eligible_mfa = 22: "Full control once activated, with MFA (a PIM-eligible role or group)",
+        edge_eligible_approval = 15: "Full control once someone approves (a PIM-eligible role or group)",
         edge_owner = 40: "Owner access",
         edge_admin = 30: "Admin access",
         edge_write = 15: "Write access, or not recorded",
@@ -570,18 +572,25 @@ pub fn score_edge(
     let mut f = Vec::new();
     match e.kind {
         EdgeKind::CanActAs | EdgeKind::StoresCredentialFor | EdgeKind::Federates => {
-            // An eligible role is the holder's to activate when it likes
-            // (sc-422): scored as held.
-            factor(
-                &mut f,
-                "privilege",
-                if e.eligible {
-                    "Full control of the target, once activated (eligible)"
-                } else {
-                    "Full control of the target"
-                },
-                w.edge_control,
-            );
+            // An eligible role is the holder's to activate (sc-422): scored
+            // as held, unless activating it needs approval, or MFA (sc-429).
+            let activation = e.activation.as_ref().filter(|_| e.eligible);
+            let (why, points) = match activation {
+                Some(a) if a.approval => (
+                    "Full control of the target, once someone approves activating it (eligible)",
+                    w.edge_eligible_approval,
+                ),
+                Some(a) if a.strong_auth() => (
+                    "Full control of the target, once activated with MFA (eligible)",
+                    w.edge_eligible_mfa,
+                ),
+                _ if e.eligible => (
+                    "Full control of the target, once activated (eligible)",
+                    w.edge_control,
+                ),
+                _ => ("Full control of the target", w.edge_control),
+            };
+            factor(&mut f, "privilege", why, points);
         }
         EdgeKind::HasScopeOn | EdgeKind::RunsOn => match e.privilege {
             Some(Privilege::Owner) => factor(&mut f, "privilege", "Owner access", w.edge_owner),
@@ -764,8 +773,15 @@ fn gained_by(p: Option<Privilege>, unset: Gained) -> Option<Gained> {
 }
 
 /// The extra effort of a step that takes a sealed credential, or acts as
-/// an identity behind MFA.
-fn hardness(kind: EdgeKind, to: &AccessNode) -> u32 {
+/// an identity behind MFA; or activates an eligible role or group that
+/// needs approval (2) or MFA (1) to activate (sc-429).
+fn hardness(e: &AccessEdge, to: &AccessNode) -> u32 {
+    let kind = e.kind;
+    let activation = match e.activation.as_ref().filter(|_| e.eligible) {
+        Some(a) if a.approval => 2,
+        Some(a) if a.strong_auth() => 1,
+        _ => 0,
+    };
     let sealed = matches!(
         to.credential_storage,
         Some(
@@ -775,11 +791,12 @@ fn hardness(kind: EdgeKind, to: &AccessNode) -> u32 {
         )
     );
     let mfa = matches!(to.mfa, Some(Mfa::Enforced | Mfa::ConditionalAccess));
-    match kind {
-        EdgeKind::StoresCredentialFor if sealed => 1,
-        EdgeKind::CanActAs if mfa => 1,
-        _ => 0,
-    }
+    activation
+        + match kind {
+            EdgeKind::StoresCredentialFor if sealed => 1,
+            EdgeKind::CanActAs if mfa => 1,
+            _ => 0,
+        }
 }
 
 impl<'a> Graph<'a> {
@@ -813,7 +830,7 @@ impl<'a> Graph<'a> {
                     edge: ei,
                     reverse: false,
                     gained,
-                    cost: 1 + hardness(e.kind, &nodes[b]),
+                    cost: 1 + hardness(e, &nodes[b]),
                 });
                 in_degree[b] += 1;
             }
@@ -1238,6 +1255,8 @@ mod tests {
             notes: None,
             imported: false,
             eligible: false,
+            activation: None,
+            stale: false,
             score: Score::default(),
         }
     }
@@ -1558,11 +1577,43 @@ mod tests {
     }
 
     #[test]
+    fn eligible_edges_score_by_what_activating_needs() {
+        // sc-429: approval lowers an eligible edge most, MFA less; nothing
+        // known (or nothing needed) scores it as held.
+        let (from, to) = (node("u", NodeKind::Identity), node("r", NodeKind::Role));
+        let w = Weights::default();
+        let mut e = edge(&from, &to, EdgeKind::CanActAs, None);
+        let active = score_edge(&e, &from, &to, 0, &w).value;
+        e.eligible = true;
+        assert_eq!(score_edge(&e, &from, &to, 0, &w).value, active);
+        e.activation = Some(super::super::Activation {
+            mfa: true,
+            ..Default::default()
+        });
+        let mfa = score_edge(&e, &from, &to, 0, &w).value;
+        e.activation = Some(super::super::Activation {
+            approval: true,
+            mfa: true,
+            ..Default::default()
+        });
+        let approval = score_edge(&e, &from, &to, 0, &w);
+        assert!(
+            approval.value < mfa && mfa < active,
+            "{approval:?} {mfa} {active}"
+        );
+        assert!(approval.factors[0].label.contains("approves"));
+        // And activating is harder along a path.
+        assert_eq!(hardness(&e, &to), 2);
+        e.eligible = false;
+        assert_eq!(hardness(&e, &to), 0, "only eligible edges");
+    }
+
+    #[test]
     fn weights_can_be_tuned() {
         let defaults = Weights::default();
         assert_eq!(defaults.get("auth_static_secret"), Some(15));
         assert!(defaults.overrides().is_empty());
-        assert_eq!(Weights::FIELDS.len(), 40);
+        assert_eq!(Weights::FIELDS.len(), 42);
         let mut overrides = serde_json::Map::new();
         overrides.insert("auth_static_secret".into(), 30.into());
         overrides.insert("no_owner".into(), 0.into());

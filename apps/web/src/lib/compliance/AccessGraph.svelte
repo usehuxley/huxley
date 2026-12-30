@@ -127,7 +127,7 @@
 				source: e.fromNode,
 				target: e.toNode,
 				label: edgeLabel(e),
-				class: `access-edge-${e.score.band}${e.eligible ? ' access-edge-eligible' : ''}`,
+				class: `access-edge-${e.score.band}${e.eligible ? ' access-edge-eligible' : ''}${e.stale ? ' access-edge-stale' : ''}`,
 				data: { focus, shift: shift.get(e.id) ?? 0 },
 				markerEnd
 			}));
@@ -225,7 +225,15 @@
 					<svg class="access-dash" width="20" height="8" aria-hidden="true">
 						<line x1="0" y1="4" x2="20" y2="4" />
 					</svg>
-					Eligible role (activated on demand)
+					Eligible role or group (activated on demand)
+				</li>
+			{/if}
+			{#if map.edges.some((e) => e.stale)}
+				<li class="flex items-center gap-1.5">
+					<svg class="access-dash access-dash-stale" width="20" height="8" aria-hidden="true">
+						<line x1="0" y1="4" x2="20" y2="4" />
+					</svg>
+					Stale (kept from an earlier sync)
 				</li>
 			{/if}
 		{:else}
@@ -327,6 +335,12 @@
 	}
 	.access-graph :global(.access-edge-eligible .svelte-flow__edge-path) {
 		stroke-dasharray: 6 4;
+	}
+	.access-graph :global(.access-edge-stale .svelte-flow__edge-path) {
+		opacity: 0.45;
+	}
+	.access-dash-stale {
+		opacity: 0.45;
 	}
 	.access-dash line {
 		stroke: var(--hx-border-strong);

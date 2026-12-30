@@ -30,8 +30,8 @@ use uuid::Uuid;
 use super::analysis::privilege_from_scopes;
 use super::import::{Facts, Run};
 use super::{
-    AuthMechanism, CredentialStorage, Criticality, EdgeKind, Mfa, NodeKind, NodeStatus, Privilege,
-    Source, Tenancy,
+    Activation, AuthMechanism, CredentialStorage, Criticality, EdgeKind, Mfa, NodeKind, NodeStatus,
+    Privilege, Source, Tenancy,
 };
 use crate::{GrcError, GrcResult};
 
@@ -117,6 +117,11 @@ pub struct Directory {
     /// keeps six months; identities that couldn't be read).
     pub keep_unseen: Vec<&'static str>,
     pub removed: Vec<String>,
+    /// `external_id` prefixes of the roles (`role:`) and groups
+    /// (`group:<id>`) whose eligibility couldn't be read just now (a
+    /// timeout or a server error, sc-429): the eligible edges to them from
+    /// earlier syncs are kept, marked stale, with the nodes at their ends.
+    pub stale_eligible: Vec<String>,
     /// What couldn't be read, in plain words.
     pub warnings: Vec<String>,
 }
@@ -289,7 +294,13 @@ pub struct Link {
     pub privilege: Option<Privilege>,
     /// A PIM-eligible role assignment, not an active one (sc-422).
     pub eligible: bool,
+    /// What activating it needs, when eligible and known (sc-429).
+    pub activation: Option<Activation>,
 }
+
+/// How a link is held: `None` actively; `Some` eligibly (PIM), with what
+/// activating it needs when that's known (sc-429).
+type Eligibility = Option<Option<Activation>>;
 
 fn level(p: Option<Privilege>) -> u8 {
     match p {
@@ -327,7 +338,7 @@ impl Census {
     }
 
     fn link(&mut self, from: &str, to: &str, kind: EdgeKind, privilege: Option<Privilege>) {
-        self.link_as(from, to, kind, privilege, false);
+        self.link_as(from, to, kind, privilege, None);
     }
 
     /// [`Self::link`], eligible or not: an active link wins over an
@@ -338,14 +349,22 @@ impl Census {
         to: &str,
         kind: EdgeKind,
         privilege: Option<Privilege>,
-        eligible: bool,
+        eligible: Eligibility,
     ) {
         if from == to {
             return;
         }
         let key = (from.to_owned(), to.to_owned(), kind);
         if let Some(&at) = self.seen.get(&key) {
-            self.links[at].eligible &= eligible;
+            let l = &mut self.links[at];
+            match eligible {
+                None => {
+                    l.eligible = false;
+                    l.activation = None;
+                }
+                Some(a) if l.eligible && l.activation.is_none() => l.activation = a,
+                Some(_) => {}
+            }
             return;
         }
         self.seen.insert(key, self.links.len());
@@ -354,7 +373,8 @@ impl Census {
             to: to.to_owned(),
             kind,
             privilege,
-            eligible,
+            eligible: eligible.is_some(),
+            activation: eligible.flatten(),
         });
     }
 
@@ -367,7 +387,7 @@ impl Census {
         name: &str,
         privilege: Privilege,
         details: Value,
-        eligible: bool,
+        eligible: Eligibility,
     ) {
         let r = self.entry(key.to_owned(), NodeKind::Role, name);
         r.privilege = Some(privilege);
@@ -539,9 +559,10 @@ fn put(d: &mut Value, key: &str, v: Value) {
 /// Entra ID (Microsoft Graph).
 pub mod entra {
     use super::{
-        App, AuthMechanism, BTreeSet, Census, Credential, CredentialStorage, Date, Directory,
-        EdgeKind, HashMap, IDENTITY_PREFIXES, Mfa, NodeKind, Privilege, Provider, Tenancy, Value,
-        clip, credentials, current, json, privilege_from_scopes, put, rfc3339, s, sorted, when,
+        Activation, App, AuthMechanism, BTreeSet, Census, Credential, CredentialStorage, Date,
+        Directory, EdgeKind, Eligibility, HashMap, IDENTITY_PREFIXES, Mfa, NodeKind, Privilege,
+        Provider, Tenancy, Value, clip, credentials, current, json, privilege_from_scopes, push,
+        put, rfc3339, s, sorted, when,
     };
 
     /// Microsoft's own tenants: their first-party apps are in every tenant.
@@ -600,8 +621,26 @@ pub mod entra {
         /// read (they need RoleEligibilitySchedule.Read.Directory, and
         /// Entra ID P2 or ID Governance in the tenant).
         pub role_eligibilities: Option<&'a [Value]>,
+        /// `GET /policies/roleManagementPolicyAssignments?$filter=scopeId eq '/'
+        /// and scopeType eq 'DirectoryRole'&$expand=policy($expand=rules)`:
+        /// each role's PIM policy, for what activating it needs (sc-429);
+        /// `None` when it couldn't be read (it needs
+        /// RoleManagementPolicy.Read.Directory).
+        pub role_policies: Option<&'a [Value]>,
         /// By group ID: `GET /groups/{id}/members` of the groups holding a role.
         pub group_members: HashMap<String, Vec<Value>>,
+        /// By group ID, for the groups holding a role: PIM for Groups
+        /// eligible members and owners (`GET /identityGovernance/
+        /// privilegedAccess/group/eligibilityScheduleInstances?$filter=groupId
+        /// eq '…'&$expand=principal`, sc-429). A group missing wasn't read.
+        pub group_eligibilities: HashMap<String, Vec<Value>>,
+        /// By group ID: the group's PIM policies (`roleDefinitionId`
+        /// `member` and `owner`), like `role_policies` with `scopeType eq
+        /// 'Group'`.
+        pub group_policies: HashMap<String, Vec<Value>>,
+        /// See [`super::Directory::stale_eligible`]: set by the caller from
+        /// the failures it saw (sc-429).
+        pub stale: Vec<String>,
         /// `GET /reports/authenticationMethods/userRegistrationDetails`;
         /// `None` when it couldn't be read (it needs Entra ID P1 or P2).
         pub registration: Option<&'a [Value]>,
@@ -635,6 +674,53 @@ pub mod entra {
         } else {
             Privilege::Write
         }
+    }
+
+    /// What activating an eligible assignment needs, from a role
+    /// management policy assignment (`$expand=policy($expand=rules)`): its
+    /// end-user assignment rules (sc-429).
+    #[must_use]
+    pub fn activation(assignment: &Value) -> Activation {
+        let mut a = Activation::default();
+        for rule in assignment["policy"]["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            match s(&rule["id"]) {
+                Some("Approval_EndUser_Assignment") => {
+                    a.approval = rule["setting"]["isApprovalRequired"] == json!(true);
+                }
+                Some("Enablement_EndUser_Assignment") => {
+                    let on = |r: &str| {
+                        rule["enabledRules"]
+                            .as_array()
+                            .is_some_and(|l| l.iter().any(|x| x.as_str() == Some(r)))
+                    };
+                    a.mfa = on("MultiFactorAuthentication");
+                    a.justification = on("Justification");
+                    a.ticketing = on("Ticketing");
+                }
+                Some("AuthenticationContext_EndUser_Assignment") => {
+                    if rule["isEnabled"] == json!(true) {
+                        a.auth_context = s(&rule["claimValue"]).map(|c| clip(c, 50));
+                    }
+                }
+                Some("Expiration_EndUser_Assignment") => {
+                    a.max_duration = s(&rule["maximumDuration"]).map(|d| clip(d, 30));
+                }
+                _ => {}
+            }
+        }
+        a
+    }
+
+    /// Policies by `roleDefinitionId`: what activating each needs.
+    fn activations(policies: &[Value]) -> HashMap<&str, Activation> {
+        policies
+            .iter()
+            .filter_map(|p| Some((s(&p["roleDefinitionId"])?, activation(p))))
+            .collect()
     }
 
     /// A user (an assignment's principal, a group member, an owner).
@@ -680,6 +766,7 @@ pub mod entra {
                 .filter_map(|d| Some((s(&d["id"])?, d)))
                 .collect();
             let eligible = p.role_eligibilities.unwrap_or_default();
+            let policies = p.role_policies.map(activations);
             let all = p
                 .role_assignments
                 .iter()
@@ -689,6 +776,11 @@ pub mod entra {
                 let Some(def_id) = s(&a["roleDefinitionId"]) else {
                     continue;
                 };
+                let held: Eligibility = eligible.then(|| {
+                    policies
+                        .as_ref()
+                        .and_then(|by_role| by_role.get(def_id).cloned())
+                });
                 let def = defs.get(def_id).copied().unwrap_or(&Value::Null);
                 let name = s(&def["displayName"]).unwrap_or(def_id);
                 let template = s(&def["templateId"]).or(Some(def_id));
@@ -739,7 +831,7 @@ pub mod entra {
                         "templateId": s(&def["templateId"]),
                         "builtIn": def["isBuiltIn"].as_bool(),
                     }),
-                    eligible,
+                    held,
                 );
             }
             for (gid, members) in &p.group_members {
@@ -755,6 +847,7 @@ pub mod entra {
                     }
                 }
             }
+            pim_groups(p, &mfa, census);
         }
         // An app's owners can add a credential to it and sign in as it.
         for app in apps {
@@ -774,6 +867,45 @@ pub mod entra {
                     Some(_) => continue,
                 };
                 census.link(&from, &app.external_id, EdgeKind::CanActAs, None);
+            }
+        }
+    }
+
+    /// PIM for Groups (sc-429): a user eligible to be a member or owner of
+    /// a group holding a role can act as it once activated (an owner can
+    /// add themselves), so each gets an eligible edge to the group.
+    fn pim_groups(p: &People<'_>, mfa: &HashMap<&str, bool>, census: &mut Census) {
+        let mut groups: Vec<&String> = p.group_eligibilities.keys().collect();
+        groups.sort();
+        for gid in groups {
+            let group = format!("group:{gid}");
+            let Some(name) = census.ids.get(&group).map(|g| g.name.clone()) else {
+                continue;
+            };
+            let policies = p.group_policies.get(gid).map(|l| activations(l));
+            for e in &p.group_eligibilities[gid] {
+                let fallback = json!({ "id": e["principalId"] });
+                let principal = if e["principal"].is_object() {
+                    &e["principal"]
+                } else {
+                    &fallback
+                };
+                if s(&principal["@odata.type"]).is_some_and(|t| t != "#microsoft.graph.user") {
+                    continue;
+                }
+                let Some(u) = user(census, principal, mfa) else {
+                    continue;
+                };
+                let access = s(&e["accessId"]).unwrap_or("member");
+                let activation = policies.as_ref().and_then(|by| by.get(access).cloned());
+                if let Some(i) = census.ids.get_mut(&u) {
+                    push(
+                        &mut i.details,
+                        "eligibleGroups",
+                        json!(format!("{} ({})", clip(&name, 150), clip(access, 20))),
+                    );
+                }
+                census.link_as(&u, &group, EdgeKind::CanActAs, None, Some(activation));
             }
         }
     }
@@ -994,14 +1126,29 @@ pub mod entra {
             ),
             Some(_) => {}
         }
-        if r.people
-            .as_ref()
-            .is_some_and(|p| p.role_eligibilities.is_none())
-        {
-            warnings.push(
-                "PIM-eligible roles couldn't be read (they need RoleEligibilitySchedule.Read.Directory, and Entra ID P2 or ID Governance): only active role assignments were mapped."
-                    .to_owned(),
-            );
+        if let Some(p) = &r.people {
+            if p.role_eligibilities.is_none() {
+                warnings.push(if p.stale.iter().any(|x| x == "role:") {
+                    "PIM-eligible roles couldn't be read just now (Graph timed out or failed): the eligible roles from the last sync are kept, marked stale."
+                        .to_owned()
+                } else {
+                    "PIM-eligible roles couldn't be read (they need RoleEligibilitySchedule.Read.Directory, and Entra ID P2 or ID Governance): only active role assignments were mapped."
+                        .to_owned()
+                });
+            } else if p.role_policies.is_none()
+                && p.role_eligibilities.is_some_and(|e| !e.is_empty())
+            {
+                warnings.push(
+                    "PIM activation requirements couldn't be read (they need RoleManagementPolicy.Read.Directory): eligible roles are scored as if activating them needed nothing."
+                        .to_owned(),
+                );
+            }
+            if p.stale.iter().any(|x| x.starts_with("group:")) {
+                warnings.push(
+                    "Some groups' PIM-eligible members couldn't be read just now (Graph timed out or failed): their eligible members from the last sync are kept, marked stale."
+                        .to_owned(),
+                );
+            }
         }
         let (identities, links) = census.finish(&mut warnings);
         Directory {
@@ -1023,6 +1170,7 @@ pub mod entra {
                 IDENTITY_PREFIXES.to_vec()
             },
             removed: Vec::new(),
+            stale_eligible: r.people.as_ref().map_or_else(Vec::new, |p| p.stale.clone()),
             warnings,
         }
     }
@@ -1288,7 +1436,7 @@ pub mod google {
                     s(&r["roleName"]).unwrap_or("Super Admin"),
                     Privilege::Owner,
                     role_details(&role[5..], r),
-                    false,
+                    None,
                 ),
                 None => census.role(
                     &key,
@@ -1296,7 +1444,7 @@ pub mod google {
                     "Super Admin",
                     Privilege::Owner,
                     json!({ "provider": "google_workspace", "superAdmin": true }),
-                    false,
+                    None,
                 ),
             }
         }
@@ -1346,7 +1494,7 @@ pub mod google {
                 name,
                 role_privilege(role),
                 role_details(role_id, role),
-                false,
+                None,
             );
         }
         // The groups holding a role, then the groups in them (sc-422),
@@ -1615,6 +1763,7 @@ pub mod google {
             // Delegation isn't all in the log: keep what it doesn't show
             // removed (and what a person added, sc-415).
             keep_unseen,
+            stale_eligible: Vec::new(),
             removed: if r.delegation.is_some() {
                 removed
             } else {
@@ -1698,8 +1847,9 @@ pub async fn apply(
         f.external_id = Some(&i.external_id);
         f.privilege = i.privilege;
         // Roles' privilege is the provider's fact; a user's or group's only
-        // when every role was read.
-        f.privilege_is_fact = i.kind == NodeKind::Role || dir.identities_complete;
+        // when every role was read (and no eligibility was kept stale).
+        f.privilege_is_fact =
+            i.kind == NodeKind::Role || (dir.identities_complete && dir.stale_eligible.is_empty());
         f.status = i.enabled.map(|e| {
             if e {
                 NodeStatus::Active
@@ -1726,9 +1876,20 @@ pub async fn apply(
     }
     for l in &dir.links {
         if let (Some(&a), Some(&b)) = (by_ref.get(l.from.as_str()), by_ref.get(l.to.as_str())) {
-            run.edge_as(a, b, l.kind, l.privilege, &[], l.eligible)
-                .await?;
+            run.edge_as(
+                a,
+                b,
+                l.kind,
+                l.privilege,
+                &[],
+                l.eligible,
+                l.activation.as_ref(),
+            )
+            .await?;
         }
+    }
+    if !dir.stale_eligible.is_empty() {
+        keep_stale(&mut run, org, connection.0, source, &dir.stale_eligible).await?;
     }
     // Kept though not reported (delegation the audit log no longer shows,
     // identities that couldn't be read), with their edges.
@@ -1813,6 +1974,69 @@ pub async fn apply(
     )
     .await?;
     Ok(summary)
+}
+
+/// Eligibility that couldn't be read just now (sc-429): the eligible edges
+/// to the roles and groups `prefixes` name, from earlier syncs and not
+/// reported this time, are kept and marked stale. A node at their ends that
+/// wasn't reported is kept as it was, with its edges (a role's to the
+/// tenant).
+async fn keep_stale(
+    run: &mut Run<'_>,
+    org: Uuid,
+    connection: Uuid,
+    source: Source,
+    prefixes: &[String],
+) -> GrcResult<()> {
+    let stale: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT e.id, e.from_node, e.to_node FROM grc_access_edges e \
+           JOIN grc_access_nodes t ON t.id = e.to_node \
+          WHERE e.org_id = $1 AND e.imported AND e.eligible AND e.source_ref = $2 \
+            AND t.source = $3 AND t.source_ref = $2 AND NOT (e.id = ANY ($4)) \
+            AND EXISTS (SELECT 1 FROM unnest($5::text[]) p WHERE starts_with(t.external_id, p))",
+    )
+    .bind(org)
+    .bind(connection)
+    .bind(source)
+    .bind(&run.edges)
+    .bind(prefixes)
+    .fetch_all(&mut *run.conn)
+    .await?;
+    if stale.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = stale.iter().map(|e| e.0).collect();
+    sqlx::query("UPDATE grc_access_edges SET stale = true, updated_at = now() WHERE id = ANY ($1)")
+        .bind(&ids)
+        .execute(&mut *run.conn)
+        .await?;
+    run.edges.extend(ids);
+    let unseen: Vec<Uuid> = stale
+        .iter()
+        .flat_map(|e| [e.1, e.2])
+        .filter(|n| !run.nodes.contains(n))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if unseen.is_empty() {
+        return Ok(());
+    }
+    let edges: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM grc_access_edges WHERE org_id = $1 AND imported AND source_ref = $2 \
+            AND (from_node = ANY ($3) OR to_node = ANY ($3))",
+    )
+    .bind(org)
+    .bind(connection)
+    .bind(&unseen)
+    .fetch_all(&mut *run.conn)
+    .await?;
+    for e in edges {
+        if !run.edges.contains(&e) {
+            run.edges.push(e);
+        }
+    }
+    run.nodes.extend(unseen);
+    Ok(())
 }
 
 /// Removes `source` nodes of `connection` (or, with `None`, of any
@@ -2256,6 +2480,39 @@ mod tests {
             "g1".to_owned(),
             vec![user("u-hd", "Hal"), user("u-ga", "Grace")],
         );
+        // Activation (sc-429): Global Administrator needs approval and MFA;
+        // the group's membership MFA only.
+        let rules = |approval: bool, enabled: Value| {
+            json!({ "rules": [
+                { "id": "Approval_EndUser_Assignment", "setting": { "isApprovalRequired": approval } },
+                { "id": "Enablement_EndUser_Assignment", "enabledRules": enabled },
+                { "id": "AuthenticationContext_EndUser_Assignment", "isEnabled": false, "claimValue": null },
+                { "id": "Expiration_EndUser_Assignment", "maximumDuration": "PT8H" },
+                { "id": "Notification_Admin_Admin_Eligibility" }] })
+        };
+        let role_policies = vec![json!({ "roleDefinitionId": entra::OWNER_ROLES[0],
+                    "policy": rules(true, json!(["MultiFactorAuthentication", "Justification"])) })];
+        // PIM for Groups (sc-429): Pat may activate membership of the
+        // helpdesk group; Hal, a member already, ownership too.
+        let mut group_eligibilities = HashMap::new();
+        group_eligibilities.insert(
+            "g1".to_owned(),
+            vec![
+                json!({ "groupId": "g1", "accessId": "member", "principalId": "u-pat",
+                        "principal": user("u-pat", "Pat") }),
+                json!({ "groupId": "g1", "accessId": "owner", "principalId": "u-hd",
+                        "principal": user("u-hd", "Hal") }),
+            ],
+        );
+        group_eligibilities.insert("g-none".to_owned(), vec![]);
+        let mut group_policies = HashMap::new();
+        group_policies.insert(
+            "g1".to_owned(),
+            vec![
+                json!({ "roleDefinitionId": "member", "policy": rules(false, json!(["MultiFactorAuthentication"])) }),
+                json!({ "roleDefinitionId": "owner", "policy": rules(true, json!([])) }),
+            ],
+        );
         let r = entra::Responses {
             organization: Some(&organization),
             service_principals: &sps,
@@ -2268,12 +2525,17 @@ mod tests {
                 role_definitions: &definitions,
                 role_assignments: &role_assignments,
                 role_eligibilities: Some(&eligibilities),
+                role_policies: Some(&role_policies),
                 group_members,
+                group_eligibilities,
+                group_policies,
+                stale: Vec::new(),
                 registration: Some(&registration),
                 complete: true,
             }),
         };
         let mut d = entra::directory(&r, "Contoso Graph", date!(2026 - 12 - 29));
+        assert_eq!(d.stale_eligible, Vec::<String>::new());
         assert_eq!(d.tenant_name, "Contoso (Entra ID)");
         assert_eq!(d.tenant_details["domain"], "contoso.example");
         assert!(d.last_use_complete);
@@ -2401,7 +2663,7 @@ mod tests {
         ));
         assert!(has("user:u-ada", "sp:script-sp", EdgeKind::CanActAs));
         assert!(!d.links.iter().any(|l| l.from == "user:u-unit"));
-        assert_eq!(d.identities.len(), 9, "{:?}", d.identities);
+        assert_eq!(d.identities.len(), 10, "{:?}", d.identities);
 
         // Eligible roles (sc-422): an edge marked eligible; the privilege
         // counts, the role listed apart.
@@ -2413,6 +2675,43 @@ mod tests {
         };
         assert_eq!(eligible("user:u-pim"), Some(true));
         assert_eq!(eligible("user:u-ga"), Some(false), "active wins");
+        // What activating it needs (sc-429).
+        let link = |from: &str, to: &str| {
+            d.links
+                .iter()
+                .find(|l| l.from == from && l.to == to)
+                .unwrap()
+                .clone()
+        };
+        let pia_ga = link("user:u-pim", &ga_role);
+        assert_eq!(
+            pia_ga.activation,
+            Some(Activation {
+                approval: true,
+                mfa: true,
+                justification: true,
+                max_duration: Some("PT8H".into()),
+                ..Activation::default()
+            })
+        );
+        assert_eq!(link("user:u-ga", &ga_role).activation, None);
+        // PIM for Groups (sc-429): Pat's eligible membership, MFA to
+        // activate; Hal's active membership wins over his eligible
+        // ownership.
+        let pat = link("user:u-pat", "group:g1");
+        assert!(pat.eligible);
+        let a = pat.activation.unwrap();
+        assert!(a.mfa && !a.approval);
+        assert!(!link("user:u-hd", "group:g1").eligible);
+        assert_eq!(
+            id("user:u-pat").details["eligibleRoles"],
+            json!(["Helpdesk Administrator"])
+        );
+        assert_eq!(
+            id("user:u-pat").details["eligibleGroups"],
+            json!(["Helpdesk Admins (member)"])
+        );
+        assert_eq!(id("user:u-pat").privilege, Some(Privilege::Admin));
         let pia = id("user:u-pim");
         assert_eq!(pia.privilege, Some(Privilege::Owner));
         assert_eq!(
@@ -2461,6 +2760,55 @@ mod tests {
     }
 
     #[test]
+    fn eligibility_failing_for_now_is_kept_stale() {
+        // sc-429: a timeout keeps the last sync's eligible roles; a refusal
+        // doesn't.
+        let definitions: Vec<Value> = vec![];
+        let dir = |stale: Vec<String>| {
+            let r = entra::Responses {
+                people: Some(entra::People {
+                    role_definitions: &definitions,
+                    role_assignments: &[],
+                    stale,
+                    complete: true,
+                    ..entra::People::default()
+                }),
+                ..entra::Responses::default()
+            };
+            entra::directory(&r, "Contoso", date!(2026 - 12 - 30))
+        };
+        let d = dir(vec!["role:".into(), "group:g1".into()]);
+        assert_eq!(d.stale_eligible, ["role:", "group:g1"]);
+        assert!(
+            d.warnings
+                .iter()
+                .any(|w| w.contains("from the last sync are kept, marked stale"))
+        );
+        assert!(
+            d.warnings
+                .iter()
+                .any(|w| w.contains("PIM-eligible members couldn't be read just now"))
+        );
+        let d = dir(vec![]);
+        assert_eq!(d.stale_eligible, Vec::<String>::new());
+        assert!(
+            d.warnings
+                .iter()
+                .any(|w| w.contains("RoleEligibilitySchedule.Read.Directory"))
+        );
+    }
+
+    #[test]
+    fn activation_rules_are_read() {
+        let a = entra::activation(&json!({ "policy": { "rules": [
+            { "id": "AuthenticationContext_EndUser_Assignment", "isEnabled": true, "claimValue": "c1" },
+            { "id": "Enablement_EndUser_Assignment", "enabledRules": ["Ticketing"] }] } }));
+        assert_eq!(a.auth_context.as_deref(), Some("c1"));
+        assert!(a.strong_auth() && a.ticketing && !a.approval && !a.mfa);
+        assert_eq!(entra::activation(&json!({})), Activation::default());
+    }
+
+    #[test]
     fn the_most_privileged_identities_are_kept() {
         let mut c = Census::default();
         c.role(
@@ -2469,7 +2817,7 @@ mod tests {
             "Global Administrator",
             Privilege::Owner,
             json!({}),
-            false,
+            None,
         );
         c.entry("user:boss".into(), NodeKind::Identity, "Zed");
         for i in 0..MAX_USERS {

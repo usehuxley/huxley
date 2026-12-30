@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	COLUMN_GAP,
 	NODE_WIDTH,
+	activationText,
 	edgeGeometry,
 	edgeLabel,
 	edgeShifts,
@@ -139,6 +140,33 @@ describe('edgeLabel', () => {
 		expect(edgeLabel({ ...edge('u', 'r'), kind: 'can_act_as', eligible: true })).toBe(
 			'can act as · eligible'
 		);
+	});
+
+	it('adds what activating takes, and staleness (sc-429)', () => {
+		const a = {
+			approval: true,
+			mfa: true,
+			authContext: null,
+			justification: true,
+			ticketing: false,
+			maxDuration: 'PT8H'
+		};
+		const e = { ...edge('u', 'r'), kind: 'can_act_as' as const, eligible: true, activation: a };
+		expect(edgeLabel(e)).toBe('can act as · eligible (needs approval)');
+		expect(edgeLabel({ ...e, activation: { ...a, approval: false }, stale: true })).toBe(
+			'can act as · eligible (needs MFA) · stale'
+		);
+		expect(activationText(a)).toBe('needs approval, MFA and a justification; up to 8 hours');
+		expect(
+			activationText({
+				...a,
+				approval: false,
+				mfa: false,
+				justification: false,
+				maxDuration: 'PT1H30M'
+			})
+		).toBe('needs nothing more; up to 1 hour 30 minutes');
+		expect(activationText(null)).toBeNull();
 	});
 });
 
