@@ -65,5 +65,9 @@
   { "name": "Web pages on three ports", "expect": "nas", "min": 40,
     "hosts": [{ "ip": "192.168.1.71", "macs": [{ "mac": "00:11:32:00:00:71", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [5000, 5001, 8080],
       "http": [{ "port": 5000, "legacy_tls": true }, { "port": 5001, "title": "Synology DiskStation" },
+        { "port": 8080, "title": "FortiGate", "url": "https://192.168.1.1/login" }] }] },
+  { "name": "Printer named only in its Server header, with a redirect away", "expect": "printer", "min": 40,
+    "hosts": [{ "ip": "192.168.1.52", "macs": [{ "mac": "da:a1:19:12:34:59", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [80, 443, 8080],
+      "http": [{ "port": 80, "server": "HP HTTP Server; HP LaserJet Pro M404dn" }, { "port": 443, "legacy_tls": true },
         { "port": 8080, "title": "FortiGate", "url": "https://192.168.1.1/login" }] }] }
 ]
