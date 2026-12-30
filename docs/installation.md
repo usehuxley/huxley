@@ -14,10 +14,11 @@ Huxley hasn't had a release yet. Expect breaking changes between versions, and d
 |---|---|---|
 | **Docker Compose** | One server: trying Huxley, or a small install | [With Docker Compose](#with-docker-compose), below |
 | **Kubernetes (Helm)** | Larger installs that scale out | [Kubernetes](kubernetes.md) |
+| **A plain host (systemd)** | One server without containers | [On a plain host](systemd.md) |
 | **Cloud templates (Terraform)** | AWS, Azure or DigitalOcean with managed services | [Cloud templates](cloud.md) |
 | **Marketplace image** | A ready-made server on a cloud marketplace, once Huxley is listed | [From a marketplace image](cloud.md#from-a-marketplace-image) |
 
-There are no operating system packages (deb, rpm) for the server. The installers under `packaging/` in the repository are for the [Huxley Agent](agents.md) that runs on managed devices, not for the server.
+There are no operating system packages (deb, rpm) for the server; [`deploy/systemd`](systemd.md) has unit files for running it without them. The installers under `packaging/` in the repository are for the [Huxley Agent](agents.md) that runs on managed devices, not for the server.
 
 ### What you're installing
 

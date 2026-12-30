@@ -1,0 +1,62 @@
+# Huxley's agent gateway on a plain host: `huxley agent-gateway`, where
+# Huxley Agents on devices connect (TCP 8444, mutual TLS). Only if you use
+# agents. See docs/systemd.md.
+#
+# Settings go in /etc/huxley/agent-gateway.env (HUXLEY_AGENTS__* and the
+# same HUXLEY_CRYPTO__* settings as the server, see docs/agents.md). Its
+# database URL (its own login, from `huxley admin agent-gateway-login`) and
+# the key-encryption key are credentials, as for the server.
+
+[Unit]
+Description=Huxley agent gateway
+Documentation=https://github.com/usehuxley/huxley/blob/main/docs/systemd.md
+Wants=network-online.target
+After=network-online.target postgresql.service huxley.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=huxley
+Group=huxley
+EnvironmentFile=/etc/huxley/agent-gateway.env
+LoadCredential=agent_gateway_db_url:/etc/huxley/agent_gateway_db_url
+LoadCredential=kek:/etc/huxley/kek
+Environment=HUXLEY_AGENTS__ENABLED=true
+Environment=HUXLEY_AGENTS__GATEWAY__DATABASE_URL_FILE=%d/agent_gateway_db_url
+Environment=HUXLEY_CRYPTO__KEK_FILE=%d/kek
+ExecStart=/usr/local/bin/huxley agent-gateway
+
+# Restarts after a failure, and after the setup wizard's restore (exit 75).
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# Hardening, as for the server. The update repository
+# (HUXLEY_AGENTS__GATEWAY__UPDATES_DIR) is only read.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
