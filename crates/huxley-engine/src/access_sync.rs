@@ -14,6 +14,7 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use huxley_core::RequestContext;
 use huxley_db::{OrgScope, begin_scoped};
+use huxley_grc::access::Source;
 use huxley_grc::access::idp::{self, Directory, Provider, ProviderSummary, entra, google};
 use serde_json::{Value as Json, json};
 use time::OffsetDateTime;
@@ -34,13 +35,16 @@ const MAX_DETAILED: usize = 500;
 const USER_PAGES: usize = 2;
 /// Most groups holding a role whose members are read.
 const MAX_GROUPS: usize = 50;
+/// Most other groups (given an app role on an app, sc-435) whose members
+/// and PIM-eligible members are read: the most privileged roles first.
+const MAX_APP_GROUPS: usize = 50;
 /// Google groups nested in those (sc-422): how deep, and how many more,
 /// are read.
 const MAX_NESTING: usize = 5;
 const MAX_NESTED: usize = 100;
 
 const SP_FIELDS: &str = "id,appId,displayName,appOwnerOrganizationId,servicePrincipalType,accountEnabled,\
-    appRoles,publisherName,verifiedPublisher,preferredSingleSignOnMode,passwordCredentials,keyCredentials";
+    appRoles,appRoleAssignmentRequired,publisherName,verifiedPublisher,preferredSingleSignOnMode,passwordCredentials,keyCredentials";
 const APP_FIELDS: &str = "id,appId,displayName,passwordCredentials,keyCredentials";
 
 /// One connection's read: what it says, or why it couldn't be read.
@@ -49,6 +53,8 @@ type Fetched = Result<Directory, String>;
 type Tokens = Result<(String, Vec<Json>), String>;
 /// A service principal's ID, app role assignments and owners.
 type Detail = Result<(String, Vec<Json>, Vec<Json>), String>;
+/// A service principal's ID, and who is given its app roles (sc-435).
+type Assignees = Result<(String, Vec<Json>), Failed>;
 /// A group's ID, the group (Google) and its members.
 type Members = Result<(String, Json, Vec<Json>), String>;
 
@@ -81,7 +87,7 @@ impl Engine {
         let mut done = Vec::new();
         for (id, key, name, integration) in &found {
             let (provider, fetched) = if integration == ENTRA_INTEGRATION {
-                (Provider::Entra, self.read_entra(org, key, name).await)
+                (Provider::Entra, self.read_entra(org, *id, key, name).await)
             } else {
                 (
                     Provider::GoogleWorkspace,
@@ -136,10 +142,12 @@ impl Engine {
                     failure["message"].as_str().unwrap_or("the call failed")
                 ),
                 transient: transient(&failure),
+                licence: licence(&failure),
             }),
             Err(e) => Err(Failed {
                 message: format!("{action}: {e}"),
                 transient: true,
+                licence: false,
             }),
         }
     }
@@ -163,7 +171,7 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_lines)] // apps, then identities
-    async fn read_entra(&self, org: Uuid, key: &str, name: &str) -> Fetched {
+    async fn read_entra(&self, org: Uuid, connection: Uuid, key: &str, name: &str) -> Fetched {
         let c = Conn {
             integration: ENTRA_INTEGRATION,
             key,
@@ -241,6 +249,52 @@ impl Engine {
             assignments.insert(id.clone(), a);
             owners.insert(id, o);
         }
+        // Who is assigned to the apps (sc-435): the groups given an app
+        // role are mapped, with their members and PIM-eligible members.
+        let assignees: Vec<String> = sps
+            .iter()
+            .filter(|sp| entra::needs_assignees(sp))
+            .filter_map(|sp| sp["id"].as_str().map(str::to_owned))
+            .take(MAX_DETAILED)
+            .collect();
+        let calls: Vec<BoxFuture<'_, Assignees>> = assignees
+            .iter()
+            .map(|id| self.entra_assignees(&c, id))
+            .collect();
+        let found: Vec<Assignees> = stream::iter(calls)
+            .buffer_unordered(PARALLEL)
+            .collect()
+            .await;
+        let mut assigned_to = HashMap::new();
+        let mut unread = 0;
+        for a in found {
+            match a {
+                Ok((id, list)) => {
+                    assigned_to.insert(id, list);
+                }
+                Err(_) => unread += 1,
+            }
+        }
+        if unread > 0 {
+            warnings.push(format!(
+                "Who is assigned to {unread} app{} couldn't be read: the groups given their app roles may be missing, and users and groups not found were left as they were.",
+                if unread == 1 { "" } else { "s" }
+            ));
+        }
+        let app_groups: Vec<String> = {
+            let all = entra::assigned_groups(&entra::Responses {
+                service_principals: &sps,
+                assigned_to: assigned_to.clone(),
+                ..entra::Responses::default()
+            });
+            if all.len() > MAX_APP_GROUPS {
+                warnings.push(format!(
+                    "{} groups are given app roles: only the {MAX_APP_GROUPS} with the most privileged roles had their members and PIM-eligible members read.",
+                    all.len()
+                ));
+            }
+            all.into_iter().take(MAX_APP_GROUPS).map(|g| g.0).collect()
+        };
         let sign_ins = self
             .idp_list(
                 &c,
@@ -251,7 +305,21 @@ impl Engine {
             )
             .await
             .ok();
-        let roles = self.entra_roles(&c, &mut warnings).await;
+        let mut roles = self.entra_roles(&c, &app_groups, &mut warnings).await;
+        if let Some(r) = roles.as_mut() {
+            r.complete &= unread == 0;
+            // Eligibility kept stale (sc-435): its edges from the last sync,
+            // so the holders' details match them.
+            if !r.stale.is_empty() {
+                let mut tx = begin_scoped(self.db(), &OrgScope::System)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                r.kept = idp::stale_links(&mut tx, org, connection, Source::Entra, &r.stale)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                tx.commit().await.map_err(|e| e.to_string())?;
+            }
+        }
         let registration = match &roles {
             Some(_) => self
                 .idp_list(
@@ -274,6 +342,8 @@ impl Engine {
             group_eligibilities: r.pim.eligible.clone(),
             group_policies: r.pim.policies.clone(),
             stale: r.stale.clone(),
+            kept: r.kept.clone(),
+            unlicensed: r.unlicensed,
             registration: registration.as_deref(),
             complete: r.complete,
         });
@@ -284,6 +354,7 @@ impl Engine {
             grants: &grants,
             assignments,
             owners,
+            assigned_to,
             sign_ins: sign_ins.as_deref(),
             people,
         };
@@ -335,6 +406,22 @@ impl Engine {
         })
     }
 
+    /// Who is given a service principal's app roles (sc-435).
+    fn entra_assignees<'a>(&'a self, c: &'a Conn<'a>, id: &'a str) -> BoxFuture<'a, Assignees> {
+        Box::pin(async move {
+            let list = self
+                .idp_list(
+                    c,
+                    "listServicePrincipalAppRoleAssignedTo",
+                    json!({ "servicePrincipal": id, "$top": 999 }),
+                    5,
+                    &mut Vec::new(),
+                )
+                .await?;
+            Ok((id.to_owned(), list))
+        })
+    }
+
     /// A service principal's app role assignments and owners. Boxed, so
     /// the calls made at once stay `Send`.
     fn entra_detail<'a>(&'a self, c: &'a Conn<'a>, id: &'a str) -> BoxFuture<'a, Detail> {
@@ -365,9 +452,15 @@ impl Engine {
 
     /// Entra's role definitions, active and PIM-eligible role assignments
     /// (with who holds them) and the members of the groups among them, and
-    /// whether every group's were read. `None` when the roles couldn't be
-    /// read.
-    async fn entra_roles(&self, c: &Conn<'_>, warnings: &mut Vec<String>) -> Option<EntraRoles> {
+    /// whether every group's were read; the same for `app_groups` (given an
+    /// app role, sc-435). `None` when the roles couldn't be read.
+    #[allow(clippy::too_many_lines)] // roles, eligibility, groups
+    async fn entra_roles(
+        &self,
+        c: &Conn<'_>,
+        app_groups: &[String],
+        warnings: &mut Vec<String>,
+    ) -> Option<EntraRoles> {
         let definitions = self
             .idp_list(
                 c,
@@ -391,8 +484,11 @@ impl Engine {
         // Without Entra ID P2 (or ID Governance), or without
         // RoleEligibilitySchedule.Read.Directory, Graph refuses: only the
         // active assignments are mapped. A timeout or server error keeps
-        // the last sync's eligible roles, marked stale (sc-429).
+        // the last sync's eligible roles, marked stale (sc-429). Graph's
+        // licence errors are told apart (sc-435): PIM for Groups isn't
+        // tried then, as it needs the same licence.
         let mut stale = Vec::new();
+        let mut unlicensed = false;
         let eligible = match self
             .idp_list(
                 c,
@@ -408,6 +504,7 @@ impl Engine {
                 if f.transient {
                     stale.push("role:".to_owned());
                 }
+                unlicensed = f.licence;
                 None
             }
         };
@@ -426,7 +523,7 @@ impl Engine {
                 .ok(),
             _ => None,
         };
-        let groups: Vec<String> = assigned
+        let mut groups: Vec<String> = assigned
             .iter()
             .chain(eligible.iter().flatten())
             .filter(|a| a["principal"]["@odata.type"] == json!("#microsoft.graph.group"))
@@ -435,6 +532,11 @@ impl Engine {
             .into_iter()
             .take(MAX_GROUPS)
             .collect();
+        for g in app_groups {
+            if !groups.contains(g) {
+                groups.push(g.clone());
+            }
+        }
         let calls: Vec<BoxFuture<'_, Members>> =
             groups.iter().map(|g| self.entra_members(c, g)).collect();
         let found: Vec<Members> = stream::iter(calls)
@@ -451,9 +553,12 @@ impl Engine {
                 Err(_) => complete = false,
             }
         }
-        let pim = self
-            .entra_pim_groups(c, &groups, &mut stale, warnings)
-            .await;
+        let pim = if unlicensed {
+            PimGroups::default()
+        } else {
+            self.entra_pim_groups(c, &groups, &mut stale, warnings)
+                .await
+        };
         Some(EntraRoles {
             definitions,
             assigned,
@@ -462,15 +567,17 @@ impl Engine {
             members,
             pim,
             stale,
+            kept: Vec::new(),
+            unlicensed,
             complete,
         })
     }
 
     /// PIM for Groups (sc-429): the eligible members and owners of each
-    /// group holding a role, and what activating them needs. A group whose
-    /// eligibility timed out or failed on Graph's side is named in `stale`
-    /// (`group:<id>`); one Graph refuses (no permission, no licence) has
-    /// none, with a warning.
+    /// group holding a role or given an app role (sc-435), and what
+    /// activating them needs. A group whose eligibility timed out or
+    /// failed on Graph's side is named in `stale` (`group:<id>`); one Graph
+    /// refuses (no permission, no licence) has none, with a warning.
     async fn entra_pim_groups(
         &self,
         c: &Conn<'_>,
@@ -485,7 +592,7 @@ impl Engine {
             .collect()
             .await;
         let mut pim = PimGroups::default();
-        let (mut refused, mut no_policy) = (0, 0);
+        let (mut refused, mut unlicensed, mut no_policy) = (0, 0, 0);
         for (id, eligible, policies) in found {
             match eligible {
                 Ok(list) => {
@@ -499,14 +606,21 @@ impl Engine {
                     pim.eligible.insert(id, list);
                 }
                 Err(f) if f.transient => stale.push(format!("group:{id}")),
+                Err(f) if f.licence => unlicensed += 1,
                 Err(_) => refused += 1,
             }
         }
         stale.sort();
         if refused > 0 {
             warnings.push(format!(
-                "PIM for Groups eligibility couldn't be read for {refused} group{} (it needs PrivilegedEligibilitySchedule.Read.AzureADGroup, and Entra ID P2 or ID Governance): only their active members were mapped.",
+                "PIM for Groups eligibility couldn't be read for {refused} group{} (it needs PrivilegedEligibilitySchedule.Read.AzureADGroup): only their active members were mapped.",
                 if refused == 1 { "" } else { "s" }
+            ));
+        }
+        if unlicensed > 0 {
+            warnings.push(format!(
+                "PIM for Groups eligibility couldn't be read for {unlicensed} group{}: the tenant needs Microsoft Entra ID P2 or Microsoft Entra ID Governance. Only their active members were mapped.",
+                if unlicensed == 1 { "" } else { "s" }
             ));
         }
         if no_policy > 0 {
@@ -869,6 +983,10 @@ struct EntraRoles {
     /// Eligibility that failed for now (sc-429): see
     /// [`entra::People::stale`].
     stale: Vec<String>,
+    /// Its edges from the last sync (sc-435): [`entra::People::kept`].
+    kept: Vec<idp::KeptLink>,
+    /// Graph said PIM needs a licence the tenant lacks (sc-435).
+    unlicensed: bool,
     complete: bool,
 }
 
@@ -890,11 +1008,13 @@ type PimGroup = (
 
 /// A failed call (sc-429): its message, and whether it may work next time
 /// (a timeout, a network error, a rate limit, or a 5xx) rather than being
-/// refused (403, a missing licence, a bad request).
+/// refused (403, a missing licence, a bad request); and whether Graph
+/// refused it for want of a licence (sc-435).
 #[derive(Debug)]
 struct Failed {
     message: String,
     transient: bool,
+    licence: bool,
 }
 
 impl std::fmt::Display for Failed {
@@ -918,6 +1038,73 @@ fn transient(failure: &Json) -> bool {
             .is_none_or(|s| s >= 500 || s == 408 || s == 429),
         _ => false,
     }
+}
+
+/// Graph's error codes for a tenant without the licence a feature needs
+/// (sc-435). Microsoft's docs say to code against `error.code` (and the
+/// inner errors' codes), not the message; they don't list the codes the
+/// PIM APIs return, so these are the ones seen from Graph:
+/// `AadPremiumLicenseRequired` ("The tenant needs to have Microsoft Entra
+/// ID P2 or Microsoft Entra ID Governance license.") from the role
+/// management and PIM APIs, and
+/// `Authentication_RequestFromNonPremiumTenantOrB2CTenant` ("Neither
+/// tenant is B2C or tenant doesn't have premium license") from the
+/// reports needing P1 or P2. Matched without regard to case.
+const LICENCE_CODES: [&str; 4] = [
+    "AadPremiumLicenseRequired",
+    "Authentication_RequestFromNonPremiumTenantOrB2CTenant",
+    "MissingLicense",
+    "TenantNotLicensed",
+];
+
+/// Whether a failed call is Graph refusing for want of a licence (sc-435):
+/// a 400 or 403 whose `error.code`, or an inner error's, is one of
+/// [`LICENCE_CODES`]; or, when the codes say nothing more than the status
+/// (`BadRequest`, `Forbidden`, `UnknownError`…), whose message names a
+/// Premium, P2 or Governance licence.
+fn licence(failure: &Json) -> bool {
+    if failure["kind"] != json!("http") || !matches!(failure["status"].as_u64(), Some(400 | 403)) {
+        return false;
+    }
+    let error = &failure["body"]["error"];
+    let mut codes = Vec::new();
+    let mut at = error;
+    for _ in 0..5 {
+        if let Some(c) = at["code"].as_str() {
+            codes.push(c);
+        }
+        at = if at["innerError"].is_object() {
+            &at["innerError"]
+        } else {
+            &at["innererror"]
+        };
+        if !at.is_object() {
+            break;
+        }
+    }
+    if codes
+        .iter()
+        .any(|c| LICENCE_CODES.iter().any(|l| l.eq_ignore_ascii_case(c)))
+    {
+        return true;
+    }
+    let generic = codes.iter().all(|c| {
+        [
+            "badrequest",
+            "forbidden",
+            "unknownerror",
+            "accessdenied",
+            "authorization_requestdenied",
+        ]
+        .contains(&c.to_ascii_lowercase().as_str())
+    });
+    let m = error["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    generic
+        && (m.contains("license") || m.contains("licence"))
+        && (m.contains("p2") || m.contains("premium") || m.contains("governance"))
 }
 
 /// What [`Engine::google_people`] read.
@@ -963,5 +1150,58 @@ mod tests {
             main_domain(&e(&["a@z.example", "b@a.example"])).as_deref(),
             Some("a.example")
         );
+    }
+
+    /// The failure an action returns for an HTTP error: its status and the
+    /// response's body.
+    fn http(status: u16, body: &Json) -> Json {
+        json!({ "kind": "http", "message": format!("the server responded {status}"),
+                "status": status, "body": body })
+    }
+
+    #[test]
+    fn graphs_licence_errors_are_told_apart() {
+        // sc-435: Graph's error format (learn.microsoft.com/graph/errors):
+        // `error.code`, `error.message`, `error.innerError`.
+        let pim = json!({ "error": {
+            "code": "AadPremiumLicenseRequired",
+            "message": "The tenant needs to have Microsoft Entra ID P2 or Microsoft Entra ID Governance license.",
+            "innerError": { "date": "2026-12-30T10:00:00", "request-id": "r1", "client-request-id": "r1" } } });
+        assert!(licence(&http(400, &pim)));
+        assert!(licence(&http(403, &pim)));
+        // The reports' premium error (signInActivity, registration details).
+        let premium = json!({ "error": {
+            "code": "Authentication_RequestFromNonPremiumTenantOrB2CTenant",
+            "message": "Neither tenant is B2C or tenant doesn't have premium license",
+            "innerError": { "date": "2026-12-30T10:00:00", "request-id": "r2" } } });
+        assert!(licence(&http(403, &premium)));
+        // The code in an inner error, lower-case `innererror` too.
+        let inner = json!({ "error": { "code": "BadRequest", "message": "Bad request.",
+            "innererror": { "code": "MissingLicense" } } });
+        assert!(licence(&http(400, &inner)));
+        // A generic code whose message names the licence.
+        let generic = json!({ "error": { "code": "UnknownError",
+            "message": "The tenant needs an Azure AD Premium P2 license to use PIM." } });
+        assert!(licence(&http(400, &generic)));
+
+        // Not licence errors: a missing permission, a 5xx, another 4xx, a
+        // specific code that isn't a licence's, a timeout.
+        let denied = json!({ "error": { "code": "Authorization_RequestDenied",
+            "message": "Insufficient privileges to complete the operation." } });
+        assert!(!licence(&http(403, &denied)));
+        let consent = json!({ "error": { "code": "PermissionScopeNotGranted",
+            "message": "Authorization failed due to missing permission scope RoleEligibilitySchedule.Read.Directory." } });
+        assert!(!licence(&http(403, &consent)));
+        assert!(!licence(&http(503, &pim)));
+        assert!(!licence(&http(404, &pim)));
+        let other = json!({ "error": { "code": "Request_UnsupportedQuery",
+            "message": "A P2 license filter isn't supported." } });
+        assert!(!licence(&http(400, &other)));
+        assert!(!licence(
+            &json!({ "kind": "timeout", "message": "timed out" })
+        ));
+        assert!(!licence(&http(403, &json!("Forbidden"))));
+        // And a licence error is a refusal, not a passing failure.
+        assert!(!transient(&http(400, &pim)));
     }
 }

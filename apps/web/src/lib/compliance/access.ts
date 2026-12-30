@@ -199,6 +199,8 @@ export function providerFacts(d: Record<string, unknown>): ProviderFacts {
 	if (provider === 'entra') {
 		add('Tenant ID', d.tenantId);
 		add('Domain', d.domain);
+		// Graph refused PIM for want of a licence (sc-435).
+		add('Licence needed', d.licenceNeeded);
 		add('Application (client) ID', d.appId);
 		add('Object ID', d.objectId);
 		add('Publisher', d.publisher);
@@ -237,12 +239,21 @@ export function providerFacts(d: Record<string, unknown>): ProviderFacts {
 	add('Built-in role', d.builtIn);
 	const roles = strings(d.roles);
 	if (roles.length > 0) add('Admin roles', roles.join(', '));
-	// PIM-eligible (sc-422): the user may activate them.
+	// PIM-eligible (sc-422): the user may activate them. Those kept from the
+	// last sync because eligibility couldn't be read just now are marked
+	// (sc-435).
+	const marked = (names: string[], stale: unknown) => {
+		const old = new Set(strings(stale));
+		return names.map((n) => (old.has(n) ? `${n} (stale)` : n)).join(', ');
+	};
 	const eligible = strings(d.eligibleRoles);
-	if (eligible.length > 0) add('Eligible admin roles', eligible.join(', '));
+	if (eligible.length > 0) add('Eligible admin roles', marked(eligible, d.staleEligibleRoles));
 	// PIM for Groups (sc-429): memberships or ownerships the user may activate.
 	const groups = strings(d.eligibleGroups);
-	if (groups.length > 0) add('Eligible groups', groups.join(', '));
+	if (groups.length > 0) add('Eligible groups', marked(groups, d.staleEligibleGroups));
+	// A group's app roles on apps (sc-435).
+	const appRoles = strings(d.appRoles);
+	if (appRoles.length > 0) add('App roles', appRoles.join(', '));
 	const scoped = strings(d.scopedRoles);
 	if (scoped.length > 0) add('Roles over part of the tenant', scoped.join(', '));
 	const permissions = [
