@@ -83,4 +83,4 @@ This is not an opt-out: the certificate is verified, so `unverifiedTlsOverTunnel
 
 ### Found on the way
 
-A target that sends its last bytes and closes the connection at once (an HTTP server answering with `Connection: close`) can lose those bytes in the tunnel: the engine's end closes without them. Keep-alive servers and database protocols don't do this, so it hasn't shown up before. It's filed separately; the sc-418 test server waits for the client to close, as keep-alive servers do.
+A target that sends its last bytes and closes the connection at once (an HTTP server answering with `Connection: close`) can lose those bytes in the tunnel: the engine's end closes without them. Keep-alive servers and database protocols don't do this, so it hasn't shown up before. Fixed in sc-423 (ADR-151: `Close` is now a half-close, and neither end drops its call before its frames are sent); the sc-418 test server now closes straight after answering.

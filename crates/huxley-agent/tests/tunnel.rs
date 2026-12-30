@@ -1363,3 +1363,171 @@ async fn tunnels_are_brokered_by_whichever_replica_holds_the_device() {
     assert!(started.elapsed() < Duration::from_secs(15));
     w.stop.cancel();
 }
+
+/// A target that reads a request line, answers with `reply` and closes at
+/// once, as an HTTP server answering with `Connection: close` does.
+async fn answers_and_closes(replies: Vec<Vec<u8>>) -> u16 {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let replies = Arc::new(replies);
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let replies = replies.clone();
+            tokio::spawn(async move {
+                // "GET <n>\n": answer with reply n.
+                let mut line = Vec::new();
+                let mut byte = [0u8; 1];
+                while s.read_exact(&mut byte).await.is_ok() && byte[0] != b'\n' {
+                    line.push(byte[0]);
+                }
+                let n: usize = String::from_utf8_lossy(&line[4..]).parse().unwrap();
+                let _ = s.write_all(&replies[n]).await;
+                // Closed straight after: no waiting for the client.
+            });
+        }
+    });
+    port
+}
+
+/// A target that reads until the client's EOF, then sends everything back
+/// and closes.
+async fn echoes_after_eof() -> u16 {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut got = Vec::new();
+                if s.read_to_end(&mut got).await.is_ok() {
+                    let _ = s.write_all(&got).await;
+                }
+            });
+        }
+    });
+    port
+}
+
+/// The bytes of a reply or request `n` long, so a lost or reordered piece
+/// shows.
+fn pattern(n: usize, seed: u8) -> Vec<u8> {
+    (0..n)
+        .map(|i| u8::try_from(i % 251).unwrap().wrapping_add(seed))
+        .collect()
+}
+
+/// sc-423: each direction of a tunnel closes on its own, as TCP's does,
+/// and every byte sent before a close arrives. A target that answers and
+/// closes at once (an HTTP server with `Connection: close`) used to lose
+/// its last bytes: the agent dropped its call straight after queueing
+/// them, which reset the stream, and h2 drops a reset stream's unsent
+/// frames. And Huxley's half-close (a client's `shutdown`) used to close
+/// the whole tunnel, so the target's answer after it never came back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_byte_before_a_close_arrives_and_half_closes_go_through() {
+    // From a few bytes to many frames.
+    let sizes = [1usize, 17, 1500, 32 * 1024, 32 * 1024 + 1, 100_000, 300_000];
+    let replies: Vec<Vec<u8>> = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| pattern(*n, u8::try_from(i).unwrap()))
+        .collect();
+    let closing = answers_and_closes(replies.clone()).await;
+    let after_eof = echoes_after_eof().await;
+    let Some(w) = world(move |_| {
+        format!("[tunnels]\nallow = [\"127.0.0.1:{closing}\", \"127.0.0.1:{after_eof}\"]\n")
+    })
+    .await
+    else {
+        return;
+    };
+    wait_for("the device's tunnels and control stream", || async {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT p.device_id FROM agent_tunnel_presence p \
+               JOIN agent_tunnels t ON t.device_id = p.device_id \
+              WHERE p.device_id = $1 AND t.allows_any",
+        )
+        .bind(w.device)
+        .fetch_optional(&w.pools.owner)
+        .await
+        .unwrap()
+    })
+    .await;
+    let client = broker_client(cas(&w.pools).await);
+    let rounds = std::env::var("SC423_ROUNDS")
+        .ok()
+        .and_then(|r| r.parse().ok())
+        .unwrap_or(3usize);
+    for round in 0..rounds {
+        for (n, reply) in replies.iter().enumerate() {
+            // The target answers and closes at once: the whole answer
+            // arrives, then EOF.
+            let opened = client
+                .open(
+                    &w.broker,
+                    &w.sign(&w.request(&format!("127.0.0.1:{closing}"))).await,
+                )
+                .await
+                .unwrap();
+            let mut stream = opened.stream;
+            let request = format!("GET {n}\n");
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut got = Vec::new();
+            tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut got))
+                .await
+                .expect("EOF after the answer")
+                .unwrap();
+            assert_eq!(got.len(), reply.len(), "round {round}, reply {n}");
+            assert!(got == *reply, "round {round}, reply {n}: the bytes differ");
+            drop(stream);
+            let closed = tokio::time::timeout(Duration::from_secs(20), opened.closed)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                closed.bytes_in,
+                reply.len() as u64,
+                "round {round}, reply {n}"
+            );
+            assert_eq!(closed.bytes_out, request.len() as u64);
+
+            // Huxley writes and half-closes: the target sees EOF after
+            // every byte, and its answer still comes back.
+            let opened = client
+                .open(
+                    &w.broker,
+                    &w.sign(&w.request(&format!("127.0.0.1:{after_eof}"))).await,
+                )
+                .await
+                .unwrap();
+            let sent = pattern(reply.len(), 99);
+            let (mut r, mut wr) = tokio::io::split(opened.stream);
+            let writer = {
+                let sent = sent.clone();
+                tokio::spawn(async move {
+                    wr.write_all(&sent).await.unwrap();
+                    wr.shutdown().await.unwrap();
+                    wr
+                })
+            };
+            let mut got = Vec::new();
+            tokio::time::timeout(Duration::from_secs(20), r.read_to_end(&mut got))
+                .await
+                .expect("the answer after the half-close, then EOF")
+                .unwrap();
+            assert_eq!(got.len(), sent.len(), "round {round}, request {n}");
+            assert!(got == sent, "round {round}, request {n}: the bytes differ");
+            drop((r, writer.await.unwrap()));
+            let closed = tokio::time::timeout(Duration::from_secs(20), opened.closed)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(closed.bytes_out, sent.len() as u64);
+            assert_eq!(closed.bytes_in, sent.len() as u64);
+        }
+    }
+    w.stop.cancel();
+}

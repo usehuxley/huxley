@@ -258,10 +258,9 @@ async fn tls_server() -> (u16, Seen, String) {
                 );
                 let _ = tls.write_all(reply.as_bytes()).await;
                 let _ = tls.flush().await;
-                // Like a keep-alive server, wait for the client to close:
-                // the last bytes before a target's close can be lost in
-                // the tunnel (a separate bug, found here).
-                let _ = tokio::time::timeout(Duration::from_secs(5), tls.read(&mut buf)).await;
+                // Then close at once, as a `Connection: close` server does
+                // (sc-423: the last bytes before a target's close reach
+                // the engine).
                 let _ = tls.shutdown().await;
             });
         }
