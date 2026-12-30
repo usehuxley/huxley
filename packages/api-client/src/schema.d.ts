@@ -42023,6 +42023,11 @@ export interface components {
 			enabled: boolean;
 			/** Format: date-time */
 			firstSeenAt: string;
+			/**
+			 * Format: int32
+			 * @description Tunnels open with one side closed, waiting for the other.
+			 */
+			halfClosedTunnels: number;
 			hostname: string;
 			/** Format: date-time */
 			lastSeenAt: string;

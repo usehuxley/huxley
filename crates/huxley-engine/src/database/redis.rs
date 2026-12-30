@@ -77,6 +77,8 @@ pub(crate) struct RedisConn {
     /// The agent device its tunnel goes through, when routed: it's
     /// pooled for that device only.
     device: Option<Uuid>,
+    /// Its tunnel's state, when routed (sc-430).
+    tunnel: Option<huxley_agent_gateway::tunnels::Ended>,
 }
 
 /// How many `MOVED` or `ASK` redirects a step follows.
@@ -369,6 +371,14 @@ fn healthy_replicas(reply: Reply) -> Vec<Node> {
             Some(Node::at(field("ip")?, field("port")?.parse().ok()?).into_replica())
         })
         .collect()
+}
+
+impl super::Pooled for RedisConn {
+    fn gone(&self) -> bool {
+        self.tunnel
+            .as_ref()
+            .is_some_and(huxley_agent_gateway::tunnels::Ended::is_ended)
+    }
 }
 
 impl RedisConn {
@@ -794,6 +804,7 @@ async fn open(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn
     at.port = node.port;
     let tcp = super::connect_stream(engine, target, &at).await?;
     let device = tcp.device();
+    let tunnel = tcp.ended();
     let tls_name = if node.host.parse::<std::net::IpAddr>().is_ok() {
         target.at.host.clone()
     } else {
@@ -830,6 +841,7 @@ async fn open(engine: &Engine, target: &Target, node: &Node) -> Result<RedisConn
         cluster: false,
         expires: None,
         device,
+        tunnel,
     })
 }
 

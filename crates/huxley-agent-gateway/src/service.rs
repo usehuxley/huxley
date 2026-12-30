@@ -477,6 +477,7 @@ impl AgentGateway for Gateway {
                     open: t.open,
                     opened: t.opened,
                     refused: t.refused,
+                    half_closed: t.half_closed,
                 }),
                 discovery: r.discovery.map(|d| crate::scans::DiscoveryReport {
                     enabled: d.enabled,

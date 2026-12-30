@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use huxley_agent_gateway::tunnels::{BrokerClient, OpenFailure};
+use huxley_agent_gateway::tunnels::{BrokerClient, Ended, OpenFailure};
 use huxley_agent_proto::tunnels::{Code, TunnelRequest};
 use huxley_core::{RequestContext, Via as Actor};
 use huxley_db::audit::{self, AuditRecord};
@@ -112,6 +112,9 @@ pub(crate) struct Tunnel {
     stream: DuplexStream,
     _slot: Slot,
     pub(crate) device_id: Uuid,
+    /// Set once the target closed its side or the tunnel ended: a pooled
+    /// connection over it is gone (sc-430).
+    pub(crate) ended: Ended,
 }
 
 impl std::fmt::Debug for Tunnel {
@@ -553,6 +556,7 @@ impl Engine {
             stream: opened.stream,
             _slot: slot,
             device_id: device.id,
+            ended: opened.ended,
         })
     }
 

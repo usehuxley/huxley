@@ -35,6 +35,8 @@ pub struct TunnelsView {
     /// Since its network process started.
     pub opened: i64,
     pub refused: i64,
+    /// Tunnels open with one side closed, waiting for the other.
+    pub half_closed_tunnels: i32,
     /// Whether it holds a control stream on a gateway now.
     pub connected: bool,
     /// Organizations below its own that may use it (`agent_tunnel_shares`).
@@ -49,7 +51,7 @@ pub struct TunnelsView {
 
 const SELECT: &str = "SELECT t.device_id, t.org_id, d.hostname, t.enabled, t.allows_any, \
             t.local_entries, t.pushed_entries, t.pushed_version, t.max_tunnels, t.open_tunnels, \
-            t.opened, t.refused, \
+            t.opened, t.refused, t.half_closed_tunnels, \
             EXISTS (SELECT 1 FROM agent_tunnel_presence p WHERE p.device_id = t.device_id \
                      AND p.seen_at > now() - interval '90 seconds') AS connected, \
             ARRAY(SELECT s.org_id FROM agent_tunnel_shares s WHERE s.device_id = t.device_id \

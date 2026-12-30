@@ -36,6 +36,10 @@ use crate::walk::error;
 /// Operators that run code on the server.
 const CODE_OPERATORS: &[&str] = &["$where", "$function", "$accumulator"];
 
+/// The driver keeps its own connections: a member whose tunnel ended is
+/// a closed socket it reconnects.
+impl super::Pooled for MongoConn {}
+
 /// A `MongoDB` client, with the servers its driver has found.
 #[derive(Clone)]
 pub(crate) struct MongoConn {

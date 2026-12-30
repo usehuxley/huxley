@@ -17,6 +17,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::{StreamExt as _, TryStreamExt as _};
+use huxley_agent_gateway::tunnels::Ended;
 use huxley_hwf::DatabaseFamily;
 use huxley_integrations::database::{self as db, Credential, Engine as DbEngine, TlsMode};
 use rust_decimal::Decimal;
@@ -42,6 +43,19 @@ pub(crate) enum SqlConn {
     Postgres(PgConnection),
     Mysql(MySqlConnection),
     Mssql(Box<tiberius::Client<Compat<super::DbStream>>>),
+}
+
+/// A connection as the pool keeps it: with its tunnel's state, when
+/// routed, so one whose target closed it isn't handed out (sc-430).
+pub(crate) struct Held {
+    pub(crate) conn: SqlConn,
+    tunnel: Option<Ended>,
+}
+
+impl super::Pooled for Held {
+    fn gone(&self) -> bool {
+        self.tunnel.as_ref().is_some_and(Ended::is_ended)
+    }
 }
 
 /// A statement's limits.
@@ -161,16 +175,24 @@ async fn login(engine: &Engine, target: &Target) -> Result<Login, Json> {
 pub(crate) async fn connect(
     engine: &Engine,
     target: &Target,
-) -> Result<(SqlConn, Option<Uuid>), Json> {
+) -> Result<(Held, Option<Uuid>), Json> {
     if let Some(route) = super::route::Route::of(target)? {
         let login = login(engine, target).await?;
         return Box::pin(connect_routed(engine, target, &route, &login))
             .await
-            .map(|(c, d)| (c, Some(d)));
+            .map(|(conn, d, ended)| {
+                (
+                    Held {
+                        conn,
+                        tunnel: Some(ended),
+                    },
+                    Some(d),
+                )
+            });
     }
     Box::pin(connect_direct(engine, target))
         .await
-        .map(|c| (c, None))
+        .map(|conn| (Held { conn, tunnel: None }, None))
 }
 
 async fn connect_direct(engine: &Engine, target: &Target) -> Result<SqlConn, Json> {
@@ -317,18 +339,19 @@ async fn connect_routed(
     target: &Target,
     route: &super::route::Route,
     login: &Login,
-) -> Result<(SqlConn, Uuid), Json> {
+) -> Result<(SqlConn, Uuid, Ended), Json> {
     let engine_kind = target.profile.engine;
     if engine_kind == DbEngine::Mssql {
-        let (conn, device) = Box::pin(connect_mssql(engine, target, login)).await?;
-        return device
-            .map(|d| (conn, d))
+        let (conn, through) = Box::pin(connect_mssql(engine, target, login)).await?;
+        return through
+            .map(|(d, ended)| (conn, d, ended))
             .ok_or_else(|| error("connection", "SQL Server didn't connect through the agent"));
     }
     let tunnel = engine
         .open_tunnel(route, &target.at.host, target.at.port)
         .await?;
     let device = tunnel.device_id;
+    let ended = tunnel.ended.clone();
     let result = match engine_kind {
         DbEngine::Postgres => {
             let seam = super::seam::unix_seam(tunnel, &format!(".s.PGSQL.{}", target.at.port))?;
@@ -347,7 +370,7 @@ async fn connect_routed(
         _ => return Err(error("definition", "not a SQL database")),
     };
     match result {
-        Ok(Ok(conn)) => Ok((conn, device)),
+        Ok(Ok(conn)) => Ok((conn, device, ended)),
         Ok(Err(e)) => Err(sqlx_error(&e, target)),
         Err(_) => Err(error("timeout", "signing in through the tunnel timed out")),
     }
@@ -384,12 +407,13 @@ fn mssql_config(target: &Target, login: &Login, host: &str, port: u16) -> tiberi
     config
 }
 
-/// SQL Server, with the agent device it went through (if routed).
+/// SQL Server, with the agent device it went through and its tunnel (if
+/// routed).
 async fn connect_mssql(
     engine: &Engine,
     target: &Target,
     login: &Login,
-) -> Result<(SqlConn, Option<Uuid>), Json> {
+) -> Result<(SqlConn, Option<(Uuid, Ended)>), Json> {
     let mut host = target.at.host.clone();
     let mut port = target.at.port;
     // Azure SQL may send the client on to another address (once): through
@@ -402,7 +426,7 @@ async fn connect_mssql(
             options: Vec::new(),
         };
         let tcp = super::connect_stream(engine, target, &at).await?;
-        let device = tcp.device();
+        let through = tcp.device().zip(tcp.ended());
         let config = mssql_config(target, login, &host, port);
         match tokio::time::timeout(
             super::CONNECT_TIMEOUT,
@@ -410,7 +434,7 @@ async fn connect_mssql(
         )
         .await
         {
-            Ok(Ok(client)) => return Ok((SqlConn::Mssql(Box::new(client)), device)),
+            Ok(Ok(client)) => return Ok((SqlConn::Mssql(Box::new(client)), through)),
             Ok(Err(tiberius::error::Error::Routing { host: to, port: p })) => {
                 host = to;
                 port = p;
@@ -494,7 +518,7 @@ fn mssql_error(e: &tiberius::error::Error, target: &Target) -> Json {
 
 /// Connects and asks for the server's version (Test Connection).
 pub(crate) async fn ping(engine: &Engine, target: &Target) -> Result<String, Json> {
-    let (mut conn, _) = Box::pin(connect(engine, target)).await?;
+    let (Held { mut conn, .. }, _) = Box::pin(connect(engine, target)).await?;
     let version = match &mut conn {
         SqlConn::Postgres(c) => sqlx::query_scalar::<_, String>("SELECT version()")
             .fetch_one(&mut *c)
@@ -583,7 +607,7 @@ impl Engine {
             .sql
             .take_for(self, &target, &target.pool_key())
             .await;
-        let (conn, device) = match pooled {
+        let (Held { conn, tunnel }, device) = match pooled {
             Some(found) => found,
             None => match Box::pin(connect(self, &target)).await {
                 Ok(found) => found,
@@ -612,14 +636,14 @@ impl Engine {
                 if ran.reusable
                     && let Some(conn) = conn
                 {
-                    self.databases.sql.put(key, conn);
+                    self.databases.sql.put(key, Held { conn, tunnel });
                 }
                 Ok(ran.output)
             }
             Ok((conn, Err(failure))) => {
                 // A statement error leaves the connection usable.
                 if let Some(conn) = conn {
-                    self.databases.sql.put(key, conn);
+                    self.databases.sql.put(key, Held { conn, tunnel });
                 }
                 Err(failure)
             }

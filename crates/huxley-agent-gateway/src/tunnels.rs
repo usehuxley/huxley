@@ -1035,11 +1035,28 @@ pub struct Closed {
     pub millis: u64,
 }
 
+/// Set once a tunnel's target has closed its side, or the tunnel has
+/// ended (sc-430): a connection kept for later over it is gone, and a pool
+/// should drop it rather than hand it out.
+#[derive(Debug, Clone, Default)]
+pub struct Ended(Arc<std::sync::atomic::AtomicBool>);
+
+impl Ended {
+    pub fn is_ended(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn set(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// An open tunnel: a byte stream to the target, the address the agent
-/// connected to, and what happened once it closes.
+/// connected to, whether it has ended, and what happened once it closes.
 pub struct Opened {
     pub stream: tokio::io::DuplexStream,
     pub peer: String,
+    pub ended: Ended,
     pub closed: oneshot::Receiver<Closed>,
 }
 
@@ -1204,10 +1221,12 @@ impl BrokerClient {
         };
         let (ours, theirs) = tokio::io::duplex(2 * tunnels::MAX_FRAME);
         let (done, closed) = oneshot::channel();
-        tokio::spawn(pump(theirs, tx, down, done));
+        let ended = Ended::default();
+        tokio::spawn(pump(theirs, tx, down, ended.clone(), done));
         Ok(Opened {
             stream: ours,
             peer,
+            ended,
             closed,
         })
     }
@@ -1216,16 +1235,20 @@ impl BrokerClient {
 /// Copies between the caller's end of the duplex and the broker call,
 /// until the gateway ends the call.
 ///
-/// Each direction closes on its own (sc-423): the caller's EOF (a
-/// `shutdown`, or dropping its end) is a `Close` up after every byte
-/// before it, and the target's `Close` is EOF on the caller's end while
-/// the caller can still write. The gateway ends the call once both have
-/// closed; the call isn't dropped before, since dropping it resets the
-/// stream and h2 drops the frames it hasn't written yet.
+/// The caller's EOF (a `shutdown`, or dropping its end) is a `Close` up
+/// after every byte before it, and the target's answer still comes back
+/// (sc-423). The target's `Close` is EOF on the caller's end, and closes
+/// the caller's side too (sc-430): a target that closed takes nothing
+/// more, and a pooled connection would otherwise hold the tunnel
+/// half-closed until it's next used or dropped. The gateway ends the
+/// call once both have closed; the call isn't dropped before, since
+/// dropping it resets the stream and h2 drops the frames it hasn't
+/// written yet.
 async fn pump(
     stream: tokio::io::DuplexStream,
     tx: mpsc::Sender<BrokerUp>,
     mut down: Streaming<BrokerDown>,
+    ended_flag: Ended,
     done: oneshot::Sender<Closed>,
 ) {
     let started = Instant::now();
@@ -1277,9 +1300,17 @@ async fn pump(
                     }
                 }
                 Ok(Some(BrokerDown { msg: Some(broker_down::Msg::Close(_)) })) => {
+                    ended_flag.set();
                     if writable {
                         writable = false;
                         let _ = write.shutdown().await;
+                    }
+                    // Bytes the caller writes from now on have nowhere to
+                    // go, as on a TCP connection the peer closed.
+                    if let Some(up) = tx.take() {
+                        let _ = up.send(BrokerUp { msg: Some(broker_up::Msg::Close(TunnelClose {
+                            reason: "the target closed the connection".into(),
+                        })) }).await;
                     }
                 }
                 Ok(Some(_)) => break,
@@ -1290,8 +1321,11 @@ async fn pump(
             },
         }
     }
+    ended_flag.set();
     drop(tx);
     let _ = write.shutdown().await;
+    // The caller's reads end and its writes fail from now on.
+    drop((read, write));
     if !ended {
         let _ = tokio::time::timeout(LINGER, async {
             while let Ok(Some(_)) = down.message().await {}
