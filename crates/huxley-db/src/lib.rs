@@ -121,8 +121,10 @@ fn direct(config: &DatabaseConfig) -> DatabaseConfig {
 /// A small pool straight to PostgreSQL for LISTEN connections, which a
 /// transaction pooler can't carry.
 pub fn connect_listen(config: &DatabaseConfig) -> Result<PgPool, DbError> {
+    // Each listener holds one for good: notifications, live runs, the job
+    // queue, and a replaced database (sc-428), with room to reconnect.
     connect(&DatabaseConfig {
-        max_connections: 4,
+        max_connections: 6,
         ..direct(config)
     })
 }

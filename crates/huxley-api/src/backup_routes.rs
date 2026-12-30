@@ -36,6 +36,30 @@ fn map(e: EngineError) -> ApiError {
     }
 }
 
+/// Test restores need `CREATEDB` on the database owner's login (sc-428):
+/// said when they're turned on or run, not first at 4 a.m. Checked where
+/// this process has the owner's connection.
+pub(crate) async fn can_test_restore(state: &AppState) -> Result<(), String> {
+    let Some(owner) = &state.owner_db else {
+        return Ok(());
+    };
+    test_restore::check_can_create_databases(owner)
+        .await
+        .map_err(|m| sentence(&m))
+}
+
+/// `m` with a capital letter and a full stop, for a form.
+pub(crate) fn sentence(m: &str) -> String {
+    let mut chars = m.chars();
+    let mut out: String = chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect());
+    if !out.ends_with('.') {
+        out.push('.');
+    }
+    out
+}
+
 #[utoipa::path(get, path = "/api/v1/platform/backup", operation_id = "get_backup", tag = "system",
     responses((status = 200, body = BackupState)))]
 pub async fn get_backup(
@@ -61,6 +85,11 @@ pub async fn put_backup(
     Json(body): Json<Settings>,
 ) -> ApiResult<Json<BackupState>> {
     authed.require_instance(permissions::BACKUP_MANAGE)?;
+    if body.test_restores
+        && let Err(m) = can_test_restore(&state).await
+    {
+        return Err(ApiError::validation().with_field_error("/testRestores", m));
+    }
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(|e| ApiError::internal(&e))?;
@@ -130,6 +159,9 @@ pub async fn run_test_restore(
     authed: Authed,
 ) -> ApiResult<(StatusCode, Json<TestRun>)> {
     authed.require_instance(permissions::BACKUP_MANAGE)?;
+    if let Err(m) = can_test_restore(&state).await {
+        return Err(ApiError::validation().with_field_error("/testRestores", m));
+    }
     let mut tx = begin_scoped(&state.db, &OrgScope::System)
         .await
         .map_err(|e| ApiError::internal(&e))?;

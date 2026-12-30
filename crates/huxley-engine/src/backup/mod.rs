@@ -52,7 +52,7 @@ use uuid::Uuid;
 
 use crate::{Engine, EngineError, EngineResult};
 use archive::{Manifest, Piece, Summary};
-pub use dump::RestoreOptions;
+pub use dump::{RestoreOptions, SealKeys};
 use incremental::{Indexed, Kind, Previous};
 
 /// The event a finished backup emits, for workflows.
@@ -987,7 +987,8 @@ pub struct Written {
 }
 
 /// Writes a whole backup archive named `name` to `out`: the database from
-/// `owner`, and with `files`, the stored files (all, or the changed ones).
+/// `owner`, and with `files`, the stored files (all, or the changed ones);
+/// with `keys`, the encryption keys, read in the database's snapshot.
 /// The archive's bytes go to `out` as they're made; an `Err` is sent on it
 /// if the archive fails, so whoever reads it never takes a partial
 /// archive for a whole one.
@@ -996,7 +997,7 @@ pub async fn write_archive(
     files: Option<FilePlan<'_>>,
     name: &str,
     recipients: Vec<String>,
-    sealed_keys: Option<Vec<u8>>,
+    keys: Option<SealKeys<'_>>,
     out: mpsc::Sender<Result<Bytes, String>>,
 ) -> Result<Written, String> {
     let (piece_tx, piece_rx) = mpsc::channel::<Piece>(4);
@@ -1029,10 +1030,14 @@ pub async fn write_archive(
         storage: files.map_or_default(|f| f.storage.describe().to_owned()),
         name: name.to_owned(),
         kind,
-        keys: sealed_keys.is_some(),
+        keys: keys.is_some(),
     };
     let produced = async {
-        let (manifest, mut summary) = dump::export(owner, &piece_tx, manifest).await?;
+        let dump::Exported {
+            manifest,
+            mut summary,
+            sealed_keys,
+        } = dump::export(owner, &piece_tx, manifest, keys).await?;
         let mut index = None;
         if let Some(plan) = files {
             let listed = send_files(plan, name, &piece_tx, &mut summary).await?;
@@ -1220,13 +1225,13 @@ impl Engine {
             storage,
             previous: (kind == Kind::Incremental).then_some(&previous),
         });
-        // The encryption keys, to the owners' keys only (not the test key).
-        let sealed_keys = if settings.include_keys {
-            Some(keys::seal(&self.crypto, owner, &settings.recipients).await?)
-        } else {
-            None
-        };
-        let writing = write_archive(owner, plan, &name, recipients, sealed_keys, out_tx);
+        // The encryption keys, to the owners' keys only (not the test key),
+        // read in the backup's snapshot.
+        let keys = settings.include_keys.then_some(SealKeys {
+            crypto: &self.crypto,
+            recipients: &settings.recipients,
+        });
+        let writing = write_archive(owner, plan, &name, recipients, keys, out_tx);
         let (written, _, uploaded) =
             tokio::join!(writing, teeing, futures_util::future::join_all(uploading));
         let mut outcome = Outcome {

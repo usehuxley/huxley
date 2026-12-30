@@ -59,7 +59,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     };
     let shutdown = CancellationToken::new();
     crate::shutdown::spawn_signal_listener(shutdown.clone());
-    huxley_agent_gateway::run::run(
+    // A restore from the setup wizard replaces the database (sc-428).
+    let replaced = crate::shutdown::spawn_replacement_watch(db.clone(), shutdown.clone());
+    let result = huxley_agent_gateway::run::run(
         db,
         crypto,
         gateway.hosts.clone(),
@@ -68,5 +70,6 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         broker,
         shutdown,
     )
-    .await
+    .await;
+    crate::shutdown::after(result, &replaced)
 }

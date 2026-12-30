@@ -143,19 +143,41 @@ pub async fn send_entry(
 }
 
 /// What the database part of a backup had in it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Exported {
-    pub manifest: Option<Manifest>,
+    pub manifest: Manifest,
     pub summary: Summary,
+    /// The data keys, sealed (with [`SealKeys`]).
+    pub sealed_keys: Option<Vec<u8>>,
+}
+
+/// Include the encryption keys (sc-328): every data key, read in the
+/// backup's own snapshot and sealed to `recipients`.
+#[derive(Clone, Copy)]
+pub struct SealKeys<'a> {
+    pub crypto: &'a huxley_crypto::Crypto,
+    /// The owners' public keys (not the test-restore key).
+    pub recipients: &'a [String],
+}
+
+impl std::fmt::Debug for SealKeys<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SealKeys")
+            .field("recipients", &self.recipients)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Reads every table from one snapshot and sends the manifest and the
-/// rows as pieces. `manifest` fills in what isn't the database's.
+/// rows as pieces. `manifest` fills in what isn't the database's. With
+/// `keys`, the data keys are read in the same snapshot (sc-428), so the
+/// backup has the key of every organization in its data.
 pub async fn export(
     owner: &PgPool,
     pieces: &mpsc::Sender<Piece>,
     mut manifest: Manifest,
-) -> Result<(Manifest, Summary), String> {
+    keys: Option<SealKeys<'_>>,
+) -> Result<Exported, String> {
     let err = |e: sqlx::Error| format!("reading the database: {e}");
     let mut conn = owner.acquire().await.map_err(err)?;
     conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -180,6 +202,12 @@ pub async fn export(
         manifest.tables = tables(&mut conn).await.map_err(err)?;
         manifest.partitions = partitions(&mut conn).await.map_err(err)?;
         manifest.sequences = sequences(&mut conn).await.map_err(err)?;
+        // The snapshot is taken by now (the first query): the keys are the
+        // ones its rows use, no more and no fewer.
+        let sealed_keys = match keys {
+            Some(k) => Some(super::keys::seal(k.crypto, &mut conn, k.recipients).await?),
+            None => None,
+        };
         let json = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
         send_entry(pieces, super::archive::MANIFEST.into(), Bytes::from(json)).await?;
         let mut summary = Summary::default();
@@ -214,7 +242,11 @@ pub async fn export(
             }
             summary.tables += 1;
         }
-        Ok((manifest, summary))
+        Ok(Exported {
+            manifest,
+            summary,
+            sealed_keys,
+        })
     }
     .await;
     // Read only: ending it either way is the same.

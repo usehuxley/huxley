@@ -64,7 +64,13 @@ A backup you've never restored is a hope, not a backup. With **Test Restore on a
 What it needs and what it changes:
 
 - **A key Huxley can decrypt with.** Huxley never has your private keys, so when test restores are on it makes an age key pair of its own and adds the public key to every backup's recipients (the same kind as yours, post-quantum or classic). The private key is stored encrypted with this instance's key-encryption key. Whoever has both the database and that key could decrypt the backups, which is no more than they could read in the live database already. Turning test restores off forgets the key; backups made before can't be tested after that. The first backup after turning them on has all files, so the whole chain can be read.
-- **Permission to create databases**: the database user Huxley migrates with needs `CREATEDB` (and to create the extensions Huxley uses, as for the live database). Managed PostgreSQL's admin user has it.
+- **Permission to create databases (required)**: the database login Huxley migrates with needs the `CREATEDB` privilege (and to create the extensions Huxley uses, as for the live database). Managed PostgreSQL's admin user has it. For a login of your own, run this as a superuser (or the admin user), with your login's name:
+
+  ```sql
+  ALTER ROLE huxley CREATEDB;
+  ```
+
+  Huxley checks it first: without it, **Save** with test restores on and **Test Restore Now** refuse with a message that names the login and that command, and a scheduled test restore fails and alerts with the same message.
 - **Room**: the scratch database is as big as the live one while the test runs. Schedule it when the server is quiet.
 
 ### What's in a backup
@@ -90,7 +96,7 @@ Huxley encrypts secrets with data keys, and the data keys with the key-encryptio
 
 **The trade-off:** whoever holds one of the backups' private keys can read every secret in the backups (connection credentials, vault entries, everything encrypted), with nothing else. With the option off they would also need the KEK. Turn it on only if you keep the private keys as carefully as you would the KEK. Turning it on or off is audited (`backup.keys_inclusion_changed`). The keys aren't encrypted to the [test restore](#test-restores) key, so test restores never read them.
 
-`huxley backup restore` adopts the keys when the backup has them and a KEK is configured; it prints how many it adopted. A data key made while the backup was being written (a new provider organization at that moment) may be missing; the restore says how many.
+`huxley backup restore` adopts the keys when the backup has them and a KEK is configured; it prints how many it adopted. The keys are read in the same database snapshot as the rows, so a backup always has the key of every organization in it (a provider organization made while a backup runs is in the next one).
 
 ### When a backup fails
 
@@ -145,9 +151,11 @@ A new instance can become the one in a backup from its first-run wizard, without
    - **Private Key**: the backup's `AGE-SECRET-KEY-…`. It's used for this restore only and isn't stored.
    - **Restore Stored Files** (on by default), and tick **Replace everything here with the backup**.
 4. Click **Restore From Backup**. The page shows how it goes. Huxley first restores the backup into a scratch database to check it, so a wrong key, a missing earlier backup or a backup from a newer Huxley changes nothing. Then it empties this instance's database, restores the backup into it (adopting the backup's [encryption keys](#include-the-encryption-keys-optional) if it has them), and migrates it to this version.
-5. When it's done, the account you made in step 2 is gone with the rest of the new instance: sign in with an account from the backup. Restart Huxley's server processes so nothing remembers the new instance (cached settings, for example).
+5. When it's done, every Huxley server process stops and is started again, so each one reads the restored database afresh. The page waits for it, then goes to sign-in. The account you made in step 2 is gone with the rest of the new instance: sign in with an account from the backup.
 
-Who can do it: only the root owner of an instance whose setup isn't complete, which means whoever has the one-time password `huxley admin bootstrap` printed on the server, and has added a passkey and their own password. Reaching the wizard isn't enough. It also needs the backup's private key, which the server never has. Without the backup's encryption keys, this server needs the old instance's key-encryption key configured, as for `huxley backup restore`. The API server connects as the database owner for it (the login migrations use); if it can't, the wizard says to use the command line.
+The processes exit with status 75 for their supervisor to start them again: the Docker Compose file's `restart: unless-stopped` and Kubernetes do; with systemd, use `Restart=on-failure` (or `always`). If nothing restarts Huxley, the page says so after two minutes: start it yourself (every server process, and the agent gateway if you run one).
+
+Who can do it: only the root owner of an instance whose setup isn't complete, which means whoever has the one-time password `huxley admin bootstrap` printed on the server, and has added a passkey and their own password. Reaching the wizard isn't enough. It also needs the backup's private key, which the server never has. Without the backup's encryption keys, this server needs the old instance's key-encryption key configured, as for `huxley backup restore`. The API server connects as the database owner for it (the login migrations use); if it can't, the wizard says to use the command line. That login needs `CREATEDB` for the check in a scratch database, as for [test restores](#test-restores); without it the wizard says so before anything changes.
 
 If the restore fails after the check (rare: the bucket went away halfway, say), the database is left empty: restart Huxley, which migrates it, and run `huxley admin bootstrap` again.
 

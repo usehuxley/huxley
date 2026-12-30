@@ -11,7 +11,10 @@
 //!
 //! The restore runs in this process, in the background; `GET` says how it
 //! goes. Afterwards the database is the backup's: this session is gone, and
-//! the owner signs in with an account from the backup.
+//! the owner signs in with an account from the backup. Every Huxley
+//! process on the database then stops, to be started again by its
+//! supervisor, and reads the restored database afresh (sc-428,
+//! `backup::replace::announce_replaced`); the wizard waits for it.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -105,6 +108,27 @@ impl std::fmt::Debug for SetupRestoreRequest {
             .field("url", &self.url)
             .finish_non_exhaustive()
     }
+}
+
+/// How long after a restore the processes restart: the wizard looks every
+/// few seconds.
+const RESTART_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// [`record`], on a connection of its own.
+async fn record_afresh(
+    owner: &sqlx::PgPool,
+    url: &str,
+    by: &str,
+    restored: &backup::Restored,
+) -> Result<(), String> {
+    let fresh = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(owner.connect_options().as_ref().clone())
+        .await
+        .map_err(|e| e.to_string())?;
+    let result = record(&fresh, url, by, restored).await;
+    fresh.close().await;
+    result
 }
 
 /// Audits the restore in the restored instance.
@@ -213,6 +237,11 @@ pub async fn start(
     }
     let identities =
         backup::parse_identities(&body.private_key).map_err(|m| invalid("privateKey", &m))?;
+    // The backup is checked in a scratch database first: say now if the
+    // login can't make one (sc-428).
+    if let Err(m) = backup::test_restore::check_can_create_databases(&owner).await {
+        return Err(ApiError::conflict(crate::backup_routes::sentence(&m)));
+    }
     let from = backup::replace::From {
         url,
         options: options(&body),
@@ -231,11 +260,7 @@ pub async fn start(
         };
     }
     tracing::warn!(url = %from.url, by = %authed.user.auth.user.id, "replacing this new instance with a backup (setup wizard)");
-    let (storage, crypto, db) = (
-        state.storage.clone(),
-        state.crypto.clone(),
-        state.db.clone(),
-    );
+    let (storage, crypto) = (state.storage.clone(), state.crypto.clone());
     let by = authed.user.auth.user.email.clone();
     tokio::spawn(async move {
         let say = |line: String| {
@@ -246,31 +271,51 @@ pub async fn start(
             backup::replace::replace_instance(&owner, &storage, &crypto, &from, &say).await;
         if let Ok(restored) = &result {
             // In the restored database's audit log: the old one is gone.
-            if let Err(e) = record(&db, &from.url, &by, restored).await {
+            // On a new connection: this process's pooled ones cached
+            // statements for the tables that were dropped.
+            if let Err(e) = record_afresh(&owner, &from.url, &by, restored).await {
                 tracing::warn!(error = %e, "couldn't audit the setup restore");
             }
         }
-        let mut p = PROGRESS.lock().expect("progress lock");
-        match result {
-            Ok(restored) => {
-                p.lines.push(format!(
-                    "Done: {} tables, {} rows, {} files from the backup made {}.",
-                    restored.summary.tables,
-                    restored.summary.rows,
-                    restored.summary.files,
-                    restored.manifest.created_at
-                ));
-                p.lines.push(
+        let restored = {
+            let mut p = PROGRESS.lock().expect("progress lock");
+            match result {
+                Ok(restored) => {
+                    p.lines.push(format!(
+                        "Done: {} tables, {} rows, {} files from the backup made {}.",
+                        restored.summary.tables,
+                        restored.summary.rows,
+                        restored.summary.files,
+                        restored.manifest.created_at
+                    ));
+                    p.lines.push(
+                        "Huxley is restarting to read the restored database. Then sign in \
+                         with an account from the backup."
+                            .into(),
+                    );
+                    p.status = "succeeded".into();
+                    true
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "the setup wizard's restore failed");
+                    p.status = "failed".into();
+                    p.error = Some(e);
+                    false
+                }
+            }
+        };
+        if restored {
+            // Every server process stops and is started again (this one
+            // too): give the wizard a moment to see it's done first.
+            tokio::time::sleep(RESTART_AFTER).await;
+            tracing::warn!("the database was replaced: restarting every Huxley process");
+            if let Err(e) = backup::replace::announce_replaced(&owner).await {
+                tracing::error!(error = %e, "couldn't tell Huxley's processes to restart");
+                PROGRESS.lock().expect("progress lock").lines.push(
                     "Restart Huxley now (every server process: they remember the database \
-                     that was here), then sign in with an account from the backup."
+                     that was here)."
                         .into(),
                 );
-                p.status = "succeeded".into();
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "the setup wizard's restore failed");
-                p.status = "failed".into();
-                p.error = Some(e);
             }
         }
     });
