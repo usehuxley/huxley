@@ -138,7 +138,9 @@ test.describe('network discovery', () => {
 
 		await gotoHydrated(page, `/assets/discovery?org=${client}`);
 		const queue = page.getByRole('list', { name: 'Devices waiting for review' });
-		await expect(queue.getByRole('listitem')).toHaveCount(3);
+		// The devices themselves, not the web pages listed inside them.
+		const waiting = queue.locator(':scope > li');
+		await expect(waiting).toHaveCount(3);
 		await expect(page.getByRole('tab', { name: 'Review (3)' })).toBeVisible();
 
 		// The UPS, as what it looks like, with the evidence.
@@ -153,7 +155,7 @@ test.describe('network discovery', () => {
 		]);
 		await ups.getByRole('button', { name: 'Approve' }).click();
 		await expect(page.getByText(`ups-${stamp} approved as an asset.`)).toBeVisible();
-		await expect(queue.getByRole('listitem')).toHaveCount(2);
+		await expect(waiting).toHaveCount(2);
 
 		// The phone: ignored, with a reason.
 		const phone = queue.getByRole('listitem', { name: `phone-${stamp}` });
@@ -162,7 +164,7 @@ test.describe('network discovery', () => {
 		await ignore.getByLabel('Reason').fill('Guest phone');
 		await ignore.getByRole('button', { name: 'Ignore' }).click();
 		await expect(page.getByText(`phone-${stamp} ignored.`)).toBeVisible();
-		await expect(queue.getByRole('listitem')).toHaveCount(1);
+		await expect(waiting).toHaveCount(1);
 
 		// The switch: merged into the asset someone added by hand.
 		const sw = queue.getByRole('listitem', { name: `sw-${stamp}` });
