@@ -1043,6 +1043,7 @@ dependencies = [
  "thiserror 2.0.27",
  "time",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tokio-util",
  "toml",
@@ -1101,7 +1102,7 @@ dependencies = [
 name = "huxley-agent-netwin"
 version = "0.1.0"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1133,7 +1134,7 @@ dependencies = [
 name = "huxley-agent-tpm-win"
 version = "0.1.0"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

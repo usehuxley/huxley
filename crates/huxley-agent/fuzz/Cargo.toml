@@ -2,6 +2,10 @@
 #
 #   cargo +nightly fuzz run snmp_response
 #
+# Its Cargo.lock is separate from the workspace one: after a workspace
+# dependency change, refresh it with a plain `cargo metadata` here (CI
+# checks it with --locked).
+#
 # A workspace of its own, so `cargo build --workspace` and `cargo deny`
 # leave it (and libfuzzer-sys) out.
 [package]
