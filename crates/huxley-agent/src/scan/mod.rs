@@ -534,7 +534,13 @@ async fn tcp_sweep(
     let slots = Arc::new(tokio::sync::Semaphore::new(
         usize::try_from(job.max_concurrency.max(1)).unwrap_or(1),
     ));
-    let web = Arc::new(probe::Web::new(&job.tcp_ports));
+    // Redirects go only to the job's ports and the addresses this scan
+    // probes anyway: its ranges as the device's config cut them down,
+    // without the device's own addresses (sc-421).
+    let web = Arc::new(probe::Web::new(probe::Scope {
+        ports: job.tcp_ports.clone(),
+        addresses: targets.iter().copied().collect(),
+    }));
     let mut tasks = tokio::task::JoinSet::new();
     for ip in targets.iter().copied() {
         let known = found
@@ -577,12 +583,9 @@ async fn tcp_sweep(
                         if let Ok(mut f) = found.lock() {
                             f.with(ip, |s| {
                                 s.open.insert(*port);
+                                // The first page that says the most.
                                 if let Some(page) = page
-                                    && (page.server.is_some() || page.title.is_some())
-                                    // The first page, or the first with a title.
-                                    && s.page.as_ref().is_none_or(|(_, p)| {
-                                        p.title.is_none() && page.title.is_some()
-                                    })
+                                    && page.rank() > s.page.as_ref().map_or(0, |(_, p)| p.rank())
                                 {
                                     s.page = Some((*port, page));
                                 }
@@ -701,6 +704,8 @@ fn results(seen: &BTreeMap<IpAddr, Seen>, attached: &[IpNet], http_head: bool) -
                     port: Some(*port),
                     server: page.server.clone(),
                     title: page.title.clone(),
+                    url: page.url.clone(),
+                    legacy_tls: page.legacy_tls,
                 }),
             snmp: s.snmp.clone(),
         })
@@ -840,6 +845,9 @@ mod tests {
                     probe::Page {
                         server: Some("nginx".into()),
                         title: Some("Welcome".into()),
+                        url: Some("https://10.9.0.7/login".into()),
+                        legacy_tls: true,
+                        elsewhere: false,
                     },
                 )),
                 ..Seen::default()
@@ -859,6 +867,8 @@ mod tests {
         let http = results(&seen, &attached, true)[0].http.clone().unwrap();
         assert_eq!(http.server.as_deref(), Some("nginx"));
         assert_eq!(http.title.as_deref(), Some("Welcome"));
+        assert_eq!(http.url.as_deref(), Some("https://10.9.0.7/login"));
+        assert!(http.legacy_tls);
     }
 
     /// A job as the core would hand it over, with a stand-in network
@@ -1025,9 +1035,12 @@ mod tests {
                 h.macs.iter().map(|m| m.mac.as_str()).collect::<Vec<_>>(),
                 h.l2_adjacent,
                 h.open_tcp,
-                h.http
-                    .as_ref()
-                    .map(|x| (x.server.as_deref(), x.title.as_deref())),
+                h.http.as_ref().map(|x| (
+                    x.server.as_deref(),
+                    x.title.as_deref(),
+                    x.url.as_deref(),
+                    x.legacy_tls
+                )),
                 h.mdns,
                 h.ssdp,
                 h.netbios,
@@ -1072,6 +1085,13 @@ mod tests {
                             .netbios
                             .as_ref()
                             .is_some_and(|n| n.name.as_deref() == Some(value)),
+                        "url" => host
+                            .http
+                            .as_ref()
+                            .is_some_and(|x| x.url.as_deref() == Some(value)),
+                        "tls" => {
+                            value == "legacy" && host.http.as_ref().is_some_and(|x| x.legacy_tls)
+                        }
                         other => panic!("unknown record kind {other}"),
                     };
                     assert!(ok, "{want}: {host:?}");

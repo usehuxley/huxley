@@ -482,10 +482,12 @@ pub fn classify(o: &Observed) -> Classification {
     }
 
     let snmp_text = o.sys_descr().unwrap_or_default().to_lowercase();
+    // Not a page a redirect led to on another address: that one's
+    // title is the other device's (sc-421).
     let titles: Vec<String> = o
         .hosts
         .iter()
-        .filter_map(|h| h.http.as_ref())
+        .filter_map(|h| h.http.as_ref().filter(|w| !w.elsewhere(&h.ip)))
         .flat_map(|h| [h.title.clone(), h.server.clone()])
         .flatten()
         .map(|t| t.to_lowercase())

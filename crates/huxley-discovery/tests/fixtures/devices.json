@@ -55,5 +55,11 @@
       { "ip": "10.20.0.50", "macs": [{ "mac": "24:9a:d8:00:00:50", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [80, 5060] },
       { "ip": "10.20.0.2", "snmp": { "sys_name": "SW-ACCESS-02", "lldp": [{ "local_port": "Gi1/0/12", "mgmt_ip": "10.20.0.50", "caps": ["telephone", "bridge"] }] } }] },
   { "name": "Phone with a randomised MAC", "expect": "unknown_device", "max": 39,
-    "hosts": [{ "ip": "192.168.1.120", "macs": [{ "mac": "da:a1:19:12:34:56", "via": "neighbour" }], "l2_adjacent": true }] }
+    "hosts": [{ "ip": "192.168.1.120", "macs": [{ "mac": "da:a1:19:12:34:56", "via": "neighbour" }], "l2_adjacent": true }] },
+  { "name": "Redirected to another device's page", "expect": "unknown_device", "max": 39,
+    "hosts": [{ "ip": "192.168.1.121", "macs": [{ "mac": "da:a1:19:12:34:57", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [80],
+      "http": { "port": 80, "title": "FortiGate", "url": "https://192.168.1.1/login" } }] },
+  { "name": "Only legacy TLS", "expect": "unknown_device", "max": 39,
+    "hosts": [{ "ip": "192.168.1.122", "macs": [{ "mac": "da:a1:19:12:34:58", "via": "neighbour" }], "l2_adjacent": true, "open_tcp": [443],
+      "http": { "port": 443, "legacy_tls": true } }] }
 ]
