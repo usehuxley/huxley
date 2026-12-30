@@ -70,10 +70,37 @@ pub(crate) fn unix_seam(tunnel: Tunnel, file_name: &str) -> Result<UnixSeam, Jso
         drop(dir);
         if let Ok(Ok((mut local, _))) = accepted {
             let mut tunnel = tunnel;
-            let _ = tokio::io::copy_bidirectional(&mut local, &mut tunnel).await;
+            splice(&mut local, &mut tunnel).await;
         }
     });
     Ok(seam)
+}
+
+/// Copies between the driver's local socket and its tunnel. The driver's
+/// EOF is a half-close: the target's answer still comes back. The
+/// target's close ends both at once (sc-430): the local socket closes, so
+/// a driver sees a closed connection when it next uses it, and the tunnel
+/// is let go instead of waiting on an idle pooled connection.
+pub(crate) async fn splice<L>(local: &mut L, tunnel: &mut Tunnel)
+where
+    L: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let (mut local_read, mut local_write) = tokio::io::split(local);
+    let (mut tunnel_read, mut tunnel_write) = tokio::io::split(tunnel);
+    let up = async {
+        let _ = tokio::io::copy(&mut local_read, &mut tunnel_write).await;
+        let _ = tunnel_write.shutdown().await;
+        // The answer may still come: only the target's side ends this.
+        std::future::pending::<()>().await;
+    };
+    let down = async {
+        let _ = tokio::io::copy(&mut tunnel_read, &mut local_write).await;
+        let _ = local_write.shutdown().await;
+    };
+    tokio::select! {
+        () = up => {}
+        () = down => {}
+    }
 }
 
 #[cfg(not(unix))]
@@ -274,7 +301,7 @@ async fn serve(
     match engine.open_tunnel(&route, &host, port).await {
         Ok(mut tunnel) => {
             if reply(&mut client, REP_OK).await.is_ok() {
-                let _ = tokio::io::copy_bidirectional(&mut client, &mut tunnel).await;
+                splice(&mut client, &mut tunnel).await;
             }
         }
         Err(failure) => {

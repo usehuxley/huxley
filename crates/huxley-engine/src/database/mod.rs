@@ -159,6 +159,18 @@ impl PoolKey {
     }
 }
 
+/// What the pools need to know of a connection.
+pub(crate) trait Pooled {
+    /// Whether it's known to be gone: its tunnel's target closed it, or
+    /// the tunnel ended (sc-430). It's dropped, never handed out; the step
+    /// connects afresh.
+    fn gone(&self) -> bool {
+        false
+    }
+}
+
+impl Pooled for reqwest::Client {}
+
 /// Idle connections by key, with when each was put back.
 type Idle<T> = HashMap<PoolKey, Vec<(T, Instant)>>;
 
@@ -189,13 +201,13 @@ impl<T> std::fmt::Debug for Pool<T> {
     }
 }
 
-impl<T> Pool<T> {
+impl<T: Pooled> Pool<T> {
     /// The most recently used idle connection for `key`, if one is still
-    /// fresh; drops the stale ones.
+    /// fresh; drops the stale ones, and those known to be gone.
     pub(crate) fn take(&self, key: &PoolKey) -> Option<T> {
         let mut idle = self.idle.lock().ok()?;
         for list in idle.values_mut() {
-            list.retain(|(_, since)| since.elapsed() < IDLE);
+            list.retain(|(conn, since)| since.elapsed() < IDLE && !conn.gone());
         }
         idle.retain(|_, list| !list.is_empty());
         let found = idle.get_mut(key).and_then(Vec::pop).map(|(c, _)| c);
@@ -205,6 +217,30 @@ impl<T> Pool<T> {
         found
     }
 
+    /// Like [`Pool::take`], for a target: a routed one's connections are
+    /// pooled per device, and only a device the route may use now is
+    /// taken from (switched off, unshared or disabled since: not reused).
+    /// Returns the connection and its device.
+    pub(crate) async fn take_for(
+        &self,
+        engine: &Engine,
+        target: &Target,
+        key: &PoolKey,
+    ) -> Option<(T, Option<Uuid>)> {
+        let Ok(Some(route)) = route::Route::of(target) else {
+            return self.take(key).map(|c| (c, None));
+        };
+        if self.is_empty() {
+            return None;
+        }
+        let devices = engine.usable_devices(&route).await.ok()?;
+        devices
+            .into_iter()
+            .find_map(|d| self.take(&key.through(Some(d))).map(|c| (c, Some(d))))
+    }
+}
+
+impl<T> Pool<T> {
     /// Keeps a connection for the next step, within the limits (the
     /// oldest go first).
     pub(crate) fn put(&self, key: PoolKey, conn: T) {
@@ -234,28 +270,6 @@ impl<T> Pool<T> {
         }
     }
 
-    /// Like [`Pool::take`], for a target: a routed one's connections are
-    /// pooled per device, and only a device the route may use now is
-    /// taken from (switched off, unshared or disabled since: not reused).
-    /// Returns the connection and its device.
-    pub(crate) async fn take_for(
-        &self,
-        engine: &Engine,
-        target: &Target,
-        key: &PoolKey,
-    ) -> Option<(T, Option<Uuid>)> {
-        let Ok(Some(route)) = route::Route::of(target) else {
-            return self.take(key).map(|c| (c, None));
-        };
-        if self.is_empty() {
-            return None;
-        }
-        let devices = engine.usable_devices(&route).await.ok()?;
-        devices
-            .into_iter()
-            .find_map(|d| self.take(&key.through(Some(d))).map(|c| (c, Some(d))))
-    }
-
     fn is_empty(&self) -> bool {
         self.idle.lock().map_or(true, |idle| idle.is_empty())
     }
@@ -270,7 +284,7 @@ impl<T> Pool<T> {
 /// The engine's database pools.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Pools {
-    pub(crate) sql: Pool<sql::SqlConn>,
+    pub(crate) sql: Pool<sql::Held>,
     pub(crate) redis: Pool<redis::RedisConn>,
     /// HTTP clients for cloud stores with their own TLS settings.
     pub(crate) http: Pool<reqwest::Client>,
@@ -372,6 +386,14 @@ impl DbStream {
         match self {
             Self::Tcp(_) => None,
             Self::Tunnel(t) => Some(t.device_id),
+        }
+    }
+
+    /// Whether a tunnel has ended (none for a direct connection).
+    pub(crate) fn ended(&self) -> Option<huxley_agent_gateway::tunnels::Ended> {
+        match self {
+            Self::Tcp(_) => None,
+            Self::Tunnel(t) => Some(t.ended.clone()),
         }
     }
 }
@@ -721,6 +743,9 @@ mod tests {
             server_identity: false,
         }
     }
+
+    impl Pooled for &str {}
+    impl Pooled for u32 {}
 
     #[test]
     fn pooled_connections_never_cross_routes_or_devices() {

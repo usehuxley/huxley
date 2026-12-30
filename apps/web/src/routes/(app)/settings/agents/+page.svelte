@@ -368,8 +368,9 @@
 										({plural(t.pushedEntries, 'entry', 'entries')}){/if}
 								</p>
 								<p class="text-xs text-fg-subtle">
-									{t.openTunnels} open of {t.maxTunnels} · {t.opened} opened, {t.refused} refused since
-									the agent started · last seen {when(t.lastSeenAt)}
+									{t.openTunnels} open of {t.maxTunnels}{#if t.halfClosedTunnels}&nbsp;({t.halfClosedTunnels}
+										half-closed){/if} · {t.opened} opened, {t.refused} refused since the agent started
+									· last seen {when(t.lastSeenAt)}
 								</p>
 								<p class="text-xs text-fg-muted">
 									{#if t.sharedWith.length}

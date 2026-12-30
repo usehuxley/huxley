@@ -1531,3 +1531,126 @@ async fn every_byte_before_a_close_arrives_and_half_closes_go_through() {
     }
     w.stop.cancel();
 }
+
+/// A target that reads until the client's EOF, then holds its side open
+/// until `release` fires: a server that never closes on EOF.
+async fn holds_after_eof(release: tokio_util::sync::CancellationToken) -> u16 {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let release = release.clone();
+            tokio::spawn(async move {
+                let mut got = Vec::new();
+                let _ = s.read_to_end(&mut got).await;
+                release.cancelled().await;
+            });
+        }
+    });
+    port
+}
+
+/// sc-430: a target's close ends the tunnel at once, even while the
+/// engine still holds its end (a pooled database connection, idle), and
+/// the device counts a tunnel held half-closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_targets_close_ends_the_tunnel_while_huxley_holds_its_end() {
+    let closing = answers_and_closes(vec![b"bye".to_vec()]).await;
+    let release = tokio_util::sync::CancellationToken::new();
+    let holding = holds_after_eof(release.clone()).await;
+    let Some(w) = world(move |_| {
+        format!("[tunnels]\nallow = [\"127.0.0.1:{closing}\", \"127.0.0.1:{holding}\"]\n")
+    })
+    .await
+    else {
+        return;
+    };
+    let counts = || async {
+        sqlx::query_as::<_, (i32, i32)>(
+            "SELECT t.open_tunnels, t.half_closed_tunnels FROM agent_tunnels t \
+               JOIN agent_tunnel_presence p ON p.device_id = t.device_id \
+              WHERE t.device_id = $1 AND t.allows_any",
+        )
+        .bind(w.device)
+        .fetch_optional(&w.pools.owner)
+        .await
+        .unwrap()
+    };
+    wait_for("the device's control stream", || async { counts().await }).await;
+    let client = broker_client(cas(&w.pools).await);
+
+    // The target answers and closes; Huxley keeps its end, as a pool
+    // does. The tunnel still ends now, not after the half-closed idle.
+    let opened = client
+        .open(
+            &w.broker,
+            &w.sign(&w.request(&format!("127.0.0.1:{closing}"))).await,
+        )
+        .await
+        .unwrap();
+    let mut stream = opened.stream;
+    let ended = opened.ended;
+    assert!(!ended.is_ended());
+    stream.write_all(b"GET 0\n").await.unwrap();
+    let started = std::time::Instant::now();
+    let mut got = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut got))
+        .await
+        .expect("EOF after the answer")
+        .unwrap();
+    assert_eq!(got, b"bye");
+    assert!(ended.is_ended(), "a pool can see the tunnel is gone");
+    let closed = tokio::time::timeout(Duration::from_secs(10), opened.closed)
+        .await
+        .expect("the tunnel ended while its end was held")
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5), "{closed:?}");
+    assert_eq!(closed.bytes_in, 3);
+    // Writing to it now fails, as to a socket its peer closed.
+    let mut failed = false;
+    for _ in 0..64 {
+        if stream.write_all(&[0u8; 4096]).await.is_err() {
+            failed = true;
+            break;
+        }
+    }
+    assert!(failed, "writes after the tunnel ended fail");
+    wait_for("the device's tunnel to end", || async {
+        (counts().await == Some((0, 0))).then_some(())
+    })
+    .await;
+
+    // Huxley half-closes and the target holds its side: the device
+    // counts the tunnel as half-closed until the target closes too.
+    let opened = client
+        .open(
+            &w.broker,
+            &w.sign(&w.request(&format!("127.0.0.1:{holding}"))).await,
+        )
+        .await
+        .unwrap();
+    let mut stream = opened.stream;
+    stream.write_all(b"request").await.unwrap();
+    stream.shutdown().await.unwrap();
+    wait_for("a half-closed tunnel counted", || async {
+        (counts().await == Some((1, 1))).then_some(())
+    })
+    .await;
+    release.cancel();
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut rest))
+        .await
+        .expect("EOF once the target closed")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), opened.closed)
+        .await
+        .unwrap()
+        .unwrap();
+    wait_for("the half-closed count back to none", || async {
+        (counts().await == Some((0, 0))).then_some(())
+    })
+    .await;
+    w.stop.cancel();
+}

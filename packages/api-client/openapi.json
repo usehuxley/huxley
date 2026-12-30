@@ -104524,6 +104524,7 @@
 					"openTunnels",
 					"opened",
 					"refused",
+					"halfClosedTunnels",
 					"connected",
 					"sharedWith",
 					"firstSeenAt",
@@ -104553,6 +104554,11 @@
 					"firstSeenAt": {
 						"type": "string",
 						"format": "date-time"
+					},
+					"halfClosedTunnels": {
+						"type": "integer",
+						"format": "int32",
+						"description": "Tunnels open with one side closed, waiting for the other."
 					},
 					"hostname": {
 						"type": "string"

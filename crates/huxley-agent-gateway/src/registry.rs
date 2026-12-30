@@ -1495,6 +1495,8 @@ pub struct TunnelReport {
     pub open: u32,
     pub opened: u64,
     pub refused: u64,
+    /// Open with one side closed, waiting for the other (sc-430).
+    pub half_closed: u32,
 }
 
 /// What a relay reports about itself in its heartbeat.
@@ -1633,13 +1635,14 @@ async fn record_tunnels(
 ) -> RegistryResult<bool> {
     let enabled: Option<bool> = sqlx::query_scalar(
         "INSERT INTO agent_tunnels (device_id, org_id, allows_any, local_entries, pushed_entries, \
-                pushed_version, max_tunnels, open_tunnels, opened, refused) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+                pushed_version, max_tunnels, open_tunnels, opened, refused, half_closed_tunnels) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
          ON CONFLICT (device_id) DO UPDATE SET allows_any = EXCLUDED.allows_any, \
                 local_entries = EXCLUDED.local_entries, pushed_entries = EXCLUDED.pushed_entries, \
                 pushed_version = EXCLUDED.pushed_version, max_tunnels = EXCLUDED.max_tunnels, \
                 open_tunnels = EXCLUDED.open_tunnels, opened = EXCLUDED.opened, \
-                refused = EXCLUDED.refused, last_seen_at = now() \
+                refused = EXCLUDED.refused, half_closed_tunnels = EXCLUDED.half_closed_tunnels, \
+                last_seen_at = now() \
          RETURNING (CASE WHEN xmax = 0 THEN NULL ELSE enabled END)",
     )
     .bind(device.id)
@@ -1652,6 +1655,7 @@ async fn record_tunnels(
     .bind(int(t.open))
     .bind(bigint(t.opened))
     .bind(bigint(t.refused))
+    .bind(int(t.half_closed))
     .fetch_one(&mut *conn)
     .await?;
     if let Some(enabled) = enabled {

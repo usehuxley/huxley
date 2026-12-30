@@ -8,7 +8,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,9 @@ pub struct TunnelLink {
     permits: Arc<Semaphore>,
     opened: AtomicU64,
     refused: AtomicU64,
+    /// Tunnels open now with one side closed, waiting for the other
+    /// (sc-430).
+    half_closed: Arc<AtomicU32>,
     /// Cancelled (and replaced) when Huxley switches tunnels off: closes
     /// the open ones.
     closer: Mutex<CancellationToken>,
@@ -76,6 +79,7 @@ impl TunnelLink {
             enabled: tokio::sync::watch::Sender::new(None),
             opened: AtomicU64::new(0),
             refused: AtomicU64::new(0),
+            half_closed: Arc::default(),
             closer: Mutex::new(CancellationToken::new()),
             verifying: Arc::new(Semaphore::new(VERIFYING)),
         });
@@ -179,6 +183,7 @@ impl TunnelLink {
             open: max.saturating_sub(available),
             opened: self.opened.load(Ordering::Relaxed),
             refused: self.refused.load(Ordering::Relaxed),
+            half_closed: self.half_closed.load(Ordering::Relaxed),
         }
     }
 }
@@ -485,6 +490,7 @@ async fn handle(
     let stop = Stops {
         agent: stop,
         switched_off: closer,
+        half_closed: link.half_closed.clone(),
     };
     let (up, down, reason) =
         pipe(&mut client, tunnel_id, &peer, stream, idle, lifetime, &stop).await;
@@ -510,10 +516,35 @@ fn millis(since: Instant) -> u64 {
 }
 
 /// What ends a tunnel from outside: the agent stopping, or Huxley
-/// switching the device's tunnels off.
+/// switching the device's tunnels off. And the count of half-closed
+/// tunnels it's in while one side has closed.
 struct Stops {
     agent: CancellationToken,
     switched_off: CancellationToken,
+    half_closed: Arc<AtomicU32>,
+}
+
+/// Counts a tunnel as half-closed from its first `Close` until it ends.
+struct HalfClosed<'a> {
+    count: &'a AtomicU32,
+    counted: bool,
+}
+
+impl HalfClosed<'_> {
+    fn mark(&mut self) {
+        if !self.counted {
+            self.counted = true;
+            self.count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for HalfClosed<'_> {
+    fn drop(&mut self) {
+        if self.counted {
+            self.count.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Copies bytes between the LAN socket and the gateway stream. Returns
@@ -562,6 +593,10 @@ async fn pipe(
     let mut huxley_closed = false;
     // Which side closed first, for the log.
     let mut first: Option<&'static str> = None;
+    let mut half_closed = HalfClosed {
+        count: &stop.half_closed,
+        counted: false,
+    };
     let deadline = tokio::time::sleep(lifetime);
     tokio::pin!(deadline);
     let mut buf = vec![0u8; tunnels::MAX_FRAME];
@@ -608,6 +643,7 @@ async fn pipe(
                         // Ends the request stream after the Close.
                         tx = None;
                         first.get_or_insert("the target closed the connection");
+                        half_closed.mark();
                     }
                     Ok(n) => {
                         sent_up += n as u64;
@@ -641,6 +677,7 @@ async fn pipe(
                         huxley_closed = true;
                         let _ = bounded!(write.shutdown(), "the target stopped reading");
                         first.get_or_insert("Huxley closed the tunnel");
+                        half_closed.mark();
                     }
                     None => {}
                 }

@@ -225,6 +225,8 @@ message TunnelStatus {
   // Since the network process started.
   uint64 opened = 7;
   uint64 refused = 8;
+  // Open now with one side closed, waiting for the other (sc-430).
+  uint32 half_closed = 9;
 }
 
 message EnrollRequest {

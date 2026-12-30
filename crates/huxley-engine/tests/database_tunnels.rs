@@ -139,8 +139,20 @@ impl World {
         database: &str,
         connection: &str,
     ) -> (Uuid, Result<Json, Json>) {
+        self.run_statement(org, database, connection, "SELECT 41 + 1 AS n")
+            .await
+    }
+
+    /// Like [`World::run_sql`], with the step's statement.
+    async fn run_statement(
+        &self,
+        org: Uuid,
+        database: &str,
+        connection: &str,
+        sql: &str,
+    ) -> (Uuid, Result<Json, Json>) {
         let yaml = format!(
-            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: t, name: T }}\nspec:\n  steps:\n    - {{ id: s, type: sql.query, database: {database}, connection: {connection}, sql: \"SELECT 41 + 1 AS n\" }}\n    - {{ id: done, type: return, outputs: {{ out: \"{{{{ steps.s.output }}}}\" }} }}\n"
+            "apiVersion: usehuxley.io/v1\nkind: Workflow\nmetadata: {{ key: t, name: T }}\nspec:\n  steps:\n    - {{ id: s, type: sql.query, database: {database}, connection: {connection}, sql: \"{sql}\" }}\n    - {{ id: done, type: return, outputs: {{ out: \"{{{{ steps.s.output }}}}\" }} }}\n"
         );
         let document = serde_json::to_value(huxley_hwf::parse_yaml(&yaml).unwrap()).unwrap();
         let mut tx = begin_scoped(&self.pools.app, &OrgScope::System)
@@ -668,4 +680,68 @@ async fn a_connection_can_only_name_its_own_organizations_agents() {
     .await;
     assert!(ok.is_ok(), "{ok:?}");
     tx.rollback().await.unwrap();
+}
+
+/// sc-430: a pooled session whose server closed it (here PostgreSQL
+/// terminating the backend) ends its tunnel at once, not after the
+/// agent's half-closed idle, and the next step gets a fresh session
+/// instead of the dead one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pooled_session_the_server_closed_ends_its_tunnel_and_is_replaced() {
+    let pg = postgres();
+    let Some(w) = world("db_tunnels_closed", std::slice::from_ref(&pg.target)).await else {
+        return;
+    };
+    let doc = json!({ "database": { "engine": "postgres", "url": pg.url, "tls": "disable" } });
+    let connection = w.add("pg-db", &doc, &pg, w.client, &w.via()).await;
+    let pid = |out: Json| out["out"]["rows"][0]["n"].as_i64().expect("a backend pid");
+    let ask = "SELECT pg_backend_pid() AS n";
+    let (first, out) = w.run_statement(w.client, "pg-db", &connection, ask).await;
+    let backend = pid(out.expect("the first step"));
+    let audits = w.tunnel_audits().await;
+    let tunnel = audits
+        .iter()
+        .find(|d| d["run"] == json!(first))
+        .map(|d| d["tunnelId"].clone())
+        .expect("the first step's tunnel");
+
+    // The server ends the pooled session.
+    let started = Instant::now();
+    let terminated: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1::int)")
+        .bind(i32::try_from(backend).unwrap())
+        .fetch_one(&w.pools.owner)
+        .await
+        .unwrap();
+    assert!(terminated);
+    wait_for("the tunnel to end", || async {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE action = 'tunnel.closed' \
+              AND details->'tunnelId' = $1",
+        )
+        .bind(&tunnel)
+        .fetch_one(&w.pools.owner)
+        .await
+        .unwrap();
+        (n == 1).then_some(())
+    })
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the tunnel ended in {:?}, not after the half-closed idle",
+        started.elapsed()
+    );
+
+    // The next step doesn't get the dead session: a fresh one, through a
+    // new tunnel.
+    let (again, out) = w.run_statement(w.client, "pg-db", &connection, ask).await;
+    let fresh = pid(out.expect("the next step gets a fresh session"));
+    assert_ne!(fresh, backend);
+    assert!(
+        w.tunnel_audits()
+            .await
+            .iter()
+            .any(|d| d["run"] == json!(again)),
+        "a new tunnel for the fresh session"
+    );
+    w.stop.cancel();
 }
