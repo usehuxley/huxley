@@ -58,9 +58,9 @@ Packs that only some MSPs need are better published as signed packs, from your o
 The TypeScript SDK, [`@usehuxley/sdk`](packages/sdk), is published to npm by the **Publish SDK** workflow (`.github/workflows/sdk-publish.yml`) and nothing else. The full steps are in [`packages/sdk/RELEASING.md`](packages/sdk/RELEASING.md).
 
 - **Versioning:** the SDK has its own semver, separate from Huxley's (see [Versions](docs/sdk.md#versions)). Bump `version` in `packages/sdk/package.json` in a pull request. Prereleases (`0.2.0-rc.1`) go to the `next` dist-tag.
-- **Pull requests** that touch the SDK, its type generator or `schemas/hwf` run the **SDK package** workflow: pack, publint, arethetypeswrong, an install outside the repository and `publish --dry-run`.
-- **To publish:** after the bump merges, **Actions → Publish SDK → Run workflow** on `main` with the version. **Dry run** is ticked by default; untick it to publish. Publishing runs only from `main` and waits for a reviewer on the `npm` environment.
-- **One-time setup:** create the `npm` environment on GitHub with required reviewers; publish the first version with a short-lived `NPM_TOKEN` environment secret (npm only lets you add a trusted publisher to a package that exists); then add `usehuxley/huxley`, `sdk-publish.yml`, environment `npm` as the package's trusted publisher on npmjs.com, delete the token and disallow tokens.
+- **Pull requests** that touch the SDK, its type generator or `schemas/hwf` run the **SDK package** workflow: pack, publint, arethetypeswrong, an install outside the repository and `stage publish --dry-run`.
+- **To publish:** after the bump merges, **Actions → Publish SDK → Run workflow** on `main` with the version. **Dry run** is ticked by default; untick it to stage. It runs only from `main`, waits for a reviewer on the `npm` environment, then stages the version on npm (`npm stage publish`). A maintainer approves it on npmjs.com (**Staged Packages**) or with `npm stage approve`, with 2FA, and only then is it public.
+- **One-time setup:** the `npm` environment on GitHub with required reviewers; on npmjs.com, `usehuxley/huxley`, `sdk-publish.yml`, environment `npm` as the package's trusted publisher, allowed to stage only, and tokens disallowed. See [`packages/sdk/RELEASING.md`](packages/sdk/RELEASING.md).
 
 ## Commits
 

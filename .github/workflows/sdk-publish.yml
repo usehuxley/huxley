@@ -1,21 +1,19 @@
-# Publishes @usehuxley/sdk (packages/sdk) to npm. Run it by hand only:
+# Stages @usehuxley/sdk (packages/sdk) on npm. Run it by hand only:
 # Actions → Publish SDK → Run workflow, on main, with the version from
 # packages/sdk/package.json.
 #
 # - "dry_run" (on by default) builds, tests and packs the package and shows
-#   what npm would get, without publishing.
+#   what npm would get, without staging anything.
 # - With "dry_run" off, the publish job waits for approval on the `npm`
-#   environment, then publishes the exact tarball the first job built and
-#   tested, with npm provenance. It only runs from main.
+#   environment, then stages the exact tarball the first job built and
+#   tested, with npm provenance (`npm stage publish`). It only runs from main.
+#   The version goes live only when a maintainer approves it on npmjs.com
+#   (Staged Packages tab) or with `npm stage approve`, with 2FA.
 #
-# Authentication, in this order:
-# 1. npm trusted publishing (OIDC): no secret. On npmjs.com the package's
-#    trusted publisher is usehuxley / huxley / sdk-publish.yml / environment
-#    npm. npm only offers this once the package exists, so:
-# 2. the NPM_TOKEN secret on the `npm` environment (a short-lived granular
-#    token with write access to @usehuxley), for the first publish only.
-#    Delete it once trusted publishing is set up.
-# See packages/sdk/RELEASING.md.
+# Authentication: npm trusted publishing (OIDC), no secret. On npmjs.com the
+# package's trusted publisher is usehuxley / huxley / sdk-publish.yml /
+# environment npm, allowed to stage only (not `npm publish`), and the package
+# disallows tokens. See packages/sdk/RELEASING.md.
 name: Publish SDK
 
 on:
@@ -96,11 +94,11 @@ jobs:
         run: sh scripts/lint-package.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
       - name: Install and use it outside the repo
         run: sh packages/sdk/scripts/smoke-test.sh "$RUNNER_TEMP"/sdk/usehuxley-sdk-*.tgz
-      - name: What npm would publish (dry run)
+      - name: What npm would stage (dry run)
         working-directory: ${{ runner.temp }}/sdk
         env:
           DIST_TAG: ${{ steps.version.outputs.dist_tag }}
-        run: npm publish ./usehuxley-sdk-*.tgz --dry-run --access public --tag "$DIST_TAG"
+        run: npm stage publish ./usehuxley-sdk-*.tgz --dry-run --access public --tag "$DIST_TAG"
       # Scripts off: prepublishOnly would stop it (it lets only the real
       # publish below through), and dist/ is already built by the pack.
       - name: pnpm publish --dry-run
@@ -122,7 +120,7 @@ jobs:
           if [ "$DRY_RUN" = true ]; then
             echo "Dry run: @usehuxley/sdk@$VERSION (\`$DIST_TAG\`) built, tested and packed. Nothing was published." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "@usehuxley/sdk@$VERSION (\`$DIST_TAG\`) is packed; the publish job waits for approval on the \`npm\` environment." >> "$GITHUB_STEP_SUMMARY"
+            echo "@usehuxley/sdk@$VERSION (\`$DIST_TAG\`) is packed; the publish job waits for approval on the \`npm\` environment, then stages it on npm." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   publish:
@@ -139,33 +137,26 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      # Trusted publishing needs npm 11.5.1 or later.
+      # Staged publishing needs npm 11.15.0 or later.
       - name: npm version
         run: |
           v=$(npm --version)
-          if [ "$(printf '%s\n' 11.5.1 "$v" | sort -V | head -n1)" != 11.5.1 ]; then
-            npm install --global npm@^11.5.1
+          if [ "$(printf '%s\n' 11.15.0 "$v" | sort -V | head -n1)" != 11.15.0 ]; then
+            npm install --global npm@^11.15.0
           fi
           npm --version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sdk-tarball
           path: sdk
-      - name: Publish
+      - name: Stage
         working-directory: sdk
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           DIST_TAG: ${{ needs.pack.outputs.dist_tag }}
           VERSION: ${{ needs.pack.outputs.version }}
         run: |
-          # With a trusted publisher configured, npm exchanges the job's OIDC
-          # token and ignores NPM_TOKEN; without one it falls back to the token.
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "Auth: trusted publishing, or the NPM_TOKEN secret as a fallback"
-            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/.npmrc"
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
-          else
-            echo "Auth: trusted publishing (no NPM_TOKEN secret)"
-          fi
-          npm publish "./usehuxley-sdk-$VERSION.tgz" --provenance --access public --tag "$DIST_TAG"
-          echo "Published [@usehuxley/sdk@$VERSION](https://www.npmjs.com/package/@usehuxley/sdk/v/$VERSION) with the \`$DIST_TAG\` tag." >> "$GITHUB_STEP_SUMMARY"
+          npm stage publish "./usehuxley-sdk-$VERSION.tgz" --provenance --access public --tag "$DIST_TAG"
+          {
+            echo "Staged @usehuxley/sdk@$VERSION with the \`$DIST_TAG\` tag. It isn't public yet:"
+            echo "approve it under **Staged Packages** on [npmjs.com](https://www.npmjs.com/package/@usehuxley/sdk), or with \`npm stage list @usehuxley/sdk\` and \`npm stage approve <stage-id>\` (2FA)."
+          } >> "$GITHUB_STEP_SUMMARY"
