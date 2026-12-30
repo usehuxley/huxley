@@ -175,6 +175,7 @@ async fn main() -> anyhow::Result<()> {
             let telemetry = huxley_telemetry::init(&config.telemetry, "agent-gateway")?;
             let result = agent_gateway::run(config).await;
             telemetry.shutdown();
+            shutdown::exit_if_replaced(&result);
             result
         }
         Command::Migrate => {
@@ -190,6 +191,7 @@ async fn main() -> anyhow::Result<()> {
             let telemetry = huxley_telemetry::init(&config.telemetry, &Role::label(&roles))?;
             let result = roles::serve(config, roles).await;
             telemetry.shutdown();
+            shutdown::exit_if_replaced(&result);
             result
         }
     }

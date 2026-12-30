@@ -622,6 +622,9 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
 
     let shutdown = CancellationToken::new();
     shutdown::spawn_signal_listener(shutdown.clone());
+    // Restore From Backup in the setup wizard replaces the database: every
+    // process stops then, to be started again (sc-428).
+    let replaced = shutdown::spawn_replacement_watch(listen_db.clone(), shutdown.clone());
 
     let mailers = start_mailer(&config, &db, &crypto, &shutdown).await;
     let mailer = mailers.system.clone();
@@ -708,7 +711,7 @@ pub async fn serve(config: Config, roles: BTreeSet<Role>) -> anyhow::Result<()> 
     for e in errors {
         tracing::error!(error = %format!("{e:#}"), "additional role failure");
     }
-    first_error.map_or(Ok(()), Err)
+    shutdown::after(first_error.map_or(Ok(()), Err), &replaced)
 }
 
 fn flatten(

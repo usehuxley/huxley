@@ -52,10 +52,47 @@
 			? String((form.restoreValues as Record<string, string>).provider || 's3')
 			: 's3'
 	);
-	// While a restore runs, look again every few seconds.
+	/** After a restore every Huxley process restarts (sc-428): wait for it. */
+	let restarting = $state(false);
+	let restartSlow = $state(false);
+	async function restoreStatus(): Promise<string> {
+		try {
+			const res = await fetch('/setup/restore-state');
+			return String(((await res.json()) as { status?: string }).status ?? 'unreachable');
+		} catch {
+			return 'unreachable';
+		}
+	}
+	// While a restore runs, look again every few seconds. Once it's done
+	// (or the server went away), wait for the restarted server, then sign
+	// in: this session went with the database it was in.
 	$effect(() => {
-		if (data.step !== 'start' || !('restore' in data) || data.restore?.status !== 'running') return;
-		const timer = setInterval(() => void invalidateAll(), 3000);
+		if (data.step !== 'start' || !('restore' in data)) return;
+		const status = data.restore?.status;
+		if (status !== 'running' && status !== 'succeeded') return;
+		if (status === 'succeeded') restarting = true;
+		let since = Date.now();
+		async function poll() {
+			const now = await restoreStatus();
+			if (!restarting) {
+				if (now === 'running' || now === 'failed') {
+					void invalidateAll();
+				} else {
+					restarting = true;
+					since = Date.now();
+				}
+				return;
+			}
+			// The same process, after a blip: it's still going (or failed).
+			if (now === 'running' || now === 'failed') {
+				restarting = false;
+				void invalidateAll();
+			}
+			// A new process knows of no restore.
+			else if (now === 'idle') window.location.assign('/setup');
+			else if (Date.now() - since > 120_000) restartSlow = true;
+		}
+		const timer = setInterval(() => void poll(), 3000);
 		return () => clearInterval(timer);
 	});
 	let byKey = $derived(new Map((data.modules ?? []).map((m) => [m.key, m])));
@@ -360,7 +397,19 @@
 							<li>{line}</li>
 						{/each}
 					</ul>
-					{#if restore.status === 'running'}
+					{#if restarting}
+						<p class="mt-3 text-sm text-fg">
+							<Badge tone="info">Restarting</Badge> Restored. Huxley is restarting to read the restored
+							database; this page goes on to sign-in when it's back. Sign in with an account from the
+							backup.
+						</p>
+						{#if restartSlow}
+							<p role="alert" class="mt-3 text-sm text-warning">
+								Huxley hasn't come back yet. If it doesn't start again by itself, start it (every
+								server process): it stops after a restore so it reads the restored database.
+							</p>
+						{/if}
+					{:else if restore.status === 'running'}
 						<p class="mt-3 text-sm text-fg">
 							<Badge tone="info">Restoring</Badge> This can take a while for a big backup. Keep this page
 							open; it updates by itself.

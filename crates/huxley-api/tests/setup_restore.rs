@@ -195,6 +195,62 @@ async fn only_the_root_owner_restores_during_setup() {
     )
     .await;
     assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
+    // A login without CREATEDB can't make the scratch database the backup
+    // is checked in: it says so before anything starts (sc-428).
+    let login = format!("huxley_nocreatedb_{}", uuid::Uuid::now_v7().simple());
+    let password = uuid::Uuid::now_v7().simple().to_string();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE ROLE {login} LOGIN NOCREATEDB PASSWORD '{password}'"
+    )))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let limited = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            pools
+                .owner
+                .connect_options()
+                .as_ref()
+                .clone()
+                .username(&login)
+                .password(&password),
+        )
+        .await
+        .unwrap();
+    let auth = AuthService::new(
+        pools.app.clone(),
+        huxley_testkit::auth_config(),
+        crypto.clone(),
+    );
+    let config = ApiConfig {
+        login_attempts_per_minute: 1000,
+        ..ApiConfig::default()
+    };
+    let no_createdb = router(
+        AppState::new(pools.app.clone(), auth, crypto.clone(), config)
+            .with_owner_db(limited.clone()),
+    );
+    let (code, problem) = call(
+        &no_createdb,
+        Some(&owner),
+        "POST",
+        "/api/v1/setup/restore",
+        body.clone(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT, "{problem}");
+    assert!(
+        problem["detail"]
+            .as_str()
+            .is_some_and(|d| d.contains("needs the CREATEDB privilege")),
+        "{problem}"
+    );
+    limited.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE {login}")))
+        .execute(&pools.owner)
+        .await
+        .unwrap();
     // Anyone can see whether one is running, and nothing more.
     let (code, state) = call(
         &app,
@@ -258,9 +314,6 @@ async fn the_wizard_makes_a_new_instance_the_backups() {
     let sealed_secret = old.encrypt(root, binding(), b"hunter2").await.unwrap();
     let key = age::pq::Identity::generate();
     let recipient = key.to_public().to_string();
-    let keys = backup::keys::seal(&old, &source.pools.owner, std::slice::from_ref(&recipient))
-        .await
-        .unwrap();
     let name = backup::incremental::file_name(
         time::OffsetDateTime::now_utc(),
         backup::incremental::Kind::Full,
@@ -277,8 +330,11 @@ async fn the_wizard_makes_a_new_instance_the_backups() {
         &source.pools.owner,
         None,
         &name,
-        vec![recipient],
-        Some(keys),
+        vec![recipient.clone()],
+        Some(backup::SealKeys {
+            crypto: &old,
+            recipients: std::slice::from_ref(&recipient),
+        }),
         tx,
     )
     .await
@@ -329,6 +385,14 @@ async fn the_wizard_makes_a_new_instance_the_backups() {
         use age::secrecy::ExposeSecret as _;
         key.to_string().expose_secret().to_owned()
     };
+    // What every server process does (sc-428): hear that the database was
+    // replaced, and stop to be started again.
+    let stop = tokio_util::sync::CancellationToken::new();
+    let watching = tokio::spawn({
+        let (pool, stop) = (pools.owner.clone(), stop.clone());
+        async move { backup::replace::watch_for_replacement(&pool, &stop).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let (code, started) = call(
         &app,
         Some(&owner),
@@ -413,9 +477,24 @@ async fn the_wizard_makes_a_new_instance_the_backups() {
         latest,
         huxley_db::MIGRATOR.migrations.last().unwrap().version
     );
-    // Setup is complete there: the wizard can't run it again. (A server
-    // restarted after the restore, as the wizard says: these connections
-    // cached statements for the tables that were dropped.)
+    // Every process is told to restart, and this one heard it.
+    let heard = tokio::time::timeout(std::time::Duration::from_secs(30), watching)
+        .await
+        .expect("told to restart")
+        .unwrap();
+    assert!(heard);
+    let (_, progress) = call(
+        &app,
+        None,
+        "GET",
+        "/api/v1/setup/restore/state",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(progress["status"], "succeeded");
+    // Setup is complete there: the wizard can't run it again. (In a
+    // restarted server: these connections cached statements for the
+    // tables that were dropped.)
     let fresh = TestPools {
         owner: sqlx::PgPool::connect_with(pools.owner.connect_options().as_ref().clone())
             .await

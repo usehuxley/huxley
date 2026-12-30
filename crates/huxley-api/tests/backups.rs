@@ -20,6 +20,11 @@ use tower::ServiceExt as _;
 const PASSWORD: &str = "backup api passphrase";
 
 fn app(pools: &TestPools) -> axum::Router {
+    app_with_owner(pools, None)
+}
+
+/// With the database owner's connection, as the API server has it.
+fn app_with_owner(pools: &TestPools, owner: Option<sqlx::PgPool>) -> axum::Router {
     let crypto = Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
     let auth = AuthService::new(
         pools.app.clone(),
@@ -30,7 +35,11 @@ fn app(pools: &TestPools) -> axum::Router {
         login_attempts_per_minute: 1000,
         ..ApiConfig::default()
     };
-    router(AppState::new(pools.app.clone(), auth, crypto, config))
+    let state = AppState::new(pools.app.clone(), auth, crypto, config);
+    router(match owner {
+        Some(owner) => state.with_owner_db(owner),
+        None => state,
+    })
 }
 
 async fn sign_in(pools: &TestPools, app: &axum::Router, owner: bool) -> String {
@@ -282,6 +291,52 @@ async fn owners_set_up_backups_and_back_up_now() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert!(problem.to_string().contains("/testSchedule"), "{problem}");
     on["testSchedule"] = json!("0  5 * * 6");
+    // sc-428: without CREATEDB on the owner's login, turning them on and
+    // Test Restore Now say so, and what to run.
+    let login = format!("huxley_nocreatedb_{}", uuid::Uuid::now_v7().simple());
+    let password = uuid::Uuid::now_v7().simple().to_string();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE ROLE {login} LOGIN NOCREATEDB PASSWORD '{password}'"
+    )))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let limited = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            pools
+                .owner
+                .connect_options()
+                .as_ref()
+                .clone()
+                .username(&login)
+                .password(&password),
+        )
+        .await
+        .unwrap();
+    let no_createdb = app_with_owner(pools, Some(limited.clone()));
+    for (method, body) in [("PUT", Some(on.clone())), ("POST", None)] {
+        let uri = if method == "PUT" {
+            "/api/v1/platform/backup"
+        } else {
+            "/api/v1/platform/backup/test"
+        };
+        let (status, problem) = call(&no_createdb, &owner, method, uri, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        let text = problem.to_string();
+        assert!(text.contains("/testRestores"), "{problem}");
+        assert!(
+            text.contains(&format!("ALTER ROLE \\\"{login}\\\" CREATEDB")),
+            "{problem}"
+        );
+    }
+    limited.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE {login}")))
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+    // With it, they go on.
+    let app = app_with_owner(pools, Some(pools.owner.clone()));
     on["includeKeys"] = json!(true);
     let (status, state) = call(&app, &owner, "PUT", "/api/v1/platform/backup", Some(on)).await;
     assert_eq!(status, StatusCode::OK, "{state}");

@@ -12,8 +12,9 @@
 //!   key-encryption key) can read the backups too, which is no more than
 //!   reading the live database. Turning test restores off forgets it.
 //! - **The scratch database** is `huxley_restore_test_<uuid>` on the same
-//!   PostgreSQL server, made with `CREATE DATABASE` (the database owner
-//!   needs `CREATEDB`). It's never the live database: the name is made here
+//!   PostgreSQL server, made with `CREATE DATABASE`: the database owner's
+//!   login needs `CREATEDB`, checked first so the failure says so
+//!   ([`check_can_create_databases`]). It's never the live database: the name is made here
 //!   and checked against `current_database()` before and after connecting,
 //!   and the restore only goes into an empty database. It's dropped
 //!   afterwards whatever happened.
@@ -581,6 +582,31 @@ pub async fn test_restore_now(engine: &Engine, owner: &PgPool) -> EngineResult<T
     engine.run_test_restore(owner, run.id).await
 }
 
+/// Checks that `owner`'s login may make the scratch databases test
+/// restores (and the setup wizard's check) need: `CREATEDB` (sc-428). The
+/// error says what to run.
+pub async fn check_can_create_databases(owner: &PgPool) -> Result<(), String> {
+    let (login, allowed): (String, bool) = sqlx::query_as(
+        "SELECT rolname::text, rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = current_user",
+    )
+    .fetch_one(owner)
+    .await
+    .map_err(|e| format!("checking the database login's privileges: {e}"))?;
+    if allowed {
+        return Ok(());
+    }
+    Err(no_createdb(&login))
+}
+
+fn no_createdb(login: &str) -> String {
+    format!(
+        "the database login Huxley migrates with ({login}) needs the CREATEDB privilege: test \
+         restores, and the setup wizard's check of a backup, restore into a scratch database. \
+         Run `ALTER ROLE {} CREATEDB;` as a superuser (on managed PostgreSQL, the admin user)",
+        super::dump::ident(login)
+    )
+}
+
 /// A scratch database, made for one test restore.
 struct Scratch {
     name: String,
@@ -595,12 +621,11 @@ impl Scratch {
             .map_err(|e| e.to_string())?;
         let name = scratch_name();
         check_scratch(&name, &live)?;
+        check_can_create_databases(owner).await?;
         owner
             .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .await
-            .map_err(|e| {
-                format!("making the scratch database (the database owner needs CREATEDB): {e}")
-            })?;
+            .map_err(|e| format!("making the scratch database: {e}"))?;
         let options = owner.connect_options().as_ref().clone().database(&name);
         let pool = match sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)

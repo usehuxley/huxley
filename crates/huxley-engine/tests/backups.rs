@@ -591,9 +591,6 @@ async fn a_backup_with_its_keys_restores_under_another_kek() {
     let secret = old.encrypt(root, binding(), b"hunter2").await.unwrap();
     let key = age::pq::Identity::generate();
     let recipient = key.to_public().to_string();
-    let sealed = backup::keys::seal(&old, &source.pools.owner, std::slice::from_ref(&recipient))
-        .await
-        .unwrap();
     let (tx, mut rx) = mpsc::channel::<Result<Bytes, String>>(8);
     let collect = tokio::spawn(async move {
         let mut out = Vec::new();
@@ -610,8 +607,11 @@ async fn a_backup_with_its_keys_restores_under_another_kek() {
         &source.pools.owner,
         None,
         &name,
-        vec![recipient],
-        Some(sealed),
+        vec![recipient.clone()],
+        Some(backup::SealKeys {
+            crypto: &old,
+            recipients: std::slice::from_ref(&recipient),
+        }),
         tx,
     )
     .await
@@ -676,10 +676,11 @@ async fn a_backup_with_its_keys_restores_under_another_kek() {
     let other = age::pq::Identity::generate();
     let both: backup::Identities =
         std::sync::Arc::new(vec![Box::new(other), Box::new(key.clone())]);
+    let mut conn = source.pools.owner.acquire().await.unwrap();
     let sealed_for_other = backup::keys::open(
         &backup::keys::seal(
             &old,
-            &source.pools.owner,
+            &mut conn,
             &[age::pq::Identity::generate().to_public().to_string()],
         )
         .await
@@ -687,6 +688,115 @@ async fn a_backup_with_its_keys_restores_under_another_kek() {
         &both,
     );
     assert!(sealed_for_other.is_err());
+}
+
+/// sc-428: the keys are read in the backup's own snapshot. A provider
+/// organization made while the backup runs is in neither its rows nor its
+/// keys, and every key its rows have is in the keys.
+#[tokio::test]
+async fn a_backups_keys_match_its_snapshot() {
+    if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
+        return;
+    }
+    let Some(source) = isolated("backup_keys_snapshot").await else {
+        return;
+    };
+    let pools = &source.pools;
+    let root = ensure_root(pools).await;
+    let crypto = huxley_crypto::Crypto::new(pools.app.clone(), huxley_crypto::testing::key_ring());
+    let binding = |record| huxley_crypto::Binding {
+        purpose: "backup_test_secret",
+        record,
+    };
+    crypto.encrypt(root, binding(root), b"root").await.unwrap();
+    let key = age::pq::Identity::generate();
+    let recipient = key.to_public().to_string();
+    let manifest = backup::archive::Manifest {
+        format: backup::archive::FORMAT,
+        huxley_version: String::new(),
+        created_at: String::new(),
+        postgres_version: String::new(),
+        migrations: Vec::new(),
+        tables: Vec::new(),
+        partitions: Vec::new(),
+        sequences: Vec::new(),
+        files: false,
+        storage: String::new(),
+        name: "snapshot".into(),
+        kind: backup::incremental::Kind::Full,
+        keys: true,
+    };
+    // One piece at a time: the export waits on this test between them.
+    let (tx, mut rx) = mpsc::channel::<backup::archive::Piece>(1);
+    let owner = pools.owner.clone();
+    let recipients = vec![recipient];
+    let exporting = tokio::spawn({
+        let crypto = crypto.clone();
+        async move {
+            backup::dump::export(
+                &owner,
+                &tx,
+                manifest,
+                Some(backup::SealKeys {
+                    crypto: &crypto,
+                    recipients: &recipients,
+                }),
+            )
+            .await
+        }
+    });
+    // The manifest's header: the snapshot is taken. Now a new provider
+    // organization, and its data key, while the export goes on.
+    let first = rx.recv().await.unwrap();
+    assert!(
+        matches!(&first, backup::archive::Piece::File { path, .. } if path == backup::archive::MANIFEST)
+    );
+    let later = Uuid::now_v7();
+    let mut org = begin_scoped(&pools.app, &OrgScope::System).await.unwrap();
+    sqlx::query(
+        "INSERT INTO organizations (id, parent_id, kind, name, path) VALUES ($1, $2, 'provider', 'Made mid-backup', '')",
+    )
+    .bind(later)
+    .bind(root)
+    .execute(&mut *org)
+    .await
+    .unwrap();
+    org.commit().await.unwrap();
+    crypto
+        .encrypt(later, binding(later), b"later")
+        .await
+        .unwrap();
+    let (later_key,): (Uuid,) = sqlx::query_as("SELECT id FROM data_keys WHERE org_id = $1")
+        .bind(later)
+        .fetch_one(&pools.owner)
+        .await
+        .unwrap();
+
+    // The rest, with the data_keys table's rows.
+    let mut current = String::new();
+    let mut rows = Vec::new();
+    while let Some(piece) = rx.recv().await {
+        match piece {
+            backup::archive::Piece::File { path, .. } => current = path,
+            backup::archive::Piece::Data(bytes) if current.starts_with("db/public.data_keys/") => {
+                rows.extend_from_slice(&bytes);
+            }
+            backup::archive::Piece::Data(_) => {}
+            backup::archive::Piece::Abort(e) => panic!("{e}"),
+        }
+    }
+    let exported = exporting.await.unwrap().unwrap();
+    let sealed = exported.sealed_keys.expect("the keys");
+    let keys = backup::keys::open(&sealed, &identities(&key)).unwrap();
+    let rows = String::from_utf8(rows).unwrap();
+    let in_rows = rows.lines().count();
+    assert!(in_rows >= 1, "the root's key is in the rows");
+    assert_eq!(keys.len(), in_rows, "{rows}");
+    for k in &keys {
+        assert!(rows.contains(&k.id.to_string()), "{} in {rows}", k.id);
+    }
+    assert!(!keys.iter().any(|k| k.id == later_key || k.org_id == later));
+    assert!(!rows.contains(&later_key.to_string()));
 }
 
 /// Scratch databases test restores left behind.
@@ -1031,4 +1141,113 @@ async fn backs_up_to_a_real_bucket() {
     let runs = backup::runs(&mut tx, 10).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(runs.len(), 4);
+}
+
+/// sc-428: test restores need CREATEDB on the owner's login. Without it,
+/// the check and the test restore say exactly that, and what to run.
+#[tokio::test]
+async fn test_restores_say_when_the_login_cant_create_databases() {
+    if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
+        return;
+    }
+    let Some(source) = isolated("backup_createdb").await else {
+        return;
+    };
+    let pools = &source.pools;
+    backup::test_restore::check_can_create_databases(&pools.owner)
+        .await
+        .unwrap();
+    let login = format!("huxley_nocreatedb_{}", Uuid::now_v7().simple());
+    let password = Uuid::now_v7().simple().to_string();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE ROLE {login} LOGIN NOCREATEDB PASSWORD '{password}'"
+    )))
+    .execute(&pools.owner)
+    .await
+    .unwrap();
+    let limited = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            pools
+                .owner
+                .connect_options()
+                .as_ref()
+                .clone()
+                .username(&login)
+                .password(&password),
+        )
+        .await
+        .unwrap();
+    let err = backup::test_restore::check_can_create_databases(&limited)
+        .await
+        .unwrap_err();
+    assert!(err.contains("CREATEDB"), "{err}");
+    assert!(
+        err.contains(&format!("ALTER ROLE \"{login}\" CREATEDB")),
+        "{err}"
+    );
+    let key = age::pq::Identity::generate();
+    let err = backup::test_restore::restore_into_scratch(
+        &limited,
+        Box::new(Cursor::new(Vec::new())),
+        identities(&key),
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("needs the CREATEDB privilege"), "{err}");
+    limited.close().await;
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE {login}")))
+        .execute(&pools.owner)
+        .await
+        .unwrap();
+}
+
+/// sc-428: after the setup wizard's restore, every process hears that the
+/// database was replaced, but only when its tables really are new: anyone
+/// can NOTIFY.
+#[tokio::test]
+async fn processes_hear_when_the_database_is_replaced() {
+    if std::env::var("HUXLEY_TEST_DATABASE_URL").is_err() {
+        return;
+    }
+    let Some(source) = isolated("backup_replaced").await else {
+        return;
+    };
+    let owner = source.pools.owner.clone();
+    let stop = tokio_util::sync::CancellationToken::new();
+    let watching = tokio::spawn({
+        let (owner, stop) = (owner.clone(), stop.clone());
+        async move { backup::replace::watch_for_replacement(&owner, &stop).await }
+    });
+    let wait = || tokio::time::sleep(std::time::Duration::from_millis(500));
+    wait().await;
+    // Announced, but the tables are the ones it started with: ignored.
+    backup::replace::announce_replaced(&owner).await.unwrap();
+    wait().await;
+    assert!(!watching.is_finished());
+
+    // The tables made again, as the wizard's restore does, and announced.
+    sqlx::raw_sql(
+        "ALTER TABLE instance_setup RENAME TO instance_setup_before; \
+         CREATE TABLE instance_setup (LIKE instance_setup_before INCLUDING ALL)",
+    )
+    .execute(&owner)
+    .await
+    .unwrap();
+    backup::replace::announce_replaced(&owner).await.unwrap();
+    let heard = tokio::time::timeout(std::time::Duration::from_secs(10), watching)
+        .await
+        .expect("heard in time")
+        .unwrap();
+    assert!(heard);
+
+    // Stopping ends the watch, and says it wasn't replaced.
+    let stopped = tokio::spawn({
+        let (owner, stop) = (owner.clone(), stop.clone());
+        async move { backup::replace::watch_for_replacement(&owner, &stop).await }
+    });
+    wait().await;
+    stop.cancel();
+    assert!(!stopped.await.unwrap());
 }

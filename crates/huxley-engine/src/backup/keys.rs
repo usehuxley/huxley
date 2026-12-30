@@ -19,7 +19,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use huxley_crypto::{Crypto, ExportedKey};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::PgConnection;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -43,15 +43,15 @@ struct Keys {
     keys: Vec<Key>,
 }
 
-/// Every data key, unwrapped and encrypted to `recipients`.
+/// Every data key `conn` sees, unwrapped and encrypted to `recipients`.
+/// A backup reads them in its own snapshot (`dump::export`).
 pub async fn seal(
     crypto: &Crypto,
-    owner: &PgPool,
+    conn: &mut PgConnection,
     recipients: &[String],
 ) -> Result<Vec<u8>, String> {
-    let mut conn = owner.acquire().await.map_err(|e| e.to_string())?;
     let exported = crypto
-        .export_keys(&mut conn)
+        .export_keys(conn)
         .await
         .map_err(|e| format!("reading the data keys: {e}"))?;
     let plain = Zeroizing::new(
