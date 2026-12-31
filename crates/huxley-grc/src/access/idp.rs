@@ -42,6 +42,10 @@ pub const MAX_APPS: usize = 1_000;
 /// role (sc-422).
 pub const MAX_USERS: usize = 500;
 pub const MAX_GROUPS: usize = 150;
+/// Most users given an admin app role directly (not through a group,
+/// sc-439) one Entra connection maps: the most privileged first. They count
+/// towards [`MAX_USERS`] too.
+pub const MAX_APP_USERS: usize = 200;
 /// `external_id` prefixes of identities.
 const IDENTITY_PREFIXES: [&str; 3] = ["user:", "group:", "role:"];
 
@@ -634,7 +638,7 @@ fn put(d: &mut Value, key: &str, v: Value) {
 pub mod entra {
     use super::{
         Activation, App, AuthMechanism, BTreeMap, BTreeSet, Census, Credential, CredentialStorage,
-        Date, Directory, EdgeKind, Eligibility, HashMap, IDENTITY_PREFIXES, KeptLink, Mfa,
+        Date, Directory, EdgeKind, Eligibility, HashMap, HashSet, IDENTITY_PREFIXES, KeptLink, Mfa,
         NodeKind, Privilege, Provider, Tenancy, Value, clip, credentials, current, json, level,
         privilege_from_scopes, push, put, rfc3339, s, sorted, when,
     };
@@ -713,20 +717,89 @@ pub mod entra {
     }
 
     /// An app role assignment's role (its value, or "Default access" for
-    /// the all-zero role) and what it gives.
+    /// the all-zero role) and what it gives: as a permission's name would
+    /// ([`privilege_from_scopes`]), and at least Admin when its value or
+    /// display name says it administers or owns the app (`Admin`,
+    /// `GlobalAdmin`, `Owner`, `SuperUser`, sc-439), as an Entra role
+    /// named for administering is ([`role_privilege`]).
     fn app_role(sp: Option<&Value>, a: &Value) -> (String, Option<Privilege>) {
         let id = s(&a["appRoleId"]).unwrap_or_default();
         if id.bytes().all(|b| b == b'0' || b == b'-') {
             return ("Default access".to_owned(), Some(Privilege::Read));
         }
-        let value = sp
+        let role = sp
             .and_then(|sp| sp["appRoles"].as_array())
-            .and_then(|roles| roles.iter().find(|x| s(&x["id"]) == Some(id)))
+            .and_then(|roles| roles.iter().find(|x| s(&x["id"]) == Some(id)));
+        let value = role
             .and_then(|x| s(&x["value"]).or_else(|| s(&x["displayName"])))
             .unwrap_or(id);
         let value = clip(value, 100);
-        let privilege = privilege_from_scopes(std::slice::from_ref(&value));
+        let mut privilege = privilege_from_scopes(std::slice::from_ref(&value));
+        let administers = [
+            Some(value.as_str()),
+            role.and_then(|x| s(&x["displayName"])),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|n| {
+            let n = n.to_ascii_lowercase();
+            ["admin", "owner", "superuser", "super user"]
+                .iter()
+                .any(|w| n.contains(w))
+        });
+        if administers && level(privilege) < level(Some(Privilege::Admin)) {
+            privilege = Some(Privilege::Admin);
+        }
         (value, privilege)
+    }
+
+    /// Whether an app role gives control of the app (Admin or Owner): what
+    /// the map's attack paths count as taking control of what an edge
+    /// reaches, so a user given one directly is mapped (sc-439).
+    fn privileged(p: Option<Privilege>) -> bool {
+        level(p) >= level(Some(Privilege::Admin))
+    }
+
+    /// The users given a privileged app role ([`privileged`]) on an app
+    /// directly, not through a group (sc-439), by user ID: their name and
+    /// the best privilege their roles give, the most privileged first.
+    /// Users given only ordinary roles (often everyone in the tenant)
+    /// aren't mapped.
+    #[must_use]
+    pub fn assigned_users(r: &Responses<'_>) -> Vec<(String, Option<Privilege>)> {
+        let mut best: BTreeMap<String, (String, Option<Privilege>)> = BTreeMap::new();
+        let by_id = sps_by_id(r);
+        for (sp, list) in &r.assigned_to {
+            for a in list {
+                let Some(uid) =
+                    s(&a["principalId"]).filter(|_| s(&a["principalType"]) == Some("User"))
+                else {
+                    continue;
+                };
+                let p = app_role(by_id.get(sp.as_str()).copied(), a).1;
+                if !privileged(p) {
+                    continue;
+                }
+                let e = best.entry(uid.to_owned()).or_insert_with(|| {
+                    (
+                        clip(s(&a["principalDisplayName"]).unwrap_or(uid), 200),
+                        None,
+                    )
+                });
+                if level(p) > level(e.1) {
+                    e.1 = p;
+                }
+            }
+        }
+        let mut out: Vec<(String, String, Option<Privilege>)> =
+            best.into_iter().map(|(id, (n, p))| (id, n, p)).collect();
+        out.sort_by(|a, b| {
+            level(b.2)
+                .cmp(&level(a.2))
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        out.into_iter().map(|(id, _, p)| (id, p)).collect()
     }
 
     /// What Graph returned.
@@ -750,6 +823,10 @@ pub mod entra {
         /// `GET beta/reports/servicePrincipalSignInActivities`; `None` when
         /// it couldn't be read (it needs Entra ID P1 or P2).
         pub sign_ins: Option<&'a [Value]>,
+        /// Graph said the sign-in or MFA registration reports need a
+        /// licence the tenant hasn't got (Entra ID P1 or P2, sc-439): the
+        /// warnings and [`super::Directory::licence_needed`] say so.
+        pub reports_unlicensed: bool,
         /// Admin roles and who holds them; `None` when they couldn't be
         /// read (identities are then kept as they were).
         pub people: Option<People<'a>>,
@@ -905,7 +982,7 @@ pub mod entra {
     /// The admin roles held, by whom (users, groups and their members,
     /// apps), and apps' owners.
     #[allow(clippy::too_many_lines)] // active and eligible roles, members, owners
-    fn people(r: &Responses<'_>, apps: &[App], census: &mut Census) {
+    fn people(r: &Responses<'_>, apps: &[App], census: &mut Census, warnings: &mut Vec<String>) {
         let mfa: HashMap<&str, bool> = r
             .people
             .as_ref()
@@ -1027,6 +1104,7 @@ pub mod entra {
                 census.link(&from, &app.external_id, EdgeKind::CanActAs, None);
             }
         }
+        app_users(r, apps, &mfa, census, warnings);
         // Last, once everyone reported is in the census (sc-435).
         if let Some(p) = &r.people {
             kept(p, census);
@@ -1112,6 +1190,86 @@ pub mod entra {
                         "appRoles",
                         json!(format!("{}: {role}", clip(&app.name, 100))),
                     );
+                }
+                census.link(&key, &app.external_id, EdgeKind::HasScopeOn, privilege);
+                if let Some(&at) =
+                    census
+                        .seen
+                        .get(&(key, app.external_id.clone(), EdgeKind::HasScopeOn))
+                {
+                    census.links[at].scopes = sorted(roles);
+                }
+            }
+        }
+    }
+
+    /// The users given a privileged app role directly on the apps mapped
+    /// (sc-439, [`assigned_users`]), up to [`super::MAX_APP_USERS`], the
+    /// most privileged first: each gets a "has scope on" edge to each such
+    /// app, with its roles there as the scopes, like a group given app
+    /// roles ([`app_groups`]).
+    fn app_users(
+        r: &Responses<'_>,
+        apps: &[App],
+        mfa: &HashMap<&str, bool>,
+        census: &mut Census,
+        warnings: &mut Vec<String>,
+    ) {
+        let all = assigned_users(r);
+        if all.len() > super::MAX_APP_USERS {
+            warnings.push(format!(
+                "{} users are given admin app roles directly: only the {} with the most privileged roles are mapped.",
+                all.len(),
+                super::MAX_APP_USERS
+            ));
+        }
+        let mapped: HashSet<&str> = all
+            .iter()
+            .take(super::MAX_APP_USERS)
+            .map(|u| u.0.as_str())
+            .collect();
+        let by_id = sps_by_id(r);
+        for app in apps {
+            let Some(sp) = app.external_id.strip_prefix("sp:") else {
+                continue;
+            };
+            let mut by_user: BTreeMap<&str, (&str, BTreeSet<String>, Option<Privilege>)> =
+                BTreeMap::new();
+            for a in r.assigned_to.get(sp).into_iter().flatten() {
+                let Some(uid) = s(&a["principalId"])
+                    .filter(|_| s(&a["principalType"]) == Some("User"))
+                    .filter(|u| mapped.contains(u))
+                else {
+                    continue;
+                };
+                let (role, privilege) = app_role(by_id.get(sp).copied(), a);
+                let u = by_user.entry(uid).or_insert((
+                    s(&a["principalDisplayName"]).unwrap_or(uid),
+                    BTreeSet::new(),
+                    None,
+                ));
+                u.1.insert(role);
+                if level(privilege) > level(u.2) {
+                    u.2 = privilege;
+                }
+            }
+            for (uid, (name, roles, privilege)) in by_user {
+                // Only the apps where their roles are privileged.
+                if !privileged(privilege) {
+                    continue;
+                }
+                let Some(key) = user(census, &json!({ "id": uid, "displayName": name }), mfa)
+                else {
+                    continue;
+                };
+                if let Some(u) = census.ids.get_mut(&key) {
+                    for role in &roles {
+                        push(
+                            &mut u.details,
+                            "appRoles",
+                            json!(format!("{}: {role}", clip(&app.name, 100))),
+                        );
+                    }
                 }
                 census.link(&key, &app.external_id, EdgeKind::HasScopeOn, privilege);
                 if let Some(&at) =
@@ -1347,10 +1505,12 @@ pub mod entra {
             warnings.push("Couldn't read the tenant (GET /organization).".to_owned());
         }
         if r.sign_ins.is_none() {
-            warnings.push(
+            warnings.push(if r.reports_unlicensed {
+                format!("Apps' sign-in activity couldn't be read: {P1_NEEDED}. Their last use is kept as it was.")
+            } else {
                 "Sign-in activity couldn't be read (it needs AuditLog.Read.All and Entra ID P1 or P2): last use is kept as it was."
-                    .to_owned(),
-            );
+                    .to_owned()
+            });
         }
         if apps.len() > super::MAX_APPS {
             warnings.push(format!(
@@ -1361,7 +1521,7 @@ pub mod entra {
             apps.truncate(super::MAX_APPS);
         }
         let mut census = Census::default();
-        people(r, &apps, &mut census);
+        people(r, &apps, &mut census, &mut warnings);
         let complete = r.people.as_ref().is_some_and(|p| p.complete);
         match &r.people {
             None => warnings.push(
@@ -1372,10 +1532,12 @@ pub mod entra {
                 "Some groups' members couldn't be read: users and groups not found were left as they were."
                     .to_owned(),
             ),
-            Some(p) if p.registration.is_none() => warnings.push(
-                "MFA registration couldn't be read (it needs Entra ID P1 or P2): users' MFA is kept as it was."
-                    .to_owned(),
-            ),
+            Some(p) if p.registration.is_none() => warnings.push(if r.reports_unlicensed {
+                format!("MFA registration couldn't be read: {P1_NEEDED}. Users' MFA is kept as it was.")
+            } else {
+                "MFA registration couldn't be read (it needs AuditLog.Read.All and Entra ID P1 or P2): users' MFA is kept as it was."
+                    .to_owned()
+            }),
             Some(_) => {}
         }
         if let Some(p) = &r.people {
@@ -1405,20 +1567,15 @@ pub mod entra {
             }
         }
         let (identities, links) = census.finish(&mut warnings);
-        Directory {
+        let mut dir = Directory {
             provider: Provider::Entra,
             tenant_name,
             tenant_details: json!({
                 "provider": "entra",
                 "tenantId": tenant_id,
                 "domain": domain,
-                "licenceNeeded": r.people.as_ref().filter(|p| p.unlicensed).map(|_| UNLICENSED),
             }),
-            licence_needed: r
-                .people
-                .as_ref()
-                .filter(|p| p.unlicensed)
-                .map(|_| UNLICENSED.to_owned()),
+            licence_needed: None,
             apps,
             identities,
             links,
@@ -1432,8 +1589,33 @@ pub mod entra {
             removed: Vec::new(),
             stale_eligible: r.people.as_ref().map_or_else(Vec::new, |p| p.stale.clone()),
             warnings,
+        };
+        if r.reports_unlicensed {
+            need_licence(&mut dir, P1_UNLICENSED);
         }
+        if r.people.as_ref().is_some_and(|p| p.unlicensed) {
+            need_licence(&mut dir, UNLICENSED);
+        }
+        dir
     }
+
+    /// Adds `what` to the licences the tenant lacks, in the summary and on
+    /// the tenant's node.
+    fn need_licence(dir: &mut Directory, what: &str) {
+        let text = match &dir.licence_needed {
+            Some(t) if t.contains(what) => return,
+            Some(t) => format!("{t}. {what}"),
+            None => what.to_owned(),
+        };
+        dir.tenant_details["licenceNeeded"] = json!(text);
+        dir.licence_needed = Some(text);
+    }
+
+    /// The licence the sign-in and MFA registration reports need (sc-439).
+    pub const P1_NEEDED: &str = "the tenant needs Microsoft Entra ID P1 or P2";
+    /// Why they weren't read when Graph says the tenant isn't licensed for
+    /// them (sc-439).
+    pub const P1_UNLICENSED: &str = "Sign-in activity and MFA registration couldn't be read: the tenant needs Microsoft Entra ID P1 or P2";
 
     /// Why PIM eligibility wasn't read when Graph says the tenant isn't
     /// licensed for it (sc-435).
@@ -1452,15 +1634,22 @@ pub mod entra {
     /// Users' last sign-in, from `GET /users/{id}?$select=id,signInActivity`
     /// by object ID (sc-422); `None` when it couldn't be read (it needs
     /// AuditLog.Read.All, and Entra ID P1 or P2): their last use is then
-    /// kept as it was. The last successful sign-in, interactive or not,
-    /// else the later of the last interactive and non-interactive ones.
+    /// kept as it was, and `unlicensed` says Graph refused for want of
+    /// the licence (sc-439). The last successful sign-in, interactive or
+    /// not, else the later of the last interactive and non-interactive
+    /// ones.
     #[allow(clippy::implicit_hasher)]
-    pub fn sign_ins(dir: &mut Directory, found: Option<&HashMap<String, Value>>) {
+    pub fn sign_ins(dir: &mut Directory, found: Option<&HashMap<String, Value>>, unlicensed: bool) {
         let Some(found) = found else {
-            dir.warnings.push(
+            dir.warnings.push(if unlicensed {
+                format!("Users' last sign-in couldn't be read: {P1_NEEDED}. Their last use is kept as it was.")
+            } else {
                 "Users' last sign-in couldn't be read (it needs AuditLog.Read.All and Entra ID P1 or P2): their last use is kept as it was."
-                    .to_owned(),
-            );
+                    .to_owned()
+            });
+            if unlicensed {
+                need_licence(dir, P1_UNLICENSED);
+            }
             return;
         };
         for i in &mut dir.identities {
@@ -3065,7 +3254,7 @@ mod tests {
                 "lastSignInDateTime": "2026-12-27T10:00:00Z",
                 "lastSuccessfulSignInDateTime": "2026-12-20T10:00:00Z" } }),
         );
-        entra::sign_ins(&mut d, Some(&found));
+        entra::sign_ins(&mut d, Some(&found), false);
         let id = |k: &str| d.identities.iter().find(|i| i.external_id == k).unwrap();
         assert_eq!(
             id("user:u-pim").last_used_at,
@@ -3083,7 +3272,7 @@ mod tests {
         );
         assert_eq!(id("user:u-hd").last_used_at, None);
         let before = d.warnings.len();
-        entra::sign_ins(&mut d, None);
+        entra::sign_ins(&mut d, None, false);
         assert_eq!(d.warnings.len(), before + 1);
     }
 
@@ -3139,7 +3328,9 @@ mod tests {
         );
         payroll["appRoles"] = json!([
             { "id": "r-admin", "value": "Admin", "allowedMemberTypes": ["User"], "isEnabled": true },
-            { "id": "r-view", "value": "Viewer", "allowedMemberTypes": ["User"], "isEnabled": true }]);
+            { "id": "r-view", "value": "Viewer", "allowedMemberTypes": ["User"], "isEnabled": true },
+            { "id": "r-owner", "value": "Payroll.Owner", "displayName": "Payroll Owner",
+              "allowedMemberTypes": ["User"], "isEnabled": true }]);
         let mut plain = sp(
             "plain-sp",
             "plain-app",
@@ -3168,6 +3359,14 @@ mod tests {
                         "appRoleId": "r-view", "resourceId": "pay-sp" }),
                 json!({ "principalType": "User", "principalId": "u-x", "principalDisplayName": "Xan",
                         "appRoleId": "r-admin", "resourceId": "pay-sp" }),
+                json!({ "principalType": "User", "principalId": "u-x", "principalDisplayName": "Xan",
+                        "appRoleId": "r-view", "resourceId": "pay-sp" }),
+                json!({ "principalType": "User", "principalId": "u-vi", "principalDisplayName": "Vic",
+                        "appRoleId": "r-view", "resourceId": "pay-sp" }),
+                json!({ "principalType": "User", "principalId": "u-de", "principalDisplayName": "Dee",
+                        "appRoleId": "00000000-0000-0000-0000-000000000000", "resourceId": "pay-sp" }),
+                json!({ "principalType": "User", "principalId": "u-ow", "principalDisplayName": "Oli",
+                        "appRoleId": "r-owner", "resourceId": "pay-sp" }),
             ],
         );
         let user = |id: &str, name: &str| json!({ "@odata.type": "#microsoft.graph.user", "id": id, "displayName": name });
@@ -3222,8 +3421,144 @@ mod tests {
             id("user:u-ben").details["eligibleGroups"],
             json!(["Payroll Admins (member)"])
         );
-        // Users assigned directly aren't mapped (yet).
-        assert!(link("user:u-x", "sp:pay-sp").is_none());
+        // Users assigned directly (sc-439): only those given a role that
+        // controls the app (Admin or Owner); all their roles are its scopes.
+        assert_eq!(
+            entra::assigned_users(&r),
+            [
+                ("u-ow".to_owned(), Some(Privilege::Admin)),
+                ("u-x".to_owned(), Some(Privilege::Admin)),
+            ]
+        );
+        let xan = link("user:u-x", "sp:pay-sp").unwrap();
+        assert_eq!(xan.kind, EdgeKind::HasScopeOn);
+        assert_eq!(xan.privilege, Some(Privilege::Admin));
+        assert_eq!(xan.scopes, ["Admin", "Viewer"]);
+        assert_eq!(id("user:u-x").name, "Xan");
+        assert_eq!(
+            id("user:u-x").details["appRoles"],
+            json!(["Payroll: Admin", "Payroll: Viewer"])
+        );
+        // An owner role by its name, though `Owner` isn't a permission's.
+        assert_eq!(
+            link("user:u-ow", "sp:pay-sp").unwrap().privilege,
+            Some(Privilege::Admin)
+        );
+        assert!(link("user:u-vi", "sp:pay-sp").is_none(), "a viewer");
+        assert!(link("user:u-de", "sp:pay-sp").is_none(), "default access");
+        assert!(!d.identities.iter().any(|i| i.external_id == "user:u-vi"));
+    }
+
+    #[test]
+    fn users_given_admin_app_roles_directly_are_capped() {
+        // sc-439: past the cap, the most privileged are mapped, with a
+        // warning.
+        let mut app = sp(
+            "a-sp",
+            "a-app",
+            "App",
+            "99999999-0000-0000-0000-000000000000",
+        );
+        app["appRoles"] = json!([
+            { "id": "r-admin", "value": "Admin", "allowedMemberTypes": ["User"] },
+            { "id": "r-dir", "value": "Directory.ReadWrite.All", "allowedMemberTypes": ["User"] }]);
+        let sps = vec![app];
+        let mut list: Vec<Value> = (0..super::MAX_APP_USERS + 5)
+            .map(|n| json!({ "principalType": "User", "principalId": format!("u{n:04}"),
+                             "principalDisplayName": format!("User {n:04}"), "appRoleId": "r-admin" }))
+            .collect();
+        list.push(json!({ "principalType": "User", "principalId": "u-top",
+                          "principalDisplayName": "Zed", "appRoleId": "r-dir" }));
+        let mut assigned_to = HashMap::new();
+        assigned_to.insert("a-sp".to_owned(), list);
+        let r = entra::Responses {
+            service_principals: &sps,
+            assigned_to,
+            ..entra::Responses::default()
+        };
+        let d = entra::directory(&r, "Contoso", date!(2026 - 12 - 30));
+        let users: Vec<&str> = d
+            .links
+            .iter()
+            .filter(|l| l.to == "sp:a-sp" && l.from.starts_with("user:"))
+            .map(|l| l.from.as_str())
+            .collect();
+        assert_eq!(users.len(), super::MAX_APP_USERS);
+        assert!(users.contains(&"user:u-top"), "an owner's role first");
+        assert!(!users.contains(&"user:u0204"));
+        assert!(
+            d.warnings.iter().any(|w| w.starts_with(&format!(
+                "{} users are given admin app roles",
+                super::MAX_APP_USERS + 6
+            ))),
+            "{:?}",
+            d.warnings
+        );
+    }
+
+    #[test]
+    fn a_tenant_without_p1_says_so() {
+        // sc-439: the sign-in and MFA registration reports' licence error.
+        let definitions: Vec<Value> = vec![];
+        let r = entra::Responses {
+            reports_unlicensed: true,
+            people: Some(entra::People {
+                role_definitions: &definitions,
+                complete: true,
+                ..entra::People::default()
+            }),
+            ..entra::Responses::default()
+        };
+        let mut d = entra::directory(&r, "Contoso", date!(2026 - 12 - 30));
+        assert_eq!(d.licence_needed.as_deref(), Some(entra::P1_UNLICENSED));
+        assert_eq!(d.tenant_details["licenceNeeded"], entra::P1_UNLICENSED);
+        for w in ["Apps' sign-in activity", "MFA registration"] {
+            assert!(
+                d.warnings
+                    .iter()
+                    .any(|x| x.starts_with(w) && x.contains("Microsoft Entra ID P1 or P2")),
+                "{w}: {:?}",
+                d.warnings
+            );
+        }
+        assert!(!d.warnings.iter().any(|w| w.contains("AuditLog.Read.All")));
+        // Users' sign-ins, refused the same way: said once.
+        entra::sign_ins(&mut d, None, true);
+        assert!(
+            d.warnings
+                .last()
+                .unwrap()
+                .contains("Microsoft Entra ID P1 or P2")
+        );
+        assert_eq!(d.licence_needed.as_deref(), Some(entra::P1_UNLICENSED));
+        // Without P2 too: both, in the summary and on the tenant.
+        let r = entra::Responses {
+            reports_unlicensed: true,
+            people: Some(entra::People {
+                role_definitions: &definitions,
+                unlicensed: true,
+                complete: true,
+                ..entra::People::default()
+            }),
+            ..entra::Responses::default()
+        };
+        let d = entra::directory(&r, "Contoso", date!(2026 - 12 - 30));
+        let needed = d.licence_needed.unwrap();
+        assert_eq!(
+            needed,
+            format!("{}. {}", entra::P1_UNLICENSED, entra::UNLICENSED)
+        );
+        assert_eq!(d.tenant_details["licenceNeeded"], needed);
+        // Only users' sign-ins refused (the reports were read).
+        let mut d = entra::directory(
+            &entra::Responses::default(),
+            "Contoso",
+            date!(2026 - 12 - 30),
+        );
+        assert_eq!(d.licence_needed, None);
+        entra::sign_ins(&mut d, None, true);
+        assert_eq!(d.licence_needed.as_deref(), Some(entra::P1_UNLICENSED));
+        assert_eq!(d.tenant_details["licenceNeeded"], entra::P1_UNLICENSED);
     }
 
     #[test]

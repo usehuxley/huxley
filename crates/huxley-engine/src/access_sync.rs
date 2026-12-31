@@ -295,7 +295,11 @@ impl Engine {
             }
             all.into_iter().take(MAX_APP_GROUPS).map(|g| g.0).collect()
         };
-        let sign_ins = self
+        // The sign-in and MFA registration reports need Entra ID P1 or P2:
+        // Graph's licence errors are told apart (sc-439), and the reads
+        // that need the same licence aren't tried after one.
+        let mut reports_unlicensed = false;
+        let sign_ins = match self
             .idp_list(
                 &c,
                 "listServicePrincipalSignInActivities",
@@ -304,7 +308,13 @@ impl Engine {
                 &mut warnings,
             )
             .await
-            .ok();
+        {
+            Ok(list) => Some(list),
+            Err(f) => {
+                reports_unlicensed = f.licence;
+                None
+            }
+        };
         let mut roles = self.entra_roles(&c, &app_groups, &mut warnings).await;
         if let Some(r) = roles.as_mut() {
             r.complete &= unread == 0;
@@ -321,7 +331,7 @@ impl Engine {
             }
         }
         let registration = match &roles {
-            Some(_) => self
+            Some(_) if !reports_unlicensed => match self
                 .idp_list(
                     &c,
                     "listUserRegistrationDetails",
@@ -330,8 +340,14 @@ impl Engine {
                     &mut Vec::new(),
                 )
                 .await
-                .ok(),
-            None => None,
+            {
+                Ok(list) => Some(list),
+                Err(f) => {
+                    reports_unlicensed |= f.licence;
+                    None
+                }
+            },
+            _ => None,
         };
         let people = roles.as_ref().map(|r| entra::People {
             role_definitions: &r.definitions,
@@ -356,27 +372,38 @@ impl Engine {
             owners,
             assigned_to,
             sign_ins: sign_ins.as_deref(),
+            reports_unlicensed,
             people,
         };
         let mut dir = entra::directory(&r, name, OffsetDateTime::now_utc().date());
-        let found = self.entra_sign_ins(&c, &entra::user_ids(&dir)).await;
-        entra::sign_ins(&mut dir, found.as_ref());
+        let (found, unlicensed) = if reports_unlicensed {
+            (None, true)
+        } else {
+            self.entra_sign_ins(&c, &entra::user_ids(&dir)).await
+        };
+        entra::sign_ins(&mut dir, found.as_ref(), unlicensed);
         dir.warnings.extend(warnings);
         Ok(dir)
     }
 
     /// The users' last sign-in (`signInActivity`), by object ID (sc-422).
     /// `None` when the first can't be read (it needs AuditLog.Read.All
-    /// and Entra ID P1 or P2): the rest aren't tried. A user who can't be
+    /// and Entra ID P1 or P2): the rest aren't tried; and whether Graph
+    /// refused it for want of the licence (sc-439). A user who can't be
     /// read after that is left out.
     async fn entra_sign_ins(
         &self,
         c: &Conn<'_>,
         users: &[String],
-    ) -> Option<HashMap<String, Json>> {
-        let (first, rest) = users.split_first()?;
+    ) -> (Option<HashMap<String, Json>>, bool) {
+        let Some((first, rest)) = users.split_first() else {
+            return (None, false);
+        };
         let mut found = HashMap::new();
-        let one = self.entra_sign_in(c, first).await.ok()?;
+        let one = match self.entra_sign_in(c, first).await {
+            Ok(one) => one,
+            Err(f) => return (None, f.licence),
+        };
         found.insert(one.0, one.1);
         let calls: Vec<BoxFuture<'_, Result<(String, Json), Failed>>> =
             rest.iter().map(|u| self.entra_sign_in(c, u)).collect();
@@ -385,7 +412,7 @@ impl Engine {
             .collect()
             .await;
         found.extend(read.into_iter().flatten());
-        Some(found)
+        (Some(found), false)
     }
 
     fn entra_sign_in<'a>(
@@ -1042,14 +1069,18 @@ fn transient(failure: &Json) -> bool {
 
 /// Graph's error codes for a tenant without the licence a feature needs
 /// (sc-435). Microsoft's docs say to code against `error.code` (and the
-/// inner errors' codes), not the message; they don't list the codes the
-/// PIM APIs return, so these are the ones seen from Graph:
-/// `AadPremiumLicenseRequired` ("The tenant needs to have Microsoft Entra
-/// ID P2 or Microsoft Entra ID Governance license.") from the role
-/// management and PIM APIs, and
-/// `Authentication_RequestFromNonPremiumTenantOrB2CTenant` ("Neither
-/// tenant is B2C or tenant doesn't have premium license") from the
-/// reports needing P1 or P2. Matched without regard to case.
+/// inner errors' codes), not the message, but they don't list the codes
+/// the PIM or reports APIs return for an unlicensed tenant.
+///
+/// UNVERIFIED (sc-439): these come from forum posts and community write-ups,
+/// not Microsoft's docs, and haven't been checked against an unlicensed
+/// tenant. `AadPremiumLicenseRequired` ("The tenant needs to have Microsoft
+/// Entra ID P2 or Microsoft Entra ID Governance license.") from the role
+/// management and PIM APIs; `Authentication_RequestFromNonPremiumTenantOrB2CTenant`
+/// ("Neither tenant is B2C or tenant doesn't have premium license") from
+/// `signInActivity` and the reports needing P1 or P2; `MissingLicense` and
+/// `TenantNotLicensed` seen from other Graph workloads. Hence the message
+/// fallback in [`licence`]. Matched without regard to case.
 const LICENCE_CODES: [&str; 4] = [
     "AadPremiumLicenseRequired",
     "Authentication_RequestFromNonPremiumTenantOrB2CTenant",
@@ -1057,29 +1088,50 @@ const LICENCE_CODES: [&str; 4] = [
     "TenantNotLicensed",
 ];
 
+/// Codes that say no more than the status: a licence error may come with
+/// one of these and only its message to tell it apart.
+const GENERIC_CODES: [&str; 6] = [
+    "badrequest",
+    "forbidden",
+    "unknownerror",
+    "accessdenied",
+    "authorization_requestdenied",
+    "unauthorized",
+];
+
 /// Whether a failed call is Graph refusing for want of a licence (sc-435):
-/// a 400 or 403 whose `error.code`, or an inner error's, is one of
+/// a 400 or 403 (Graph's docs: 403 is "does not have enough permission or
+/// does not have a required license") whose `error.code`, or a nested
+/// inner error's, or one of its `details`' (sc-439), is one of
 /// [`LICENCE_CODES`]; or, when the codes say nothing more than the status
-/// (`BadRequest`, `Forbidden`, `UnknownError`…), whose message names a
-/// Premium, P2 or Governance licence.
+/// ([`GENERIC_CODES`]), whose message names a licence, subscription or SKU
+/// and a Premium, P1, P2 or Governance one. A permission error's message
+/// ("Insufficient privileges…") names neither, so it isn't taken for one.
 fn licence(failure: &Json) -> bool {
     if failure["kind"] != json!("http") || !matches!(failure["status"].as_u64(), Some(400 | 403)) {
         return false;
     }
     let error = &failure["body"]["error"];
     let mut codes = Vec::new();
-    let mut at = error;
-    for _ in 0..5 {
-        if let Some(c) = at["code"].as_str() {
-            codes.push(c);
-        }
-        at = if at["innerError"].is_object() {
-            &at["innerError"]
-        } else {
-            &at["innererror"]
-        };
-        if !at.is_object() {
-            break;
+    let mut messages = Vec::new();
+    let tops = std::iter::once(error).chain(error["details"].as_array().into_iter().flatten());
+    for top in tops.take(10) {
+        let mut at = top;
+        for _ in 0..5 {
+            if let Some(c) = at["code"].as_str() {
+                codes.push(c);
+            }
+            if let Some(m) = at["message"].as_str() {
+                messages.push(m.to_ascii_lowercase());
+            }
+            at = if at["innerError"].is_object() {
+                &at["innerError"]
+            } else {
+                &at["innererror"]
+            };
+            if !at.is_object() {
+                break;
+            }
         }
     }
     if codes
@@ -1088,23 +1140,18 @@ fn licence(failure: &Json) -> bool {
     {
         return true;
     }
-    let generic = codes.iter().all(|c| {
-        [
-            "badrequest",
-            "forbidden",
-            "unknownerror",
-            "accessdenied",
-            "authorization_requestdenied",
-        ]
-        .contains(&c.to_ascii_lowercase().as_str())
-    });
-    let m = error["message"]
-        .as_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let generic = codes
+        .iter()
+        .all(|c| GENERIC_CODES.contains(&c.to_ascii_lowercase().as_str()));
     generic
-        && (m.contains("license") || m.contains("licence"))
-        && (m.contains("p2") || m.contains("premium") || m.contains("governance"))
+        && messages.iter().any(|m| {
+            ["license", "licence", "subscription", "sku"]
+                .iter()
+                .any(|w| m.contains(w))
+                && (["premium", "governance"].iter().any(|w| m.contains(w))
+                    || m.split(|c: char| !c.is_ascii_alphanumeric())
+                        .any(|w| w == "p1" || w == "p2"))
+        })
 }
 
 /// What [`Engine::google_people`] read.
@@ -1183,6 +1230,21 @@ mod tests {
         let generic = json!({ "error": { "code": "UnknownError",
             "message": "The tenant needs an Azure AD Premium P2 license to use PIM." } });
         assert!(licence(&http(400, &generic)));
+        // sc-439: tolerant of what hasn't been seen from a real tenant: a
+        // P1 subscription named in a 403's message, a code in `details`.
+        let p1 = json!({ "error": { "code": "Forbidden",
+            "message": "This request requires a Microsoft Entra ID P1 subscription." } });
+        assert!(licence(&http(403, &p1)));
+        let sku = json!({ "error": { "code": "AccessDenied",
+            "message": "Tenant does not have a SKU with Entra ID Premium." } });
+        assert!(licence(&http(403, &sku)));
+        let details = json!({ "error": { "code": "BadRequest", "message": "One or more errors.",
+            "details": [{ "code": "TenantNotLicensed", "message": "x" }] } });
+        assert!(licence(&http(400, &details)));
+        // A licence named, but no premium tier (`p1` must be a word).
+        let tier = json!({ "error": { "code": "Forbidden",
+            "message": "The app1 license is invalid for this ap1 resource." } });
+        assert!(!licence(&http(403, &tier)));
 
         // Not licence errors: a missing permission, a 5xx, another 4xx, a
         // specific code that isn't a licence's, a timeout.
