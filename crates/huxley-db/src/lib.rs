@@ -235,6 +235,28 @@ pub async fn migrate(pool: &PgPool) -> Result<(), DbError> {
     Ok(())
 }
 
+/// How many of this binary's migrations the database hasn't applied yet
+/// (all of them for an empty database). One query: `huxley migrate` uses it
+/// to say whether it changed anything.
+pub async fn pending_migrations(pool: &PgPool) -> Result<usize, DbError> {
+    let applied: Vec<i64> = if sqlx::query_scalar::<_, bool>(
+        "SELECT to_regclass('public._sqlx_migrations') IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await?
+    {
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+            .fetch_all(pool)
+            .await?
+    } else {
+        Vec::new()
+    };
+    Ok(MIGRATOR
+        .iter()
+        .filter(|m| !m.migration_type.is_down_migration() && !applied.contains(&m.version))
+        .count())
+}
+
 /// Checks that the database is reachable (used by `/readyz`).
 pub async fn ping(pool: &PgPool) -> Result<(), DbError> {
     sqlx::query("SELECT 1").execute(pool).await?;

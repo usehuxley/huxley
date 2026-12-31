@@ -28,6 +28,9 @@ Environment=HUXLEY_CRYPTO__KEK_FILE=%d/kek
 StateDirectory=huxley huxley/objects
 Environment=HUXLEY_STORAGE__URL=/var/lib/huxley/objects
 WorkingDirectory=/var/lib/huxley
+# Applies only migrations the database doesn't have yet: on a restart
+# (including the one after a restore, which migrated already) it's a
+# few-millisecond check. See docs/systemd.md#migrations.
 ExecStartPre=/usr/local/bin/huxley migrate
 ExecStart=/usr/local/bin/huxley serve --roles all
 
@@ -38,6 +41,9 @@ Restart=on-failure
 RestartSec=5s
 # Graceful shutdown: running steps are given time to finish.
 TimeoutStopSec=60s
+# A large update's migrations can rewrite big tables: give them time
+# (stopped, they roll back and run again on the next start).
+TimeoutStartSec=30min
 
 # Hardening. Huxley needs only the network and its state directory; it
 # starts no programs.

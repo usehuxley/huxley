@@ -199,10 +199,23 @@ async fn main() -> anyhow::Result<()> {
 
 async fn run_migrations(config: &Config) -> anyhow::Result<()> {
     // Migrations run as the connecting user, not the RLS-restricted app role.
+    // Up to date (a restart, or the restart after a restore, which migrated
+    // already), this is a few cheap queries: the migrator still checks that
+    // the applied migrations match this binary's.
     let db = huxley_db::connect_owner(config.database()?)?;
-    tracing::info!("applying database migrations");
+    let pending = huxley_db::pending_migrations(&db)
+        .await
+        .context("cannot read the database's migrations")?;
+    if pending > 0 {
+        tracing::info!(pending, "applying database migrations");
+    }
     huxley_db::migrate(&db).await.context("migrations failed")?;
-    tracing::info!("database migrations complete");
+    if pending > 0 {
+        tracing::info!(applied = pending, "database migrations complete");
+    } else {
+        tracing::info!("database already up to date: no migrations to apply");
+    }
+    db.close().await;
     Ok(())
 }
 

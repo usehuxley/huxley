@@ -53,6 +53,8 @@ async fn migrations_apply_idempotently_and_rls_denies_by_default() {
     migrate(&owner)
         .await
         .expect("re-running migrations is a no-op");
+    // What `huxley migrate` reports on a restart (sc-438).
+    assert_eq!(huxley_db::pending_migrations(&owner).await.unwrap(), 0);
 
     let mine = Uuid::now_v7();
     let other = Uuid::now_v7();
