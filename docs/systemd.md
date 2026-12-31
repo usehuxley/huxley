@@ -16,7 +16,7 @@ This page explains how to run Huxley on a Linux server without containers, with 
 
 | Unit | What it runs |
 |---|---|
-| `huxley.service` | `huxley migrate`, then `huxley serve --roles all`: the API, workers and scheduler in one process, on port 8080 |
+| `huxley.service` | `huxley migrate`, then `huxley serve --roles all`: the API, workers and scheduler in one process, on port 8080 (see [Migrations](#migrations)) |
 | `huxley-frontend@web.service` | The staff web app, a Node server |
 | `huxley-frontend@portal.service` | The client portal, a Node server |
 | `huxley-agent-gateway.service` | Optional: the gateway [Huxley Agents](agents.md) connect to, on port 8444 |
@@ -25,12 +25,16 @@ Each one restarts after a failure (`Restart=on-failure`, 5 seconds later, at mos
 
 ## Install
 
-1. Create the user and the folders:
+1. Create the `huxley` user and the folders, with the [sysusers.d](https://www.freedesktop.org/software/systemd/man/latest/sysusers.d.html) and [tmpfiles.d](https://www.freedesktop.org/software/systemd/man/latest/tmpfiles.d.html) files in `deploy/systemd`:
 
    ```sh
-   sudo useradd --system --home-dir /var/lib/huxley --shell /usr/sbin/nologin huxley
-   sudo install -d -m 0750 -o root -g root /etc/huxley
+   sudo install -Dm0644 deploy/systemd/huxley.sysusers.conf /etc/sysusers.d/huxley.conf
+   sudo install -Dm0644 deploy/systemd/huxley.tmpfiles.conf /etc/tmpfiles.d/huxley.conf
+   sudo systemd-sysusers
+   sudo systemd-tmpfiles --create huxley.conf
    ```
+
+   That makes a system user and group `huxley` (home `/var/lib/huxley`, no shell), `/etc/huxley` (only root reads it) and `/opt/huxley/web` and `/opt/huxley/portal` for the two apps. The units make `/var/lib/huxley` themselves, owned by `huxley`.
 
 2. Install the binary:
 
@@ -69,7 +73,7 @@ Each one restarts after a failure (`Restart=on-failure`, 5 seconds later, at mos
    pnpm install --frozen-lockfile
    for app in web portal; do
      pnpm --filter "@usehuxley/$app" build
-     sudo install -d /opt/huxley/$app
+     sudo rm -rf /opt/huxley/$app/build
      sudo cp -r apps/$app/build /opt/huxley/$app/
      echo '{ "type": "module" }' | sudo tee /opt/huxley/$app/package.json >/dev/null
    done
@@ -125,6 +129,12 @@ sudo systemctl enable --now huxley-agent-gateway
 
 Open TCP 8444 to the host. TLS ends at the gateway, so don't put it behind the reverse proxy.
 
+## Migrations
+
+`huxley.service` runs `huxley migrate` before the server each time it starts. It compares the database's applied migrations with the binary's and applies only the missing ones, so it only changes anything when a new binary brings new migrations, or the database is behind (a restored older backup, or the empty database a failed restore leaves). Otherwise it logs `database already up to date: no migrations to apply` and takes a few milliseconds: one connection and a few small queries. A restart, including the automatic one after [Restore From Backup](backup.md#restore-from-the-setup-wizard) (which has migrated already), costs nothing extra.
+
+The server waits up to 30 minutes for migrations (`TimeoutStartSec`), since a large update can rewrite big tables. Each runs in a transaction: if one is stopped, it rolls back and runs again on the next start.
+
 ## Hardening
 
 The units run as the unprivileged `huxley` user with no capabilities, a read-only view of the system (`ProtectSystem=strict`, `ProtectHome`), private `/tmp` and `/dev`, and a system call filter (`@system-service`). The Huxley units also set `MemoryDenyWriteExecute`; the Node units can't, because Node's JIT needs it. Huxley writes only to `/var/lib/huxley`.
@@ -143,4 +153,16 @@ If something you've turned on is refused (a log line with `Operation not permitt
 
 1. Back up first: see [Backup and restore](backup.md).
 2. Build and install the new binary and the two apps as above (steps 2 and 5), and copy the unit files again in case they changed.
-3. `sudo systemctl daemon-reload && sudo systemctl restart huxley huxley-frontend@web huxley-frontend@portal` (and `huxley-agent-gateway`). Migrations run before the new server starts.
+3. `sudo systemctl daemon-reload && sudo systemctl restart huxley huxley-frontend@web huxley-frontend@portal` (and `huxley-agent-gateway`). The new binary's migrations run before the new server starts.
+
+## Testing the units
+
+[`deploy/systemd/test-install.sh`](https://github.com/usehuxley/huxley/blob/main/deploy/systemd/test-install.sh) installs Huxley this way inside a throwaway Podman container that boots systemd, with PostgreSQL in the same container, and checks that the units come up as `huxley`, that `/healthz` and the apps answer, and that a restart applies no migrations. Nothing is installed on the machine you run it on:
+
+```sh
+cargo build -p huxley-server
+pnpm --filter @usehuxley/web build && pnpm --filter @usehuxley/portal build
+deploy/systemd/test-install.sh target/debug/huxley
+```
+
+With `NEXT_BIN=<a newer huxley>` it also swaps in that binary and checks that its new migrations are applied on restart. The script's header lists its other settings.
