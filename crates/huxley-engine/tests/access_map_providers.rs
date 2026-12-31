@@ -53,6 +53,10 @@ struct Mock {
     /// and this body (sc-435).
     eligibility_failing: Option<u16>,
     eligibility_body: Option<Json>,
+    /// The sign-in and MFA registration reports (and users'
+    /// `signInActivity`) refused with this 403 body: Graph's licence error
+    /// for a tenant without Entra ID P1 (sc-439).
+    reports_unlicensed: Option<Json>,
     /// Who is given each app's app roles (sc-435).
     assigned_to: BTreeMap<String, Vec<Json>>,
     /// Hal may activate Global Administrator too (sc-435).
@@ -159,9 +163,20 @@ async fn applications() -> axum::Json<Json> {
     )
 }
 
-async fn sign_ins(State(state): State<Shared>) -> Result<axum::Json<Json>, axum::http::StatusCode> {
+/// The reports refused for want of Entra ID P1, as the mock says (sc-439).
+fn reports_failure(m: &Mock) -> Option<Response> {
+    use axum::response::IntoResponse;
+    let body = m.reports_unlicensed.clone()?;
+    Some((axum::http::StatusCode::FORBIDDEN, axum::Json(body)).into_response())
+}
+
+async fn sign_ins(State(state): State<Shared>) -> Result<axum::Json<Json>, Response> {
+    use axum::response::IntoResponse;
+    if let Some(r) = reports_failure(&state.lock().unwrap()) {
+        return Err(r);
+    }
     if state.lock().unwrap().sign_ins_forbidden {
-        return Err(axum::http::StatusCode::FORBIDDEN);
+        return Err(axum::http::StatusCode::FORBIDDEN.into_response());
     }
     Ok(axum::Json(json!({ "value": [{ "appId": "script-app",
         "lastSignInActivity": { "lastSignInDateTime": "2026-12-20T08:00:00Z" } }] })))
@@ -313,9 +328,13 @@ async fn graph_user(
     State(state): State<Shared>,
     Path(id): Path<String>,
     Query(q): Query<BTreeMap<String, String>>,
-) -> Result<axum::Json<Json>, axum::http::StatusCode> {
+) -> Result<axum::Json<Json>, Response> {
+    use axum::response::IntoResponse;
+    if let Some(r) = reports_failure(&state.lock().unwrap()) {
+        return Err(r);
+    }
     if state.lock().unwrap().user_sign_ins_forbidden {
-        return Err(axum::http::StatusCode::FORBIDDEN);
+        return Err(axum::http::StatusCode::FORBIDDEN.into_response());
     }
     assert_eq!(
         q.get("$select").map(String::as_str),
@@ -362,8 +381,13 @@ async fn group_members(Path(id): Path<String>) -> axum::Json<Json> {
     )
 }
 
-async fn registration() -> axum::Json<Json> {
-    axum::Json(json!({ "value": [{ "id": "u-hd", "isMfaRegistered": false }] }))
+async fn registration(State(state): State<Shared>) -> Result<axum::Json<Json>, Response> {
+    if let Some(r) = reports_failure(&state.lock().unwrap()) {
+        return Err(r);
+    }
+    Ok(axum::Json(
+        json!({ "value": [{ "id": "u-hd", "isMfaRegistered": false }] }),
+    ))
 }
 
 async fn google_roles() -> axum::Json<Json> {
@@ -1027,9 +1051,20 @@ async fn identity_providers_sync_into_the_access_map() {
             "allowedMemberTypes": ["User"], "isEnabled": true }]);
         m.assigned_to.insert(
             "sp-backup".into(),
-            vec![json!({ "principalType": "Group", "principalId": "g-app",
+            vec![
+                json!({ "principalType": "Group", "principalId": "g-app",
                          "principalDisplayName": "Backup Operators", "appRoleId": "r-admin",
-                         "resourceId": "sp-backup" })],
+                         "resourceId": "sp-backup" }),
+                // Given app roles directly (sc-439): Una an admin one, Vic
+                // only default access.
+                json!({ "principalType": "User", "principalId": "u-una",
+                         "principalDisplayName": "Una", "appRoleId": "r-admin",
+                         "resourceId": "sp-backup" }),
+                json!({ "principalType": "User", "principalId": "u-vic",
+                         "principalDisplayName": "Vic",
+                         "appRoleId": "00000000-0000-0000-0000-000000000000",
+                         "resourceId": "sp-backup" }),
+            ],
         );
     }
     let good = engine.access_map_provider_sync(&ctx, root).await.unwrap();
@@ -1070,6 +1105,18 @@ async fn identity_providers_sync_into_the_access_map() {
             .await
             .is_some()
     );
+    // The user given the admin app role directly (sc-439); not the one
+    // given default access.
+    assert_eq!(n["Una"].kind, "identity");
+    assert_eq!(
+        edge_scopes(&pools, n["Una"].id).await,
+        Some(("admin".into(), vec!["Admin".to_owned()], true))
+    );
+    assert_eq!(
+        n["Una"].provider_details.as_ref().unwrap()["appRoles"],
+        json!(["Acme Backup: Admin"])
+    );
+    assert!(!n.contains_key("Vic"));
     assert_eq!(
         n["Hal"].provider_details.as_ref().unwrap()["eligibleRoles"],
         json!(["Global Administrator"])
@@ -1171,6 +1218,55 @@ async fn identity_providers_sync_into_the_access_map() {
             .iter()
             .any(|(_, p)| p.contains("privilegedAccess")),
         "PIM for Groups isn't tried"
+    );
+    let n = nodes(&pools, root).await;
+    assert_eq!(
+        n["Contoso (Entra ID)"].provider_details.as_ref().unwrap()["licenceNeeded"],
+        needed
+    );
+
+    // No Entra ID P1 either (sc-439): the reports' licence error, as
+    // Graph sends it. The sign-in and MFA warnings say which licence, and
+    // users' sign-ins aren't tried.
+    {
+        let mut m = state.lock().unwrap();
+        m.reports_unlicensed = Some(json!({ "error": {
+            "code": "Authentication_RequestFromNonPremiumTenantOrB2CTenant",
+            "message": "Neither tenant is B2C or tenant doesn't have premium license",
+            "innerError": { "date": "2026-12-31T10:00:00", "request-id": "r2", "client-request-id": "r2" } } }));
+        m.requests.clear();
+    }
+    let no_p1 = engine.access_map_provider_sync(&ctx, root).await.unwrap();
+    let needed = no_p1[0].licence_needed.as_deref().unwrap();
+    assert!(
+        needed.starts_with("Sign-in activity and MFA registration couldn't be read: the tenant needs Microsoft Entra ID P1 or P2. "),
+        "{needed}"
+    );
+    assert!(needed.contains("Microsoft Entra ID P2 or Microsoft Entra ID Governance"));
+    for w in [
+        "Apps' sign-in activity",
+        "MFA registration",
+        "Users' last sign-in",
+    ] {
+        assert!(
+            no_p1[0]
+                .warnings
+                .iter()
+                .any(|x| x.starts_with(w) && x.contains("Microsoft Entra ID P1 or P2")),
+            "{w}: {no_p1:?}"
+        );
+    }
+    let requests = state.lock().unwrap().requests.clone();
+    assert!(
+        requests
+            .iter()
+            .any(|(_, p)| p == "/beta/reports/servicePrincipalSignInActivities")
+    );
+    assert!(
+        !requests
+            .iter()
+            .any(|(_, p)| p.starts_with("/v1.0/users/") || p.contains("userRegistrationDetails")),
+        "reads needing the same licence aren't tried: {requests:?}"
     );
     let n = nodes(&pools, root).await;
     assert_eq!(
