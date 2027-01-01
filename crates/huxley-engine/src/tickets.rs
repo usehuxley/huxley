@@ -255,6 +255,7 @@ async fn find(tx: &mut PgConnection, input: &Json, org: Option<Uuid>) -> Result<
         offset: None,
         escalation: None,
         project_id: id(input, "project_id")?,
+        sort: None,
     };
     let page = tickets::list(tx, &filter).await.map_err(desk_error)?;
     Ok(json!({ "tickets": page.items, "total": page.total, "totalCapped": page.total_capped }))

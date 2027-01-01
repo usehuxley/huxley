@@ -1,13 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { formString } from '#lib/forms.ts';
 import { VIEWS } from '#lib/tickets/labels.ts';
+import { tableQuery } from '#lib/lists/serverTable.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import { assignees, fieldErrors } from '#lib/tickets/server.ts';
 import type { Actions, PageServerLoad } from './$types';
-
-const PAGE = 50;
 
 export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
@@ -17,7 +16,7 @@ export const load: PageServerLoad = async (event) => {
 	const projectId = params.get('project') || undefined;
 	const priority = params.get('priority') || undefined;
 	const search = params.get('q') ?? '';
-	const page = Math.max(1, Number(params.get('page')) || 1);
+	const { sort, page, size } = tableQuery(params);
 	const client = api(event);
 	const { user } = await event.parent();
 	const canWrite = user.grantedPermissions.includes('ticket:write');
@@ -34,8 +33,9 @@ export const load: PageServerLoad = async (event) => {
 					projectId,
 					priority,
 					search: search || undefined,
-					limit: PAGE,
-					offset: (page - 1) * PAGE
+					sort: sort || undefined,
+					limit: size,
+					offset: (page - 1) * size
 				}
 			}
 		}),
@@ -73,8 +73,9 @@ export const load: PageServerLoad = async (event) => {
 		canProjects,
 		priority: priority ?? '',
 		search,
+		sort,
 		page,
-		pages: Math.max(1, Math.ceil(tickets.data.total / PAGE)),
+		size,
 		setup
 	};
 };

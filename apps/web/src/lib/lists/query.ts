@@ -25,15 +25,19 @@ let pending: { q: string; timer: ReturnType<typeof setTimeout> } | undefined;
 /**
  * Loads this list again with the changed filters, leaving focus and scroll
  * alone. A search still waiting goes with them, unless `changes` sets `q`.
+ * With `push`, Back returns to the list as it was.
  */
-export function refilter(changes: Record<string, string | undefined>): void {
+export function refilter(
+	changes: Record<string, string | undefined>,
+	{ push = false }: { push?: boolean } = {}
+): void {
 	if (pending) {
 		clearTimeout(pending.timer);
 		changes = { q: pending.q, ...changes };
 		pending = undefined;
 	}
 	// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page, with a new query
-	void goto(withQuery(page.url, changes), { replace: true, reset: false });
+	void goto(withQuery(page.url, changes), { replace: !push, reset: false });
 }
 
 /** Searches for `q` once typing pauses. */

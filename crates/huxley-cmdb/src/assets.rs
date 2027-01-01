@@ -94,11 +94,37 @@ pub struct Filter {
     pub in_use: bool,
     /// Only assets whose warranty ends within this many days (or has ended).
     pub warranty_within_days: Option<i32>,
+    /// What to order by instead of the name (see `SORTS`).
+    pub sort: Option<String>,
     pub limit: i64,
     pub offset: i64,
 }
 
-/// Assets the transaction's scope can see, by name. With the total.
+/// What a list can be sorted by. On `assets a` alone, as the page is picked
+/// before the joins.
+const SORTS: &[(&str, &str)] = &[
+    ("name", "lower(a.name)"),
+    ("assetTag", "nullif(lower(a.asset_tag), '')"),
+    (
+        "typeName",
+        "(SELECT lower(x.name) FROM cmdb_asset_types x WHERE x.id = a.type_id)",
+    ),
+    (
+        "orgName",
+        "(SELECT lower(x.name) FROM organizations x WHERE x.id = a.org_id)",
+    ),
+    ("status", "a.status"),
+    ("serialNumber", "nullif(lower(a.serial_number), '')"),
+    (
+        "contactName",
+        "(SELECT nullif(lower(btrim(x.first_name || ' ' || x.last_name)), '') FROM crm_contacts x WHERE x.id = a.contact_id)",
+    ),
+    ("warrantyEndsOn", "a.warranty_ends_on"),
+    ("updatedAt", "a.updated_at"),
+];
+
+/// Assets the transaction's scope can see, by name unless the filter says
+/// how to sort. With the total.
 pub async fn list(conn: &mut PgConnection, filter: &Filter) -> CmdbResult<(Vec<Asset>, i64)> {
     let q = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let status = filter.status.as_deref().filter(|s| !s.is_empty());
@@ -107,6 +133,9 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> CmdbResult<(Vec<A
     {
         return Err(CmdbError::invalid("status", STATUSES.join(", ")));
     }
+    let order = huxley_core::sort::order_by(filter.sort.as_deref(), SORTS, "a.id")
+        .map_err(|message| CmdbError::invalid("sort", message))?
+        .unwrap_or_else(|| "lower(a.name), a.id".to_owned());
     // Only the filters given, and the page picked from `assets` alone before
     // the joins (docs/performance.md).
     let conditions = |builder: &mut sqlx::QueryBuilder<sqlx::Postgres>| {
@@ -144,13 +173,16 @@ pub async fn list(conn: &mut PgConnection, filter: &Filter) -> CmdbResult<(Vec<A
     let mut page =
         sqlx::QueryBuilder::<sqlx::Postgres>::new("WITH page AS (SELECT a.id FROM assets a");
     conditions(&mut page);
-    page.push(" ORDER BY lower(a.name), a.id LIMIT ")
+    page.push(" ORDER BY ")
+        .push(&order)
+        .push(" LIMIT ")
         .push_bind(filter.limit.clamp(1, 500))
         .push(" OFFSET ")
         .push_bind(filter.offset.max(0))
         .push(") ")
         .push(SELECT)
-        .push(" WHERE a.id = ANY(ARRAY(SELECT id FROM page)) ORDER BY lower(a.name), a.id");
+        .push(" WHERE a.id = ANY(ARRAY(SELECT id FROM page)) ORDER BY ")
+        .push(&order);
     let rows: Vec<Asset> = page.build_query_as().fetch_all(&mut *conn).await?;
     let mut count = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT count(*) FROM assets a");
     conditions(&mut count);

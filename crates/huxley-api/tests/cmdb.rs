@@ -233,6 +233,31 @@ async fn technicians_keep_assets_readers_read_and_others_nothing() {
         )
         .await;
     assert_eq!(a["status"], "retired");
+    for field in [
+        "name",
+        "assetTag",
+        "typeName",
+        "orgName",
+        "status",
+        "serialNumber",
+        "contactName",
+        "warrantyEndsOn",
+        "updatedAt",
+    ] {
+        let sorted = s
+            .ok(
+                &p.reader,
+                "GET",
+                &format!("/api/v1/assets?q=SN-9&sort=-{field}"),
+                None,
+            )
+            .await;
+        assert!(sorted["total"].as_i64().unwrap() >= 1, "{field}");
+    }
+    let (status, _) = s
+        .call(&p.reader, "GET", "/api/v1/assets?sort=notes", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let listed = s.ok(&p.reader, "GET", "/api/v1/assets?q=SN-9", None).await;
     assert!(
         listed["items"]

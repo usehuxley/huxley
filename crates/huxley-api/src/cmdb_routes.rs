@@ -262,6 +262,10 @@ pub struct AssetParams {
     pub in_use: bool,
     /// Only assets whose warranty ends within this many days (or has ended).
     pub warranty_within_days: Option<i32>,
+    /// What to order by instead of the name, `-` first for descending: `name`,
+    /// `assetTag`, `typeName`, `orgName`, `status`, `serialNumber`,
+    /// `contactName`, `warrantyEndsOn` or `updatedAt`.
+    pub sort: Option<String>,
     /// Default 100, at most 500.
     pub limit: Option<i64>,
     pub offset: Option<i64>,
@@ -292,6 +296,7 @@ pub async fn list_assets(
         status: params.status,
         in_use: params.in_use,
         warranty_within_days: params.warranty_within_days,
+        sort: params.sort,
         limit: params.limit.unwrap_or(100),
         offset: params.offset.unwrap_or(0),
     };

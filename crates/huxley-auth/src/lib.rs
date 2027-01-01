@@ -426,6 +426,69 @@ pub async fn find_user(conn: &mut PgConnection, id: Uuid) -> AuthResult<Option<U
         .await?)
 }
 
+/// The `ILIKE` pattern for a name or email containing `q` (`%` and `_` taken
+/// literally).
+fn contains(q: Option<&str>) -> Option<String> {
+    q.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
+        let escaped = q
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        format!("%{escaped}%")
+    })
+}
+
+/// What users can be sorted by.
+pub const USER_SORTS: &[(&str, &str)] = &[
+    ("displayName", "lower(display_name)"),
+    ("email", "lower(email)"),
+    ("status", "status"),
+    ("lastLoginAt", "last_login_at"),
+    ("createdAt", "created_at"),
+];
+
+/// A page of users in `order`, which must come from
+/// `huxley_core::sort::order_by` with [`USER_SORTS`].
+pub async fn sorted_users(
+    conn: &mut PgConnection,
+    order: &str,
+    limit: u32,
+    offset: i64,
+    kind: Option<UserKind>,
+    q: Option<&str>,
+) -> AuthResult<Vec<User>> {
+    let sql = format!(
+        "{} ORDER BY {order} LIMIT $3 OFFSET $4",
+        select_user!(
+            "WHERE ($1::user_kind IS NULL OR kind = $1) \
+               AND ($2::text IS NULL OR display_name ILIKE $2 OR email ILIKE $2)"
+        )
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(kind)
+        .bind(contains(q))
+        .bind(i64::from(limit))
+        .bind(offset.max(0))
+        .fetch_all(conn)
+        .await?)
+}
+
+/// How many users match.
+pub async fn count_users(
+    conn: &mut PgConnection,
+    kind: Option<UserKind>,
+    q: Option<&str>,
+) -> AuthResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM users WHERE ($1::user_kind IS NULL OR kind = $1) \
+            AND ($2::text IS NULL OR display_name ILIKE $2 OR email ILIKE $2)",
+    )
+    .bind(kind)
+    .bind(contains(q))
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Users ordered by creation (UUIDv7 ids sort by time), after `after` if given.
 /// Returns up to `limit + 1` rows so the caller can tell whether more exist.
 pub async fn list_users(
@@ -435,14 +498,7 @@ pub async fn list_users(
     kind: Option<UserKind>,
     q: Option<&str>,
 ) -> AuthResult<Vec<User>> {
-    // A name or email containing `q` (`%` and `_` taken literally).
-    let q = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
-        let escaped = q
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        format!("%{escaped}%")
-    });
+    let q = contains(q);
     Ok(sqlx::query_as(select_user!(
         "WHERE ($1::uuid IS NULL OR id > $1) AND ($3::user_kind IS NULL OR kind = $3) \
            AND ($4::text IS NULL OR display_name ILIKE $4 OR email ILIKE $4) \

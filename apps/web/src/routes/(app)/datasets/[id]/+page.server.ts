@@ -1,12 +1,11 @@
 import { error, fail } from '@sveltejs/kit';
 import { editedFromForm, planColumns } from '#lib/datasets/columns.ts';
 import { formString } from '#lib/forms.ts';
+import { tableQuery } from '#lib/lists/serverTable.ts';
 import { api } from '#lib/server/api.ts';
 import { problemMessage } from '#lib/server/problems.ts';
 import { itemTagAction, loadItemTags } from '#lib/server/tags.ts';
 import type { Actions, PageServerLoad } from './$types';
-
-const PAGE = 50;
 
 export const load: PageServerLoad = async (event) => {
 	const id = event.params.id;
@@ -17,7 +16,7 @@ export const load: PageServerLoad = async (event) => {
 	if (response.status === 404) error(404, 'No such dataset.');
 	if (!dataset) error(503, 'Could not load the dataset.');
 	const url = event.url.searchParams;
-	const page = Math.max(0, Number(url.get('page') ?? '0') || 0);
+	const { sort, page, size } = tableQuery(url);
 	const column = url.get('column') ?? '';
 	const value = url.get('value') ?? '';
 	const orgId = url.get('org') || undefined;
@@ -35,7 +34,7 @@ export const load: PageServerLoad = async (event) => {
 	const [rows, sync, orgs, tagging] = await Promise.all([
 		client.POST('/api/v1/datasets/{id}/rows/query', {
 			params: { path: { id } },
-			body: { filters, orgId, limit: PAGE, offset: page * PAGE }
+			body: { filters, orgId, orderBy: sort || undefined, limit: size, offset: (page - 1) * size }
 		}),
 		client.GET('/api/v1/datasets/{id}/sync', { params: { path: { id } } }),
 		client.GET('/api/v1/orgs'),
@@ -49,7 +48,8 @@ export const load: PageServerLoad = async (event) => {
 		sync: sync.data ?? null,
 		orgs: (orgs.data ?? []).map((o) => ({ id: o.id, name: o.name })),
 		page,
-		pageSize: PAGE,
+		sort,
+		size,
 		filter: { column, value, org: orgId ?? '' }
 	};
 };

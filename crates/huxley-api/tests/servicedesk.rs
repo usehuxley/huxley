@@ -756,6 +756,91 @@ async fn listing_filters() {
 }
 
 #[tokio::test]
+async fn listing_sorts_across_pages() {
+    let Some(s) = setup().await else { return };
+    let word = unique("sorting");
+    for (name, priority) in [("b", "p1"), ("C", "p4"), ("a", "p2")] {
+        s.ticket(
+            &s.owner,
+            json!({ "orgId": s.acme, "title": format!("{name} {word}"), "priority": priority }),
+        )
+        .await;
+    }
+    let search = word.replace(' ', "+");
+    let titles = |query: &str| {
+        let url = format!("/api/v1/tickets?search={search}&{query}");
+        let s = &s;
+        async move {
+            let page = s.ok(&s.owner, "GET", &url, None).await;
+            assert_eq!(page["total"], 3);
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["title"].as_str().unwrap()[..1].to_owned())
+                .collect::<String>()
+        }
+    };
+    assert_eq!(titles("limit=10").await, "baC"); // most urgent first
+    assert_eq!(titles("sort=title").await, "abC");
+    assert_eq!(titles("sort=-title&limit=2").await, "Cb");
+    assert_eq!(titles("sort=-title&limit=2&offset=2").await, "a");
+    assert_eq!(titles("sort=-priority").await, "Cab");
+    for field in [
+        "orgName",
+        "projectName",
+        "status",
+        "assignee",
+        "resolutionDueAt",
+        "createdAt",
+        "updatedAt",
+    ] {
+        assert_eq!(
+            titles(&format!("sort=-{field},title")).await.len(),
+            3,
+            "{field}"
+        );
+    }
+    let (status, _) = s
+        .call(&s.owner, "GET", "/api/v1/tickets?sort=secret", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn users_sort_and_page_by_offset() {
+    let Some(s) = setup().await else { return };
+    let page = s
+        .ok(&s.owner, "GET", "/api/v1/users?sort=-email&limit=2", None)
+        .await;
+    let emails: Vec<String> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["email"].as_str().unwrap().to_lowercase())
+        .collect();
+    assert!(emails.is_sorted_by(|a, b| a >= b), "{emails:?}");
+    assert!(page["total"].as_i64().unwrap() >= 1);
+    assert!(page["nextCursor"].is_null());
+    for field in ["displayName", "status", "lastLoginAt", "createdAt"] {
+        let url = format!("/api/v1/users?sort={field}&offset=0&limit=1");
+        assert_eq!(
+            s.ok(&s.owner, "GET", &url, None).await["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    for bad in ["sort=passwordHash", "sort=email&cursor=abc"] {
+        let (status, _) = s
+            .call(&s.owner, "GET", &format!("/api/v1/users?{bad}"), None)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+}
+
+#[tokio::test]
 async fn permissions_and_scoping() {
     let Some(s) = setup().await else { return };
     let acme = url(&s

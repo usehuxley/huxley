@@ -10892,6 +10892,15 @@
 						}
 					},
 					{
+						"name": "sort",
+						"in": "query",
+						"description": "What to order by instead of the name, `-` first for descending: `name`,\n`assetTag`, `typeName`, `orgName`, `status`, `serialNumber`,\n`contactName`, `warrantyEndsOn` or `updatedAt`.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"description": "Default 100, at most 500.",
@@ -48485,6 +48494,15 @@
 						}
 					},
 					{
+						"name": "sort",
+						"in": "query",
+						"description": "What to order by instead of urgency, `-` first for descending: `title`,\n`orgName`, `projectName`, `status`, `priority`, `assignee`,\n`resolutionDueAt`, `createdAt` or `updatedAt`.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
 						"name": "limit",
 						"in": "query",
 						"description": "1 to 200 (default 50).",
@@ -51103,6 +51121,25 @@
 						"required": false,
 						"schema": {
 							"type": ["string", "null"]
+						}
+					},
+					{
+						"name": "sort",
+						"in": "query",
+						"description": "What to order by instead of when they were added, `-` first for\ndescending: `displayName`, `email`, `status`, `lastLoginAt` or\n`createdAt`. Pages with `offset`, not `cursor`.",
+						"required": false,
+						"schema": {
+							"type": ["string", "null"]
+						}
+					},
+					{
+						"name": "offset",
+						"in": "query",
+						"description": "How many to skip. Not with `cursor`.",
+						"required": false,
+						"schema": {
+							"type": ["integer", "null"],
+							"format": "int64"
 						}
 					}
 				],
@@ -105061,7 +105098,7 @@
 			},
 			"UserPage": {
 				"type": "object",
-				"required": ["items"],
+				"required": ["items", "total"],
 				"properties": {
 					"items": {
 						"type": "array",
@@ -105070,7 +105107,13 @@
 						}
 					},
 					"nextCursor": {
-						"type": ["string", "null"]
+						"type": ["string", "null"],
+						"description": "Null on the last page, and when `sort` or `offset` was given."
+					},
+					"total": {
+						"type": "integer",
+						"format": "int64",
+						"description": "How many match, in all."
 					}
 				}
 			},

@@ -56,7 +56,10 @@ fn db_err(e: impl std::fmt::Display) -> ApiError {
 #[serde(rename_all = "camelCase")]
 pub struct UserPage {
     pub items: Vec<UserView>,
+    /// Null on the last page, and when `sort` or `offset` was given.
     pub next_cursor: Option<String>,
+    /// How many match, in all.
+    pub total: i64,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -77,6 +80,12 @@ pub struct UserListParams {
     pub kind: Option<String>,
     /// Only those whose name or email contains this.
     pub q: Option<String>,
+    /// What to order by instead of when they were added, `-` first for
+    /// descending: `displayName`, `email`, `status`, `lastLoginAt` or
+    /// `createdAt`. Pages with `offset`, not `cursor`.
+    pub sort: Option<String>,
+    /// How many to skip. Not with `cursor`.
+    pub offset: Option<i64>,
 }
 
 /// Lists users (people and service accounts; filter with `kind`).
@@ -98,6 +107,14 @@ pub async fn list_users(
             );
         }
     };
+    let order = huxley_core::sort::order_by(params.sort.as_deref(), huxley_auth::USER_SORTS, "id")
+        .map_err(|message| {
+            ApiError::validation().with_field_error("/sort", format!("Use {message}."))
+        })?;
+    if params.cursor.is_some() && (order.is_some() || params.offset.is_some()) {
+        return Err(ApiError::validation()
+            .with_field_error("/cursor", "Page with `offset` when sorting, not `cursor`."));
+    }
     let page = PageRequest {
         limit: params.limit,
         cursor: params.cursor.map(Cursor::from),
@@ -105,13 +122,30 @@ pub async fn list_users(
     let after: Option<Uuid> = page.cursor.as_ref().map(Cursor::decode).transpose()?;
     let limit = page.limit();
     let mut conn = state.db.acquire().await.map_err(db_err)?;
-    let users = huxley_auth::list_users(&mut conn, after, limit, kind, params.q.as_deref())
+    let q = params.q.as_deref();
+    let total = huxley_auth::count_users(&mut conn, kind, q)
+        .await
+        .map_err(map_auth)?;
+    if order.is_some() || params.offset.is_some() {
+        let order = order.as_deref().unwrap_or("id");
+        let offset = params.offset.unwrap_or(0);
+        let users = huxley_auth::sorted_users(&mut conn, order, limit, offset, kind, q)
+            .await
+            .map_err(map_auth)?;
+        return Ok(Json(UserPage {
+            items: users.into_iter().map(UserView::from).collect(),
+            next_cursor: None,
+            total,
+        }));
+    }
+    let users = huxley_auth::list_users(&mut conn, after, limit, kind, q)
         .await
         .map_err(map_auth)?;
     let page = huxley_core::Page::from_overfetch(users, limit, |u| u.id);
     Ok(Json(UserPage {
         items: page.items.into_iter().map(UserView::from).collect(),
         next_cursor: page.next_cursor.map(|c| c.as_str().to_owned()),
+        total,
     }))
 }
 

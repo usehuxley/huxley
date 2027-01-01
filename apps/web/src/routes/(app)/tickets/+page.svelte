@@ -22,9 +22,11 @@
 	import { missed } from '#lib/tickets/sla.ts';
 	import SlaBar from '#lib/tickets/SlaBar.svelte';
 	import SearchField from '#lib/search/SearchField.svelte';
+	import { serverTable } from '#lib/lists/serverTable.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	let table = $derived(serverTable({ ...data, capped: data.totalCapped }));
 
 	// SLA bars count down while the list is open.
 	let now = $state(Date.now());
@@ -215,6 +217,8 @@
 			<input type="hidden" name="view" value={data.view === 'mine' ? undefined : data.view} />
 			{#if data.queueId}<input type="hidden" name="queue" value={data.queueId} />{/if}
 			{#if data.orgId}<input type="hidden" name="org" value={data.orgId} />{/if}
+			{#if data.sort}<input type="hidden" name="sort" value={data.sort} />{/if}
+			{#if data.size !== 50}<input type="hidden" name="size" value={data.size} />{/if}
 			{#if data.projectId}<input type="hidden" name="project" value={data.projectId} />{/if}
 			<label for="q" class="sr-only">Search tickets</label>
 			<Input id="q" name="q" value={data.search} placeholder="Title or number" class="w-64" />
@@ -350,7 +354,7 @@
 					: 'Tickets in this view will show up here.'}
 		/>
 	{:else}
-		<Table aria-label="Tickets">
+		<Table view={table} noun="tickets" aria-label="Tickets">
 			<thead>
 				<tr>
 					{#if canWrite}
@@ -364,16 +368,16 @@
 							/>
 						</Th>
 					{/if}
-					<Th>Ticket</Th>
-					<Th>Client</Th>
+					<Th sort="title">Ticket</Th>
+					<Th sort="orgName">Client</Th>
 					{#if projectColumn}
-						<Th>Project</Th>
+						<Th sort="projectName">Project</Th>
 					{/if}
-					<Th>Status</Th>
-					<Th>Priority</Th>
-					<Th>Assignee</Th>
-					<Th>SLA</Th>
-					<Th align="right">Updated</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="priority">Priority</Th>
+					<Th sort="assignee">Assignee</Th>
+					<Th sort="resolutionDueAt">SLA</Th>
+					<Th sort="updatedAt" align="right">Updated</Th>
 				</tr>
 			</thead>
 			<tbody>
@@ -452,21 +456,6 @@
 				{/each}
 			</tbody>
 		</Table>
-		{#if data.pages > 1}
-			<nav aria-label="Pages" class="flex items-center justify-between text-sm text-fg-muted">
-				<span>
-					{data.total.toLocaleString()}{data.totalCapped ? '+' : ''} tickets · page {data.page} of {data.pages}
-				</span>
-				<span class="flex gap-2">
-					{#if data.page > 1}
-						<Button href={withParams({ page: data.page - 1 })} size="sm">Previous</Button>
-					{/if}
-					{#if data.page < data.pages}
-						<Button href={withParams({ page: data.page + 1 })} size="sm">Next</Button>
-					{/if}
-				</span>
-			</nav>
-		{/if}
 	{/if}
 </div>
 

@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod context;
 pub mod id;
 pub mod pagination;
+pub mod sort;
 
 pub use context::{Actor, Impersonation, RequestContext, Via};
 pub use id::new_id;
