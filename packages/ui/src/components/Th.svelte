@@ -12,9 +12,6 @@
 	};
 	let { sort, align = 'left', class: extra = '', children, ...rest }: Props = $props();
 	const table = useTable();
-	// The heading is "Status", its button "Sort by Status": a list often has a
-	// Status filter too.
-	const id = $props.id();
 	let view = $derived(sort ? table?.() : undefined);
 	let active = $derived(view !== undefined && view.sortKey === sort);
 	let Icon = $derived(!active ? ChevronsUpDown : view?.direction === 'asc' ? ArrowUp : ArrowDown);
@@ -30,20 +27,19 @@
 				: 'descending'
 			: 'none'
 		: undefined}
-	aria-labelledby={view ? id : undefined}
 	{...rest}
 >
 	{#if view && sort}
 		<button
 			type="button"
-			aria-labelledby="{id}-by {id}"
-			class="group/sort inline-flex items-center align-middle gap-1 rounded-[3px] uppercase hover:text-fg {active
+			class="group/sort relative inline-flex items-center align-middle gap-1 rounded-[3px] uppercase hover:text-fg {active
 				? 'text-fg'
 				: ''} {align === 'right' ? 'flex-row-reverse' : ''}"
 			onclick={() => view.toggle(sort)}
 		>
-			<span hidden id="{id}-by">Sort by</span>
-			<span {id}>{@render children?.()}</span>
+			<!-- "Status, sort": a list often has a Status filter too. Real text, as
+			     a label would make the heading look like a field's. -->
+			<span>{@render children?.()}<span class="sr-only">, sort</span></span>
 			<Icon
 				size={12}
 				aria-hidden="true"
