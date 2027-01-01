@@ -17,10 +17,11 @@ it('opens a row once from anywhere on it, but not from its other controls', asyn
 
 it('sorts from its headings and says so', async () => {
 	await render(TableFixture, { opened: () => {} });
-	const name = page.getByRole('columnheader', { name: 'Name' });
+	const name = page.getByRole('columnheader', { name: /^Name/ });
 	await expect.element(name).toHaveAttribute('aria-sort', 'none');
 	// Not just "Name", which a filter beside the table may be called.
-	await name.getByRole('button', { name: 'Name, sort', exact: true }).click();
+	expect(name.getByRole('button', { name: 'Name', exact: true }).elements()).toEqual([]);
+	await name.getByRole('button', { name: 'Name (sort)' }).click();
 	await expect.element(name).toHaveAttribute('aria-sort', 'ascending');
 	await expect.element(page.getByRole('row').nth(1)).toHaveTextContent('AlphaThingOther Alpha');
 	expect(page.getByRole('columnheader', { name: 'Kind' }).getByRole('button').elements()).toEqual(

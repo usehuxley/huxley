@@ -37,9 +37,9 @@
 				: ''} {align === 'right' ? 'flex-row-reverse' : ''}"
 			onclick={() => view.toggle(sort)}
 		>
-			<!-- "Status, sort": a list often has a Status filter too. Real text, as
+			<!-- "Status (sort)": a list often has a Status filter too. Real text, as
 			     a label would make the heading look like a field's. -->
-			<span>{@render children?.()}<span class="sr-only">, sort</span></span>
+			<span>{@render children?.()}<span class="sr-only">{' (sort)'}</span></span>
 			<Icon
 				size={12}
 				aria-hidden="true"

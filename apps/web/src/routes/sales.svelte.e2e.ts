@@ -384,6 +384,11 @@ test.describe('quotes', () => {
 				data: { accept: true, name: 'Gavin Belson', version: sent.version }
 			})
 		);
+		// The fulfilment workflow makes the order in the background.
+		await expect(async () => {
+			const orders = await api.get('/api/v1/sales-orders');
+			expect(await orders.text()).toContain(`Kiosks ${stamp}`);
+		}).toPass({ timeout: 20_000 });
 		await api.dispose();
 
 		await signIn(page);
