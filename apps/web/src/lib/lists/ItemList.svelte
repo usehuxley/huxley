@@ -376,8 +376,9 @@
 		const result = deserialize(await response.text());
 		if (result.type === 'success') {
 			const done = (result.data as { done?: string } | undefined)?.done;
-			if (done) toast.push({ title: done, tone: 'success' });
+			// Said once the list shows it, so rows don't move under the pointer after.
 			await invalidateAll();
+			if (done) toast.push({ title: done, tone: 'success' });
 			return true;
 		}
 		if (result.type === 'failure') {
