@@ -12,7 +12,10 @@
 		FilterMenu,
 		Input,
 		SearchBox,
-		Select
+		Select,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { picklistOptions } from '#lib/picklists/options.ts';
@@ -35,6 +38,15 @@
 	}
 	const person = (l: { firstName?: string | null; lastName?: string | null }) =>
 		[l.firstName, l.lastName].filter(Boolean).join(' ');
+
+	const view = new TableView(() => data.leads, {
+		company: (l) => l.companyName,
+		person: (l) => person(l),
+		source: (l) => l.source,
+		status: (l) => label(LEAD_STATUSES, l.status),
+		owner: (l) => l.ownerName,
+		added: (l) => l.createdAt
+	});
 </script>
 
 <PageTitle title="Leads · Sales" />
@@ -91,47 +103,42 @@
 				: 'Leads you capture, or that arrive from forms and the API, show here.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Leads">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="leads" aria-label="Leads">
+			<thead>
+				<tr>
+					<Th sort="company">Company</Th>
+					<Th sort="person">Person</Th>
+					<Th sort="source">Source</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="owner">Owner</Th>
+					<Th sort="added" align="right">Added</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as l (l.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Company</th>
-						<th scope="col" class="px-4 py-2.5">Person</th>
-						<th scope="col" class="px-4 py-2.5">Source</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Owner</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Added</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/sales/leads/[id]', { id: l.id })}>
+								{l.companyName}
+							</a>
+						</td>
+						<td class="text-fg-muted">
+							{person(l)}{#if l.email}<span class="block text-xs text-fg-subtle">
+									{l.email}
+								</span>{/if}
+						</td>
+						<td class="text-fg-muted">{l.source ?? ''}</td>
+						<td>
+							<Badge tone={leadTone(l.status)}>{label(LEAD_STATUSES, l.status)}</Badge>
+						</td>
+						<td class="text-fg-muted">{l.ownerName ?? ''}</td>
+						<td class="text-right whitespace-nowrap text-fg-muted">
+							{new Date(l.createdAt).toLocaleDateString()}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.leads as l (l.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/sales/leads/[id]', { id: l.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{l.companyName}
-								</a>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{person(l)}{#if l.email}<span class="block text-xs text-fg-subtle">
-										{l.email}
-									</span>{/if}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{l.source ?? ''}</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={leadTone(l.status)}>{label(LEAD_STATUSES, l.status)}</Badge>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{l.ownerName ?? ''}</td>
-							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
-								{new Date(l.createdAt).toLocaleDateString()}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

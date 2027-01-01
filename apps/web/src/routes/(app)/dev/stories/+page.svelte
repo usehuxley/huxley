@@ -3,7 +3,7 @@
 	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Button, EmptyState, Select } from '@usehuxley/ui';
+	import { Button, EmptyState, Select, Table, Th, TableView } from '@usehuxley/ui';
 	import { Code2, Plus, Search } from '@lucide/svelte';
 	import StoryRow from '#lib/dev/StoryRow.svelte';
 	import { STORY_TYPES } from '#lib/dev/labels.ts';
@@ -26,6 +26,14 @@
 			['q', 'state', 'epic', 'iteration', 'owner', 'label', 'type', 'archived'].includes(k)
 		)
 	);
+
+	const storyView = new TableView(() => data.stories, {
+		story: (story) => story.title,
+		state: (story) => story.stateName,
+		owners: (story) => data.refs.people.find((p) => p.id === story.ownerIds[0])?.name,
+		for: (story) => (story.forClient ? story.orgName : 'Internal'),
+		points: (story) => story.estimate
+	});
 </script>
 
 <PageTitle title="Stories · Development" />
@@ -142,23 +150,21 @@
 			{#snippet icon()}<Code2 size={20} />{/snippet}
 		</EmptyState>
 	{:else}
-		<div class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-sm">
-				<thead class="border-b border-border text-left text-xs text-fg-muted">
-					<tr>
-						<th class="px-4 py-2.5 font-medium">Story</th>
-						<th class="px-4 py-2.5 font-medium">State</th>
-						<th class="hidden px-4 py-2.5 font-medium lg:table-cell">Owners</th>
-						<th class="hidden px-4 py-2.5 font-medium md:table-cell">For</th>
-						<th class="px-4 py-2.5 text-right font-medium">Points</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each data.stories as story (story.id)}
-						<StoryRow {story} refs={data.refs} />
-					{/each}
-				</tbody>
-			</table>
-		</div>
+		<Table view={storyView} noun="stories">
+			<thead>
+				<tr>
+					<Th sort="story">Story</Th>
+					<Th sort="state">State</Th>
+					<Th sort="owners" class="hidden lg:table-cell">Owners</Th>
+					<Th sort="for" class="hidden md:table-cell">For</Th>
+					<Th sort="points" align="right">Points</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each storyView.shown as story (story.id)}
+					<StoryRow {story} refs={data.refs} />
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>

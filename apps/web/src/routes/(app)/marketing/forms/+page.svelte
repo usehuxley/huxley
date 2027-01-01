@@ -3,7 +3,18 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -11,6 +22,13 @@
 	let errors = $derived(form?.errors ?? {});
 	$effect(() => {
 		if (form?.message) adding = true;
+	});
+
+	const view = new TableView(() => data.forms, {
+		form: (f) => f.name,
+		status: (f) => f.active,
+		addsTo: (f) => f.listName ?? f.campaignName,
+		signUps: (f) => f.signups
 	});
 </script>
 
@@ -45,40 +63,35 @@
 			description="Make a form for a newsletter or an event, and link to it from your website."
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Sign-up forms">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="forms" aria-label="Sign-up forms">
+			<thead>
+				<tr>
+					<Th sort="form">Form</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="addsTo">Adds To</Th>
+					<Th sort="signUps" align="right">Sign-Ups</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as f (f.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Form</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Adds To</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Sign-Ups</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/marketing/forms/[id]', { id: f.id })}>
+								{f.name}
+							</a>
+							<span class="block text-xs text-fg-subtle">{f.title}</span>
+						</td>
+						<td>
+							<Badge tone={f.active ? 'success' : 'neutral'}>{f.active ? 'On' : 'Off'}</Badge>
+						</td>
+						<td class="text-fg-muted">
+							{[f.listName, f.campaignName].filter(Boolean).join(', ') || '—'}
+						</td>
+						<td class="text-right tabular-nums">{f.signups}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.forms as f (f.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/marketing/forms/[id]', { id: f.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{f.name}
-								</a>
-								<span class="block text-xs text-fg-subtle">{f.title}</span>
-							</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={f.active ? 'success' : 'neutral'}>{f.active ? 'On' : 'Off'}</Badge>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{[f.listName, f.campaignName].filter(Boolean).join(', ') || '—'}
-							</td>
-							<td class="px-4 py-2.5 text-right tabular-nums">{f.signups}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

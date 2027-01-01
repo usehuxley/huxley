@@ -4,7 +4,19 @@
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { UserPlus } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, EmptyState, Field, Input, SearchBox } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		SearchBox,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import ContactPicker from '#lib/marketing/ContactPicker.svelte';
 	import { COMPANY_STATUSES, CONSENT, RELATIONSHIPS, label } from '#lib/marketing/labels.ts';
@@ -19,6 +31,13 @@
 	// svelte-ignore state_referenced_locally
 	let query = $state(data.q);
 	const box = 'max-h-48 overflow-y-auto rounded-card border border-border p-2';
+
+	const contactView = new TableView(() => data.contacts, {
+		contact: (c) => c.name,
+		jobTitle: (c) => c.jobTitle,
+		company: (c) => c.orgName,
+		consent: (c) => c.consent && label(CONSENT, c.consent)
+	});
 </script>
 
 <PageTitle title={`${l.name} · Marketing`} />
@@ -157,52 +176,55 @@
 						Remove ({selected.length})
 					</Button>
 				{/if}
-				<section class="overflow-x-auto rounded-card border border-border bg-surface">
-					<table class="w-full text-left text-sm" aria-label="Contacts">
-						<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+				{#each selected.filter((id) => !contactView.shown.some((c) => c.contactId === id)) as id (id)}
+					<!-- Picked on another page of the table. -->
+					<input type="hidden" name="contactId" value={id} />
+				{/each}
+				<Table view={contactView} noun="contacts" aria-label="Contacts">
+					<thead>
+						<tr>
+							{#if data.canManage && !dynamic}<Th class="w-8">
+									<span class="sr-only">Select</span>
+								</Th>{/if}
+							<Th sort="contact">Contact</Th>
+							<Th sort="jobTitle">Job title</Th>
+							<Th sort="company">Company</Th>
+							<Th sort="consent">Consent</Th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each contactView.shown as c (c.contactId)}
 							<tr>
-								{#if data.canManage && !dynamic}<th scope="col" class="w-8 px-3 py-2.5">
-										<span class="sr-only">Select</span>
-									</th>{/if}
-								<th scope="col" class="px-4 py-2.5">Contact</th>
-								<th scope="col" class="px-4 py-2.5">Job title</th>
-								<th scope="col" class="px-4 py-2.5">Company</th>
-								<th scope="col" class="px-4 py-2.5">Consent</th>
+								{#if data.canManage && !dynamic}
+									<td>
+										<input
+											type="checkbox"
+											name="contactId"
+											value={c.contactId}
+											aria-label="Select {c.name}"
+											checked={selected.includes(c.contactId)}
+											onchange={(e) =>
+												(selected = e.currentTarget.checked
+													? [...selected, c.contactId]
+													: selected.filter((id) => id !== c.contactId))}
+										/>
+									</td>
+								{/if}
+								<td>
+									<a data-row-link href={resolve('/(app)/contacts/[id]', { id: c.contactId })}>
+										{c.name}
+									</a>
+									{#if c.email}<span class="block text-xs text-fg-subtle">{c.email}</span>{/if}
+								</td>
+								<td class="text-fg-muted">{c.jobTitle ?? ''}</td>
+								<td class="text-fg-muted">{c.orgName}</td>
+								<td class="text-fg-muted">
+									{c.consent ? label(CONSENT, c.consent) : 'Not recorded'}
+								</td>
 							</tr>
-						</thead>
-						<tbody>
-							{#each data.contacts as c (c.contactId)}
-								<tr class="border-b border-border last:border-0">
-									{#if data.canManage && !dynamic}
-										<td class="px-3 py-2.5">
-											<input
-												type="checkbox"
-												name="contactId"
-												value={c.contactId}
-												aria-label="Select {c.name}"
-												bind:group={selected}
-											/>
-										</td>
-									{/if}
-									<td class="px-4 py-2.5">
-										<a
-											href={resolve('/(app)/contacts/[id]', { id: c.contactId })}
-											class="font-semibold text-fg hover:text-accent"
-										>
-											{c.name}
-										</a>
-										{#if c.email}<span class="block text-xs text-fg-subtle">{c.email}</span>{/if}
-									</td>
-									<td class="px-4 py-2.5 text-fg-muted">{c.jobTitle ?? ''}</td>
-									<td class="px-4 py-2.5 text-fg-muted">{c.orgName}</td>
-									<td class="px-4 py-2.5 text-fg-muted">
-										{c.consent ? label(CONSENT, c.consent) : 'Not recorded'}
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</section>
+						{/each}
+					</tbody>
+				</Table>
 			</form>
 		{/if}
 	</div>

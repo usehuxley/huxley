@@ -73,7 +73,11 @@
 		languageFilter = [];
 		statusFilter = [];
 	}}
-	columns={[{ label: 'Language' }, { label: 'Version' }, { label: 'Updated' }]}
+	columns={[
+		{ label: 'Language', sort: (i: Item) => languageLabel(i.language) },
+		{ label: 'Version', sort: (i: Item) => i.currentVersion },
+		{ label: 'Updated', sort: (i: Item) => i.updatedAt }
+	]}
 	muted={(s: Item) => s.archived}
 	archiving={{
 		can: canManage,

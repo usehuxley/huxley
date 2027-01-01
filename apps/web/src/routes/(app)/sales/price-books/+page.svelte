@@ -12,7 +12,10 @@
 		Field,
 		Input,
 		Select,
-		toast
+		toast,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { money } from '#lib/sales/labels.ts';
 	import type { components } from '@usehuxley/api-client';
@@ -86,6 +89,13 @@
 			version: editing?.version ?? null
 		})
 	);
+
+	const view = new TableView(() => data.books, {
+		name: (b) => b.name,
+		discount: (b) => Number(b.discountPct),
+		ownPrices: (b) => b.productCount,
+		clients: (b) => b.clients.length
+	});
 </script>
 
 <PageTitle title="Price Books · Sales" />
@@ -115,25 +125,21 @@
 				{#snippet icon()}<BookOpen size={20} />{/snippet}
 			</EmptyState>
 		{:else}
-			<table class="w-full text-sm" aria-label="Price books">
-				<thead class="text-left text-fg-muted">
+			<Table {view} noun="price books" card={false} aria-label="Price books">
+				<thead>
 					<tr>
-						<th class="py-2 pr-3 font-medium">Name</th>
-						<th class="py-2 pr-3 text-right font-medium">Discount</th>
-						<th class="py-2 pr-3 text-right font-medium">Own Prices</th>
-						<th class="py-2 font-medium">Clients</th>
+						<Th sort="name">Name</Th>
+						<Th sort="discount" align="right">Discount</Th>
+						<Th sort="ownPrices" align="right">Own Prices</Th>
+						<Th sort="clients">Clients</Th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-border">
-					{#each data.books as b (b.id)}
+					{#each view.shown as b (b.id)}
 						<tr>
-							<td class="py-2 pr-3">
+							<td>
 								{#if data.canConfigure}
-									<button
-										type="button"
-										class="text-left font-medium text-fg hover:underline"
-										onclick={() => edit(b)}
-									>
+									<button data-row-link type="button" onclick={() => edit(b)}>
 										{b.name}
 									</button>
 								{:else}
@@ -142,17 +148,17 @@
 								{#if !b.active}<Badge tone="neutral">Inactive</Badge>{/if}
 								{#if b.description}<p class="text-xs text-fg-muted">{b.description}</p>{/if}
 							</td>
-							<td class="py-2 pr-3 text-right">
+							<td class="text-right">
 								{Number(b.discountPct) ? `${b.discountPct}%` : '—'}
 							</td>
-							<td class="py-2 pr-3 text-right">{b.productCount}</td>
-							<td class="py-2 text-fg-muted">
+							<td class="text-right">{b.productCount}</td>
+							<td class="text-fg-muted">
 								{b.clients.length ? b.clients.map((c) => c.name).join(', ') : 'None yet'}
 							</td>
 						</tr>
 					{/each}
 				</tbody>
-			</table>
+			</Table>
 		{/if}
 	</Card>
 </div>

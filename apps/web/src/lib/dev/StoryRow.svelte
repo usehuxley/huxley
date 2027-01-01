@@ -31,8 +31,8 @@
 	let labels = $derived(refs.labels.filter((l) => story.labelIds.includes(l.id)));
 </script>
 
-<tr class="border-b border-border last:border-0 hover:bg-surface-sunken/60">
-	<td class="px-4 py-2.5">
+<tr>
+	<td>
 		<div class="flex flex-wrap items-center gap-2">
 			<span
 				class="rounded px-1.5 py-0.5 text-[11px] font-semibold {TYPE_TONES[
@@ -41,10 +41,7 @@
 			>
 				{typeLabel(story.storyType)}
 			</span>
-			<a
-				href={resolve('/(app)/dev/stories/[id]', { id: story.id })}
-				class="font-medium text-fg hover:underline"
-			>
+			<a href={resolve('/(app)/dev/stories/[id]', { id: story.id })} data-row-link>
 				{story.title}
 			</a>
 			{#each labels as label (label.id)}
@@ -61,7 +58,7 @@
 			{story.reference}{#if story.epicName}<span class="font-sans"> · {story.epicName}</span>{/if}
 		</p>
 	</td>
-	<td class="px-4 py-2.5 whitespace-nowrap text-fg-muted">
+	<td class="whitespace-nowrap text-fg-muted">
 		<span
 			class="mr-1.5 inline-block size-2 rounded-full {story.stateCategory === 'done'
 				? 'bg-success'
@@ -71,9 +68,9 @@
 			aria-hidden="true"
 		></span>{story.stateName}
 	</td>
-	<td class="hidden px-4 py-2.5 text-fg-muted lg:table-cell">{owners.join(', ')}</td>
-	<td class="hidden px-4 py-2.5 text-fg-muted md:table-cell">
+	<td class="hidden text-fg-muted lg:table-cell">{owners.join(', ')}</td>
+	<td class="hidden text-fg-muted md:table-cell">
 		{story.forClient ? story.orgName : 'Internal'}
 	</td>
-	<td class="px-4 py-2.5 text-right text-fg-muted tabular-nums">{story.estimate ?? ''}</td>
+	<td class="text-right text-fg-muted tabular-nums">{story.estimate ?? ''}</td>
 </tr>

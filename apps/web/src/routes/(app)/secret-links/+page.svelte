@@ -6,7 +6,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { LockKeyhole, Plus } from '@lucide/svelte';
-	import { Badge, Button, EmptyState, Switch, toast } from '@usehuxley/ui';
+	import { Badge, Button, EmptyState, Switch, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import { refilter } from '#lib/lists/query.ts';
 	import SecretLinkDialog from '#lib/secret-links/SecretLinkDialog.svelte';
 	import SecretRequestDialog from '#lib/secret-links/SecretRequestDialog.svelte';
@@ -28,6 +28,21 @@
 				tone: result.type === 'success' ? 'success' : 'danger'
 			});
 		};
+
+	const linkView = new TableView(() => data.links, {
+		link: (l) => l.label,
+		for: (l) => l.orgName,
+		state: (l) => linkState(l).label,
+		views: (l) => l.views,
+		expires: (l) => l.expiredAt ?? l.expiresAt
+	});
+
+	const requestView = new TableView(() => data.requests, {
+		request: (r) => r.label || r.message,
+		for: (r) => r.orgName,
+		state: (r) => requestState(r).label,
+		expires: (r) => r.closedAt ?? r.expiresAt
+	});
 </script>
 
 <PageTitle title="Secret Links" />
@@ -84,101 +99,91 @@
 			description="Make one to send a password without putting it in an email or a ticket."
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Secret links">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table view={linkView} noun="links" aria-label="Secret links">
+			<thead>
+				<tr>
+					<Th sort="link">Link</Th>
+					<Th sort="for">For</Th>
+					<Th sort="state">State</Th>
+					<Th sort="views">Views</Th>
+					<Th sort="expires">Expires</Th>
+					<Th><span class="sr-only">Actions</span></Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each linkView.shown as l (l.id)}
+					{@const state = linkState(l)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Link</th>
-						<th scope="col" class="px-4 py-2.5">For</th>
-						<th scope="col" class="px-4 py-2.5">State</th>
-						<th scope="col" class="px-4 py-2.5">Views</th>
-						<th scope="col" class="px-4 py-2.5">Expires</th>
-						<th scope="col" class="px-4 py-2.5"><span class="sr-only">Actions</span></th>
+						<td>
+							<a data-row-link href={resolve('/(app)/secret-links/[id]', { id: l.id })}>
+								{l.label || 'Secret link'}
+							</a>
+							<span class="block text-xs text-fg-subtle">
+								{l.createdByName ?? (l.runId ? 'A workflow' : 'Someone')} · {when(l.createdAt)}
+							</span>
+						</td>
+						<td class="text-fg-muted">
+							{l.orgName}{l.contactName ? ` · ${l.contactName}` : ''}
+						</td>
+						<td><Badge tone={state.tone}>{state.label}</Badge></td>
+						<td class="font-mono text-fg-muted tabular-nums">
+							{l.views} / {l.maxViews}
+						</td>
+						<td class="whitespace-nowrap text-fg-muted">
+							{l.expiredAt ? when(l.expiredAt) : when(l.expiresAt)}
+						</td>
+						<td class="text-right">
+							{#if state.label === 'Live'}
+								<form method="POST" action="?/expire" use:enhance={said}>
+									<input type="hidden" name="id" value={l.id} />
+									<Button size="sm" type="submit">Expire</Button>
+								</form>
+							{/if}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.links as l (l.id)}
-						{@const state = linkState(l)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/secret-links/[id]', { id: l.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{l.label || 'Secret link'}
-								</a>
-								<span class="block text-xs text-fg-subtle">
-									{l.createdByName ?? (l.runId ? 'A workflow' : 'Someone')} · {when(l.createdAt)}
-								</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{l.orgName}{l.contactName ? ` · ${l.contactName}` : ''}
-							</td>
-							<td class="px-4 py-2.5"><Badge tone={state.tone}>{state.label}</Badge></td>
-							<td class="px-4 py-2.5 font-mono text-fg-muted tabular-nums">
-								{l.views} / {l.maxViews}
-							</td>
-							<td class="px-4 py-2.5 whitespace-nowrap text-fg-muted">
-								{l.expiredAt ? when(l.expiredAt) : when(l.expiresAt)}
-							</td>
-							<td class="px-4 py-2.5 text-right">
-								{#if state.label === 'Live'}
-									<form method="POST" action="?/expire" use:enhance={said}>
-										<input type="hidden" name="id" value={l.id} />
-										<Button size="sm" type="submit">Expire</Button>
-									</form>
-								{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 
 {#if data.requests.length > 0}
 	<section class="mt-6 flex flex-col gap-3">
 		<h2 class="text-base font-bold text-fg">Requests</h2>
-		<div class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Secret requests">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table view={requestView} noun="requests" aria-label="Secret requests">
+			<thead>
+				<tr>
+					<Th sort="request">Request</Th>
+					<Th sort="for">For</Th>
+					<Th sort="state">State</Th>
+					<Th sort="expires">Expires</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each requestView.shown as r (r.id)}
+					{@const state = requestState(r)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Request</th>
-						<th scope="col" class="px-4 py-2.5">For</th>
-						<th scope="col" class="px-4 py-2.5">State</th>
-						<th scope="col" class="px-4 py-2.5">Expires</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/secret-links/requests/[id]', { id: r.id })}>
+								{r.label || r.message || 'Secret request'}
+							</a>
+							<span class="block text-xs text-fg-subtle">
+								{r.createdByName ?? 'Someone'} · {when(r.createdAt)}
+							</span>
+						</td>
+						<td class="text-fg-muted">
+							{r.orgName}{r.contactName ? ` · ${r.contactName}` : ''}{r.vaultItemName
+								? ` · ${r.vaultItemName}`
+								: ''}
+						</td>
+						<td><Badge tone={state.tone}>{state.label}</Badge></td>
+						<td class="whitespace-nowrap text-fg-muted">
+							{r.closedAt ? when(r.closedAt) : when(r.expiresAt)}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.requests as r (r.id)}
-						{@const state = requestState(r)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/secret-links/requests/[id]', { id: r.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{r.label || r.message || 'Secret request'}
-								</a>
-								<span class="block text-xs text-fg-subtle">
-									{r.createdByName ?? 'Someone'} · {when(r.createdAt)}
-								</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{r.orgName}{r.contactName ? ` · ${r.contactName}` : ''}{r.vaultItemName
-									? ` · ${r.vaultItemName}`
-									: ''}
-							</td>
-							<td class="px-4 py-2.5"><Badge tone={state.tone}>{state.label}</Badge></td>
-							<td class="px-4 py-2.5 whitespace-nowrap text-fg-muted">
-								{r.closedAt ? when(r.closedAt) : when(r.expiresAt)}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+				{/each}
+			</tbody>
+		</Table>
 	</section>
 {/if}
 

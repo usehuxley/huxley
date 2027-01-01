@@ -3,7 +3,20 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { ArrowRightLeft, PackagePlus, SlidersHorizontal } from '@lucide/svelte';
-	import { Badge, Button, Card, Dialog, Field, Input, Select, toast, tray } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		Dialog,
+		Field,
+		Input,
+		Select,
+		toast,
+		tray,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import {
 		MOVEMENT_KINDS,
 		MOVES,
@@ -60,6 +73,14 @@
 	);
 	const where = (m: (typeof data.movements)[number]) =>
 		[m.fromLocationName, m.toLocationName].filter(Boolean).join(' → ');
+
+	const levelView = new TableView(() => data.levels, {
+		location: (l) => l.locationName,
+		onHand: (l) => Number(l.onHand),
+		allocated: (l) => Number(l.allocated),
+		available: (l) => Number(l.available),
+		reorderAt: (l) => (l.reorderPoint == null ? null : Number(l.reorderPoint))
+	});
 </script>
 
 <PageTitle title={`${item.name} · Inventory`} />
@@ -116,21 +137,21 @@
 		{#if data.levels.length === 0}
 			<p class="text-sm text-fg-muted">None in stock anywhere yet.</p>
 		{:else}
-			<table class="w-full text-left text-sm" aria-label="Stock by location">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+			<Table view={levelView} noun="locations" card={false} aria-label="Stock by location">
+				<thead>
 					<tr>
-						<th scope="col" class="py-2 pr-3">Location</th>
-						<th scope="col" class="py-2 pr-3 text-right">On hand</th>
-						<th scope="col" class="py-2 pr-3 text-right">Allocated</th>
-						<th scope="col" class="py-2 pr-3 text-right">Available</th>
-						<th scope="col" class="py-2 pr-3 text-right">Reorder at</th>
-						<th scope="col" class="py-2"><span class="sr-only">Actions</span></th>
+						<Th sort="location">Location</Th>
+						<Th sort="onHand" align="right">On hand</Th>
+						<Th sort="allocated" align="right">Allocated</Th>
+						<Th sort="available" align="right">Available</Th>
+						<Th sort="reorderAt" align="right">Reorder at</Th>
+						<Th><span class="sr-only">Actions</span></Th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each data.levels as l (l.locationId)}
-						<tr class="border-b border-border align-top last:border-0">
-							<td class="py-2 pr-3">
+					{#each levelView.shown as l (l.locationId)}
+						<tr class="align-top">
+							<td>
 								<span class="font-semibold text-fg">{l.locationName}</span>
 								{#each l.lots as lot (lot.lot)}
 									<span class="block font-mono text-xs text-fg-subtle">
@@ -138,18 +159,18 @@
 									</span>
 								{/each}
 							</td>
-							<td class="py-2 pr-3 text-right font-mono tabular-nums">{qty(l.onHand)}</td>
-							<td class="py-2 pr-3 text-right font-mono text-fg-muted tabular-nums">
+							<td class="text-right font-mono tabular-nums">{qty(l.onHand)}</td>
+							<td class="text-right font-mono text-fg-muted tabular-nums">
 								{qty(l.allocated)}
 							</td>
-							<td class="py-2 pr-3 text-right font-mono font-semibold tabular-nums">
+							<td class="text-right font-mono font-semibold tabular-nums">
 								{qty(l.available)}
 								{#if l.low}<Badge tone="warning">Low</Badge>{/if}
 							</td>
-							<td class="py-2 pr-3 text-right font-mono text-fg-muted tabular-nums">
+							<td class="text-right font-mono text-fg-muted tabular-nums">
 								{l.reorderPoint != null ? qty(l.reorderPoint) : '—'}
 							</td>
-							<td class="py-2 text-right whitespace-nowrap">
+							<td class="text-right whitespace-nowrap">
 								{#if data.canConfigure}
 									<Button
 										size="sm"
@@ -172,7 +193,7 @@
 						</tr>
 					{/each}
 				</tbody>
-			</table>
+			</Table>
 		{/if}
 		{#if data.canConfigure}
 			<button

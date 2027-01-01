@@ -66,7 +66,12 @@
 		formatFilter = [];
 		statusFilter = [];
 	}}
-	columns={[{ label: 'Key' }, { label: 'Format' }, { label: 'Version' }, { label: 'Updated' }]}
+	columns={[
+		{ label: 'Key', sort: (i: Item) => i.key },
+		{ label: 'Format', sort: (i: Item) => FORMATS[i.format].label },
+		{ label: 'Version', sort: (i: Item) => i.currentVersion },
+		{ label: 'Updated', sort: (i: Item) => i.updatedAt }
+	]}
 	muted={(s: Item) => s.archived}
 	archiving={{
 		can: canManage,

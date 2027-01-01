@@ -12,7 +12,10 @@
 		FilterMenu,
 		Input,
 		SearchBox,
-		Select
+		Select,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { ENVELOPE_STATUSES, SOURCES, day, envelopeTone, label } from '#lib/signing/labels.ts';
@@ -29,6 +32,15 @@
 		query = '';
 		refilter({ q: undefined, status: undefined, org: undefined });
 	}
+
+	const view = new TableView(() => data.envelopes, {
+		envelope: (e) => e.title,
+		for: (e) => e.orgName,
+		status: (e) => label(ENVELOPE_STATUSES, e.status),
+		signed: (e) => (e.signers ? e.signed / e.signers : null),
+		waitingOn: (e) => e.waitingOn.join(', '),
+		sent: (e) => e.sentAt
+	});
 </script>
 
 <PageTitle title="Signing" />
@@ -101,50 +113,45 @@
 				: 'Upload a PDF or start from a template to send it for signature.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Envelopes">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="envelopes" aria-label="Envelopes">
+			<thead>
+				<tr>
+					<Th sort="envelope">Envelope</Th>
+					<Th sort="for">For</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="signed">Signed</Th>
+					<Th sort="waitingOn">Waiting On</Th>
+					<Th sort="sent" align="right">Sent</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as e (e.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Envelope</th>
-						<th scope="col" class="px-4 py-2.5">For</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Signed</th>
-						<th scope="col" class="px-4 py-2.5">Waiting On</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Sent</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/signing/[id]', { id: e.id })}>
+								{e.title}
+							</a>
+							<span class="block text-xs text-fg-subtle">
+								{SOURCES[e.sourceKind] ?? e.sourceKind}{e.createdByName
+									? ` · ${e.createdByName}`
+									: ''}
+							</span>
+						</td>
+						<td class="text-fg-muted">{e.orgName}</td>
+						<td>
+							<Badge tone={envelopeTone(e.status)}>{label(ENVELOPE_STATUSES, e.status)}</Badge>
+						</td>
+						<td class="font-mono text-fg-muted tabular-nums">
+							{e.signed} / {e.signers}
+						</td>
+						<td class="text-fg-muted">{e.waitingOn.join(', ')}</td>
+						<td class="text-right whitespace-nowrap text-fg-muted">
+							{day(e.sentAt)}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.envelopes as e (e.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/signing/[id]', { id: e.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{e.title}
-								</a>
-								<span class="block text-xs text-fg-subtle">
-									{SOURCES[e.sourceKind] ?? e.sourceKind}{e.createdByName
-										? ` · ${e.createdByName}`
-										: ''}
-								</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{e.orgName}</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={envelopeTone(e.status)}>{label(ENVELOPE_STATUSES, e.status)}</Badge>
-							</td>
-							<td class="px-4 py-2.5 font-mono text-fg-muted tabular-nums">
-								{e.signed} / {e.signers}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{e.waitingOn.join(', ')}</td>
-							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
-								{day(e.sentAt)}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

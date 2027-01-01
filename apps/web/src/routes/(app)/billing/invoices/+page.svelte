@@ -3,13 +3,21 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Search } from '@lucide/svelte';
-	import { Badge, Button, EmptyState, Input, Select } from '@usehuxley/ui';
+	import { Badge, Button, EmptyState, Input, Select, Table, Th, TableView } from '@usehuxley/ui';
 	import { INVOICE_STATUSES, invRef, invoiceTone, money } from '#lib/billing/labels.ts';
 	import { REVIEW_STATUSES, label as labelOf, reviewTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 	const label = (s: string) => INVOICE_STATUSES.find((x) => x.value === s)?.label ?? s;
+
+	const view = new TableView(() => data.invoices, {
+		invoice: (i) => i.number,
+		client: (i) => i.orgName,
+		status: (i) => label(i.status),
+		period: (i) => i.periodStart,
+		total: (i) => Number(i.total)
+	});
 </script>
 
 <PageTitle title="Invoices · Billing" />
@@ -81,49 +89,44 @@
 			description="Run billing to draft invoices from billable work."
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Invoices">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="invoices" aria-label="Invoices">
+			<thead>
+				<tr>
+					<Th sort="invoice">Invoice</Th>
+					<Th sort="client">Client</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="period">Period</Th>
+					<Th sort="total" align="right">Total</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as i (i.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Invoice</th>
-						<th scope="col" class="px-4 py-2.5">Client</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Period</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Total</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/billing/invoices/[id]', { id: i.id })}>
+								{invRef(i.number)}
+							</a>
+							{#if i.kind === 'credit_memo'}<Badge>Credit memo</Badge>{/if}
+						</td>
+						<td class="text-fg-muted">{i.orgName}</td>
+						<td>
+							<Badge tone={invoiceTone(i.status)}>{label(i.status)}</Badge>
+							{#if i.onHold}<Badge tone="warning">On hold</Badge>{/if}
+							{#if i.status === 'draft' && i.reviewStatus !== 'not_needed'}
+								<Badge tone={reviewTone(i.reviewStatus)}>
+									{labelOf(REVIEW_STATUSES, i.reviewStatus)}
+								</Badge>
+							{/if}
+						</td>
+						<td class="text-fg-muted">
+							{i.periodStart ?? ''}{i.periodEnd ? ` to ${i.periodEnd}` : ''}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(i.total, i.currency)}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.invoices as i (i.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/billing/invoices/[id]', { id: i.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{invRef(i.number)}
-								</a>
-								{#if i.kind === 'credit_memo'}<Badge>Credit memo</Badge>{/if}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{i.orgName}</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={invoiceTone(i.status)}>{label(i.status)}</Badge>
-								{#if i.onHold}<Badge tone="warning">On hold</Badge>{/if}
-								{#if i.status === 'draft' && i.reviewStatus !== 'not_needed'}
-									<Badge tone={reviewTone(i.reviewStatus)}>
-										{labelOf(REVIEW_STATUSES, i.reviewStatus)}
-									</Badge>
-								{/if}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{i.periodStart ?? ''}{i.periodEnd ? ` to ${i.periodEnd}` : ''}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(i.total, i.currency)}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>

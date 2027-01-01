@@ -16,7 +16,10 @@
 		SearchBox,
 		Select,
 		toast,
-		CurrencySelect
+		CurrencySelect,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import type { components } from '@usehuxley/api-client';
@@ -214,6 +217,15 @@
 				toast.push({ title: failure?.message ?? 'Something went wrong.', tone: 'danger' });
 			}
 		};
+
+	const view = new TableView(() => shown, {
+		name: (p) => p.name,
+		sku: (p) => p.sku,
+		kind: (p) => p.kind,
+		cost: (p) => (p.cost == null ? null : Number(p.cost)),
+		price: (p) => Number(p.price ?? p.componentsPrice ?? NaN),
+		billing: (p) => billingLabel(p.billing)
+	});
 </script>
 
 <PageTitle title="Catalog" />
@@ -288,71 +300,65 @@
 				{#snippet icon()}<Package size={20} />{/snippet}
 			</EmptyState>
 		{:else}
-			<div class="overflow-x-auto">
-				<table class="w-full text-sm" aria-label="Products">
-					<thead class="text-left text-fg-muted">
+			<Table {view} noun="products" card={false} aria-label="Products">
+				<thead>
+					<tr>
+						<Th sort="name">Name</Th>
+						<Th sort="sku">SKU</Th>
+						<Th sort="kind">Kind</Th>
+						{#if seesCosts}<Th sort="cost" align="right">Cost</Th>{/if}
+						<Th sort="price" align="right">Price</Th>
+						<Th sort="billing">Billing</Th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-border">
+					{#each view.shown as p (p.id)}
 						<tr>
-							<th class="py-2 pr-3 font-medium">Name</th>
-							<th class="py-2 pr-3 font-medium">SKU</th>
-							<th class="py-2 pr-3 font-medium">Kind</th>
-							{#if seesCosts}<th class="py-2 pr-3 text-right font-medium">Cost</th>{/if}
-							<th class="py-2 pr-3 text-right font-medium">Price</th>
-							<th class="py-2 font-medium">Billing</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-border">
-						{#each shown as p (p.id)}
-							<tr>
-								<td class="py-2 pr-3">
-									{#if canManage}
-										<button
-											type="button"
-											class="text-left font-medium text-fg hover:underline"
-											onclick={() => edit(p)}
-										>
-											{p.name}
-										</button>
-									{:else}
-										<span class="font-medium text-fg">{p.name}</span>
-									{/if}
-									{#if !p.active}<Badge tone="neutral">Retired</Badge>{/if}
-									<p class="text-xs text-fg-muted">
-										{[p.vendorName, p.category, manyOrgs ? orgName.get(p.orgId) : null]
-											.filter(Boolean)
-											.join(' · ')}
-									</p>
-									{#if p.unmatchedVendor && !p.vendorId}
-										<p class="flex items-center gap-1 text-xs text-warning">
-											<TriangleAlert size={12} /> Unmatched vendor: {p.unmatchedVendor}
-										</p>
-									{/if}
-									{#if p.kind === 'bundle' && p.components.length > 0}
-										<p class="text-xs text-fg-muted">
-											{p.components.map((c) => `${c.quantity} × ${c.name}`).join(', ')}
-										</p>
-									{/if}
-								</td>
-								<td class="py-2 pr-3 font-mono text-xs">{p.sku}</td>
-								<td class="py-2 pr-3 capitalize">{p.kind}</td>
-								{#if seesCosts}
-									<td class="py-2 pr-3 text-right tabular-nums">{money(p.cost, p.currency)}</td>
+							<td>
+								{#if canManage}
+									<button data-row-link type="button" onclick={() => edit(p)}>
+										{p.name}
+									</button>
+								{:else}
+									<span class="font-medium text-fg">{p.name}</span>
 								{/if}
-								<td class="py-2 pr-3 text-right tabular-nums">
-									{#if p.price}
-										{money(p.price, p.currency)}
-									{:else if p.componentsPrice}
-										<span title="Its components’ prices added up">
-											{money(p.componentsPrice, p.currency)}
-										</span>
-									{:else}—{/if}
-									<span class="text-xs text-fg-muted">/ {p.unit}</span>
-								</td>
-								<td class="py-2">{billingLabel(p.billing)}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+								{#if !p.active}<Badge tone="neutral">Retired</Badge>{/if}
+								<p class="text-xs text-fg-muted">
+									{[p.vendorName, p.category, manyOrgs ? orgName.get(p.orgId) : null]
+										.filter(Boolean)
+										.join(' · ')}
+								</p>
+								{#if p.unmatchedVendor && !p.vendorId}
+									<p class="flex items-center gap-1 text-xs text-warning">
+										<TriangleAlert size={12} /> Unmatched vendor: {p.unmatchedVendor}
+									</p>
+								{/if}
+								{#if p.kind === 'bundle' && p.components.length > 0}
+									<p class="text-xs text-fg-muted">
+										{p.components.map((c) => `${c.quantity} × ${c.name}`).join(', ')}
+									</p>
+								{/if}
+							</td>
+							<td class="font-mono text-xs">{p.sku}</td>
+							<td class="capitalize">{p.kind}</td>
+							{#if seesCosts}
+								<td class="text-right tabular-nums">{money(p.cost, p.currency)}</td>
+							{/if}
+							<td class="text-right tabular-nums">
+								{#if p.price}
+									{money(p.price, p.currency)}
+								{:else if p.componentsPrice}
+									<span title="Its components’ prices added up">
+										{money(p.componentsPrice, p.currency)}
+									</span>
+								{:else}—{/if}
+								<span class="text-xs text-fg-muted">/ {p.unit}</span>
+							</td>
+							<td>{billingLabel(p.billing)}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</Table>
 		{/if}
 	</Card>
 </div>

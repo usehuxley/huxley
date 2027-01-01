@@ -89,9 +89,9 @@
 		statusFilter = [];
 	}}
 	columns={[
-		{ label: 'Version' },
+		{ label: 'Version', sort: (i: Item) => i.currentVersion },
 		{ label: 'Shown in', title: 'Besides the Forms page' },
-		{ label: 'Updated' },
+		{ label: 'Updated', sort: (i: Item) => i.updatedAt },
 		...(canManage ? [{ label: '', align: 'right' as const }] : [])
 	]}
 	muted={(f: Item) => f.archived}

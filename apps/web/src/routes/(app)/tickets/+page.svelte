@@ -6,7 +6,18 @@
 	import { page } from '$app/state';
 	import { act, enhance } from '#lib/enhance.ts';
 	import { Bookmark, Plus, Search, Sparkles, Users } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		toast,
+		Table,
+		Th
+	} from '@usehuxley/ui';
 	import { VIEWS, ago, categoryTone, priorityOf } from '#lib/tickets/labels.ts';
 	import { missed } from '#lib/tickets/sla.ts';
 	import SlaBar from '#lib/tickets/SlaBar.svelte';
@@ -339,112 +350,108 @@
 					: 'Tickets in this view will show up here.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Tickets">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
-					<tr>
+		<Table aria-label="Tickets">
+			<thead>
+				<tr>
+					{#if canWrite}
+						<Th class="w-10">
+							<input
+								type="checkbox"
+								aria-label="Select all"
+								checked={allSelected}
+								onchange={(e) =>
+									(selected = e.currentTarget.checked ? data.tickets.map((t) => t.id) : [])}
+							/>
+						</Th>
+					{/if}
+					<Th>Ticket</Th>
+					<Th>Client</Th>
+					{#if projectColumn}
+						<Th>Project</Th>
+					{/if}
+					<Th>Status</Th>
+					<Th>Priority</Th>
+					<Th>Assignee</Th>
+					<Th>SLA</Th>
+					<Th align="right">Updated</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each data.tickets as ticket (ticket.id)}
+					{@const priority = priorityOf(ticket.priority)}
+					<tr
+						class="border-b border-border last:border-0 {selected.includes(ticket.id)
+							? 'bg-accent-soft'
+							: 'hover:bg-surface-sunken'}"
+					>
 						{#if canWrite}
-							<th scope="col" class="w-10 py-2.5 pl-4">
+							<td>
 								<input
 									type="checkbox"
-									aria-label="Select all"
-									checked={allSelected}
-									onchange={(e) =>
-										(selected = e.currentTarget.checked ? data.tickets.map((t) => t.id) : [])}
+									form="bulk"
+									name="ids"
+									value={ticket.id}
+									aria-label={`Select ${ticket.reference}`}
+									bind:group={selected}
 								/>
-							</th>
+							</td>
 						{/if}
-						<th scope="col" class="px-4 py-2.5 font-medium">Ticket</th>
-						<th scope="col" class="px-4 py-2.5 font-medium">Client</th>
+						<td class="max-w-md">
+							<a
+								data-row-link
+								class="block truncate"
+								href={resolve('/(app)/tickets/[id]', { id: ticket.id })}
+							>
+								{ticket.title}
+							</a>
+							<span class="text-xs text-fg-muted tabular-nums">
+								{ticket.reference} · {ticket.typeName}{ticket.queueName
+									? ` · ${ticket.queueName}`
+									: ''}
+							</span>
+						</td>
+						<td class="text-fg-muted">{ticket.orgName}</td>
 						{#if projectColumn}
-							<th scope="col" class="px-4 py-2.5 font-medium">Project</th>
+							<td class="max-w-48 text-fg-muted">
+								{#if ticket.projectId && ticket.projectName}
+									<a
+										class="block truncate hover:text-accent"
+										href={resolve('/(app)/projects/[id]', { id: ticket.projectId })}
+									>
+										{ticket.projectName}
+									</a>
+								{/if}
+							</td>
 						{/if}
-						<th scope="col" class="px-4 py-2.5 font-medium">Status</th>
-						<th scope="col" class="px-4 py-2.5 font-medium">Priority</th>
-						<th scope="col" class="px-4 py-2.5 font-medium">Assignee</th>
-						<th scope="col" class="px-4 py-2.5 font-medium">SLA</th>
-						<th scope="col" class="px-4 py-2.5 text-right font-medium">Updated</th>
+						<td>
+							<span class="flex flex-wrap gap-1">
+								<Badge tone={categoryTone(ticket.statusCategory)}>{ticket.statusName}</Badge>
+								{#if missed(ticket)}<Badge tone="danger">SLA missed</Badge>{/if}
+							</span>
+						</td>
+						<td>
+							<Badge tone={priority.tone}>{priority.short}</Badge>
+						</td>
+						<td class="text-fg-muted">
+							{ticket.assigneeUserName ?? ticket.assigneeTeamName ?? 'Unassigned'}
+						</td>
+						<td>
+							<SlaBar
+								createdAt={ticket.createdAt}
+								dueAt={ticket.resolutionMet == null ? ticket.resolutionDueAt : null}
+								paused={ticket.slaPaused}
+								{now}
+							/>
+						</td>
+						<td class="text-right whitespace-nowrap text-fg-muted">
+							<time datetime={ticket.updatedAt} title={new Date(ticket.updatedAt).toLocaleString()}>
+								{ago(ticket.updatedAt)}
+							</time>
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.tickets as ticket (ticket.id)}
-						{@const priority = priorityOf(ticket.priority)}
-						<tr
-							class="border-b border-border last:border-0 {selected.includes(ticket.id)
-								? 'bg-accent-soft'
-								: 'hover:bg-surface-sunken'}"
-						>
-							{#if canWrite}
-								<td class="py-2.5 pl-4">
-									<input
-										type="checkbox"
-										form="bulk"
-										name="ids"
-										value={ticket.id}
-										aria-label={`Select ${ticket.reference}`}
-										bind:group={selected}
-									/>
-								</td>
-							{/if}
-							<td class="max-w-md px-4 py-2.5">
-								<a
-									class="block truncate font-medium text-fg hover:text-accent"
-									href={resolve('/(app)/tickets/[id]', { id: ticket.id })}
-								>
-									{ticket.title}
-								</a>
-								<span class="text-xs text-fg-muted tabular-nums">
-									{ticket.reference} · {ticket.typeName}{ticket.queueName
-										? ` · ${ticket.queueName}`
-										: ''}
-								</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{ticket.orgName}</td>
-							{#if projectColumn}
-								<td class="max-w-48 px-4 py-2.5 text-fg-muted">
-									{#if ticket.projectId && ticket.projectName}
-										<a
-											class="block truncate hover:text-accent"
-											href={resolve('/(app)/projects/[id]', { id: ticket.projectId })}
-										>
-											{ticket.projectName}
-										</a>
-									{/if}
-								</td>
-							{/if}
-							<td class="px-4 py-2.5">
-								<span class="flex flex-wrap gap-1">
-									<Badge tone={categoryTone(ticket.statusCategory)}>{ticket.statusName}</Badge>
-									{#if missed(ticket)}<Badge tone="danger">SLA missed</Badge>{/if}
-								</span>
-							</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={priority.tone}>{priority.short}</Badge>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{ticket.assigneeUserName ?? ticket.assigneeTeamName ?? 'Unassigned'}
-							</td>
-							<td class="px-4 py-2.5">
-								<SlaBar
-									createdAt={ticket.createdAt}
-									dueAt={ticket.resolutionMet == null ? ticket.resolutionDueAt : null}
-									paused={ticket.slaPaused}
-									{now}
-								/>
-							</td>
-							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
-								<time
-									datetime={ticket.updatedAt}
-									title={new Date(ticket.updatedAt).toLocaleString()}
-								>
-									{ago(ticket.updatedAt)}
-								</time>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 		{#if data.pages > 1}
 			<nav aria-label="Pages" class="flex items-center justify-between text-sm text-fg-muted">
 				<span>

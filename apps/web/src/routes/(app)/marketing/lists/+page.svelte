@@ -3,7 +3,18 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -11,6 +22,13 @@
 	let errors = $derived(form?.errors ?? {});
 	$effect(() => {
 		if (form?.message) adding = true;
+	});
+
+	const view = new TableView(() => data.lists, {
+		list: (l) => l.name,
+		kind: (l) => l.kind,
+		contacts: (l) => l.size,
+		organization: (l) => l.orgName
 	});
 </script>
 
@@ -42,42 +60,37 @@
 			description="Make a static list of contacts, or a dynamic one, such as every prospect’s IT manager."
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Lists">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="lists" aria-label="Lists">
+			<thead>
+				<tr>
+					<Th sort="list">List</Th>
+					<Th sort="kind">Kind</Th>
+					<Th sort="contacts" align="right">Contacts</Th>
+					<Th sort="organization">Organization</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as l (l.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">List</th>
-						<th scope="col" class="px-4 py-2.5">Kind</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Contacts</th>
-						<th scope="col" class="px-4 py-2.5">Organization</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/marketing/lists/[id]', { id: l.id })}>
+								{l.name}
+							</a>
+							{#if l.description}
+								<span class="block text-xs text-fg-subtle">{l.description}</span>
+							{/if}
+						</td>
+						<td>
+							<Badge tone={l.kind === 'dynamic' ? 'info' : 'neutral'}>
+								{l.kind === 'dynamic' ? 'Dynamic' : 'Static'}
+							</Badge>
+						</td>
+						<td class="text-right tabular-nums">{l.size ?? '—'}</td>
+						<td class="text-fg-muted">{l.orgName}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.lists as l (l.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/marketing/lists/[id]', { id: l.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{l.name}
-								</a>
-								{#if l.description}
-									<span class="block text-xs text-fg-subtle">{l.description}</span>
-								{/if}
-							</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={l.kind === 'dynamic' ? 'info' : 'neutral'}>
-									{l.kind === 'dynamic' ? 'Dynamic' : 'Static'}
-								</Badge>
-							</td>
-							<td class="px-4 py-2.5 text-right tabular-nums">{l.size ?? '—'}</td>
-							<td class="px-4 py-2.5 text-fg-muted">{l.orgName}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

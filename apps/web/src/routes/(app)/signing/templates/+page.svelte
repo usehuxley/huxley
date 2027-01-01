@@ -3,7 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
-	import { Button, Dialog, EmptyState, Input, Select } from '@usehuxley/ui';
+	import { Button, Dialog, EmptyState, Input, Select, Table, Th, TableView } from '@usehuxley/ui';
 	import { day } from '#lib/signing/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -12,6 +12,13 @@
 	let busy = $state(false);
 	// svelte-ignore state_referenced_locally
 	let orgId = $state(data.orgs[0]?.value ?? '');
+
+	const view = new TableView(() => data.templates, {
+		template: (t) => t.name,
+		roles: (t) => t.roles.length,
+		owner: (t) => t.orgName,
+		updated: (t) => t.updatedAt
+	});
 </script>
 
 <PageTitle title="Templates · Signing" />
@@ -42,36 +49,31 @@
 			description="Upload a PDF as a template, or save a sent envelope as one."
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Templates">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="templates" aria-label="Templates">
+			<thead>
+				<tr>
+					<Th sort="template">Template</Th>
+					<Th sort="roles">Roles</Th>
+					<Th sort="owner">Owner</Th>
+					<Th sort="updated" align="right">Updated</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as t (t.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Template</th>
-						<th scope="col" class="px-4 py-2.5">Roles</th>
-						<th scope="col" class="px-4 py-2.5">Owner</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Updated</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/signing/templates/[id]', { id: t.id })}>
+								{t.name}
+							</a>
+							<span class="block text-xs text-fg-subtle">{t.documentName}</span>
+						</td>
+						<td class="text-fg-muted">{t.roles.map((r) => r.name).join(', ')}</td>
+						<td class="text-fg-muted">{t.orgName}</td>
+						<td class="text-right text-fg-muted">{day(t.updatedAt)}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.templates as t (t.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/signing/templates/[id]', { id: t.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{t.name}
-								</a>
-								<span class="block text-xs text-fg-subtle">{t.documentName}</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{t.roles.map((r) => r.name).join(', ')}</td>
-							<td class="px-4 py-2.5 text-fg-muted">{t.orgName}</td>
-							<td class="px-4 py-2.5 text-right text-fg-muted">{day(t.updatedAt)}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

@@ -12,7 +12,10 @@
 		Input,
 		Select,
 		toast,
-		type FilterOption
+		type FilterOption,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import {
 		ArrowDown,
@@ -217,6 +220,12 @@
 		locked: 'Locked',
 		unset: 'Not set'
 	};
+
+	const view = new TableView(() => shown, {
+		variable: (r) => `${r.namespace}.${r.key}`,
+		type: (r) => r.kind,
+		usedBy: (r) => r.usedBy.length
+	});
 </script>
 
 <PageTitle title="Variables" />
@@ -556,75 +565,61 @@
 			</p>
 		{/if}
 	{:else}
-		<div class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full min-w-[1000px] border-collapse text-sm" aria-label="Variables">
-				<thead>
-					<tr>
-						{#each ['Variable', 'Type', `Value${top ? '' : ` for ${data.org.name}`}`, 'Where it’s set', 'Used by'] as h (h)}
-							<th
-								class="border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-							>
-								{h}
-							</th>
-						{/each}
-					</tr>
-				</thead>
-				<tbody>
-					{#each shown as r (r.key)}
-						<tr
-							class="group cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken"
-							onclick={() => show(r.key)}
-						>
-							<td class="h-[60px] px-2.5 py-1.5">
-								<div class="flex items-center gap-1.5">
-									<button
-										type="button"
-										class="font-mono text-[13px] font-semibold text-fg hover:underline"
-										onclick={(e) => {
-											e.stopPropagation();
-											show(r.key);
-										}}
-									>
-										<span class="font-medium text-fg-subtle">{r.namespace}.</span>{r.key}
-									</button>
-									<button
-										type="button"
-										class="grid size-6 place-items-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-sunken hover:text-fg focus-visible:opacity-100"
-										title="Copy {`{{ ${reference(r)} }}`}"
-										aria-label="Copy the reference to {r.key}"
-										onclick={(e) => {
-											e.stopPropagation();
-											void copy(r);
-										}}
-									>
-										<Copy size={14} />
-									</button>
+		<Table {view} noun="variables" class="min-w-[1000px]" aria-label="Variables">
+			<thead>
+				<tr>
+					<Th sort="variable">Variable</Th><Th sort="type">Type</Th><Th>
+						Value{top ? '' : ` for ${data.org.name}`}
+					</Th><Th>Where it’s set</Th><Th sort="usedBy">Used by</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as r (r.key)}
+					<tr class="group">
+						<td class="h-[60px]">
+							<div class="flex items-center gap-1.5">
+								<button
+									data-row-link
+									type="button"
+									class="font-mono text-[13px]"
+									onclick={() => show(r.key)}
+								>
+									<span class="font-medium text-fg-subtle">{r.namespace}.</span>{r.key}
+								</button>
+								<button
+									type="button"
+									class="grid size-6 place-items-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-sunken hover:text-fg focus-visible:opacity-100"
+									title="Copy {`{{ ${reference(r)} }}`}"
+									aria-label="Copy the reference to {r.key}"
+									onclick={() => void copy(r)}
+								>
+									<Copy size={14} />
+								</button>
+							</div>
+							{#if r.description}
+								<div class="mt-0.5 max-w-[380px] text-[12.5px] text-fg-subtle">
+									{r.description}
 								</div>
-								{#if r.description}
-									<div class="mt-0.5 max-w-[380px] text-[12.5px] text-fg-subtle">
-										{r.description}
-									</div>
-								{/if}
-							</td>
-							<td class="px-2.5 whitespace-nowrap">{@render kindTag(r.kind)}</td>
-							<td class="px-2.5 whitespace-nowrap">{@render value(r)}</td>
-							<td class="px-2.5 whitespace-nowrap">{@render source(r)}</td>
-							<td
-								class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted"
-								title={r.usedBy.map((w) => w.name).join(', ')}
-							>
-								{#if r.usedBy.length}
-									{r.usedBy.length}
-									{r.usedBy.length === 1 ? 'workflow' : 'workflows'}
-								{:else}
-									<span class="text-fg-subtle">Unused</span>
-								{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+							{/if}
+						</td>
+						<td class="whitespace-nowrap">{@render kindTag(r.kind)}</td>
+						<td class="whitespace-nowrap">{@render value(r)}</td>
+						<td class="whitespace-nowrap">{@render source(r)}</td>
+						<td
+							class="text-[13px] whitespace-nowrap text-fg-muted"
+							title={r.usedBy.map((w) => w.name).join(', ')}
+						>
+							{#if r.usedBy.length}
+								{r.usedBy.length}
+								{r.usedBy.length === 1 ? 'workflow' : 'workflows'}
+							{:else}
+								<span class="text-fg-subtle">Unused</span>
+							{/if}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

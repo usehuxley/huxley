@@ -16,7 +16,10 @@
 		Input,
 		Select,
 		Tabs,
-		toast
+		toast,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { label, money, oppRef } from '#lib/sales/labels.ts';
 	import {
@@ -195,6 +198,13 @@
 		{ value: 'categories', label: 'Categories' },
 		...(data.canConfigure ? [{ value: 'settings', label: 'Settings' }] : [])
 	]);
+
+	const itemView = new TableView(() => data.items, {
+		item: (i) => i.display.name,
+		category: (i) => categoryName(i.categoryId),
+		estimate: (i) => (i.display.price == null ? null : Number(i.display.price)),
+		shownTo: (i) => i.orgIds.length
+	});
 </script>
 
 <PageTitle title="Storefront · Sales" />
@@ -308,76 +318,70 @@
 							{#snippet icon()}<Store size={20} />{/snippet}
 						</EmptyState>
 					{:else}
-						<div class="overflow-x-auto">
-							<table class="w-full text-sm" aria-label="Storefront items">
-								<thead class="text-left text-fg-muted">
+						<Table view={itemView} noun="items" card={false} aria-label="Storefront items">
+							<thead>
+								<tr>
+									<Th sort="item">Item</Th>
+									<Th sort="category">Category</Th>
+									<Th sort="estimate" align="right">Estimate</Th>
+									<Th sort="shownTo">Shown To</Th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-border">
+								{#each itemView.shown as i (i.id)}
 									<tr>
-										<th class="py-2 pr-3 font-medium">Item</th>
-										<th class="py-2 pr-3 font-medium">Category</th>
-										<th class="py-2 pr-3 text-right font-medium">Estimate</th>
-										<th class="py-2 font-medium">Shown To</th>
-									</tr>
-								</thead>
-								<tbody class="divide-y divide-border">
-									{#each data.items as i (i.id)}
-										<tr>
-											<td class="py-2 pr-3">
-												<div class="flex items-center gap-3">
-													{#if i.hasImage && i.imageScan !== 'infected'}
-														<img
-															src="/sales/storefront/items/{i.id}/image?v={i.version}"
-															alt=""
-															class="h-9 w-9 rounded object-cover"
-														/>
-													{/if}
-													<div>
-														{#if data.canConfigure}
-															<button
-																type="button"
-																class="text-left font-medium text-fg hover:underline"
-																onclick={() => editItem(i)}
-															>
-																{i.display.name}
-															</button>
-														{:else}
-															<span class="font-medium text-fg">{i.display.name}</span>
-														{/if}
-														{#if !i.active}<Badge tone="neutral">Off</Badge>{/if}
-														{#if i.product && !i.product.active}
-															<Badge tone="warning">Product retired</Badge>
-														{/if}
-														<p class="text-xs text-fg-muted">
-															{i.product ? `Catalog: ${i.product.sku}` : 'Generic item'}
-														</p>
-													</div>
-												</div>
-											</td>
-											<td class="py-2 pr-3">{categoryName(i.categoryId)}</td>
-											<td class="py-2 pr-3 text-right tabular-nums">
-												{#if i.display.price}
-													{i.display.priceMax
-														? `${money(i.display.price, i.display.currency)} – ${money(i.display.priceMax, i.display.currency)}`
-														: money(i.display.price, i.display.currency)}
-													<span class="text-xs text-fg-muted">
-														/ {i.display.unit} · {label(BILLING, i.display.billing)}
-													</span>
-													{#if !i.display.priceShown}
-														<p class="text-xs text-fg-muted">Hidden from clients</p>
-													{/if}
-												{:else}
-													<span class="text-fg-muted">On request</span>
+										<td>
+											<div class="flex items-center gap-3">
+												{#if i.hasImage && i.imageScan !== 'infected'}
+													<img
+														src="/sales/storefront/items/{i.id}/image?v={i.version}"
+														alt=""
+														class="h-9 w-9 rounded object-cover"
+													/>
 												{/if}
-											</td>
-											<td class="py-2">
-												{i.orgIds.length === 0
-													? 'Every client'
-													: i.orgIds.map((o) => clientName.get(o) ?? 'A client').join(', ')}
-											</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
+												<div>
+													{#if data.canConfigure}
+														<button data-row-link type="button" onclick={() => editItem(i)}>
+															{i.display.name}
+														</button>
+													{:else}
+														<span class="font-medium text-fg">{i.display.name}</span>
+													{/if}
+													{#if !i.active}<Badge tone="neutral">Off</Badge>{/if}
+													{#if i.product && !i.product.active}
+														<Badge tone="warning">Product retired</Badge>
+													{/if}
+													<p class="text-xs text-fg-muted">
+														{i.product ? `Catalog: ${i.product.sku}` : 'Generic item'}
+													</p>
+												</div>
+											</div>
+										</td>
+										<td>{categoryName(i.categoryId)}</td>
+										<td class="text-right tabular-nums">
+											{#if i.display.price}
+												{i.display.priceMax
+													? `${money(i.display.price, i.display.currency)} – ${money(i.display.priceMax, i.display.currency)}`
+													: money(i.display.price, i.display.currency)}
+												<span class="text-xs text-fg-muted">
+													/ {i.display.unit} · {label(BILLING, i.display.billing)}
+												</span>
+												{#if !i.display.priceShown}
+													<p class="text-xs text-fg-muted">Hidden from clients</p>
+												{/if}
+											{:else}
+												<span class="text-fg-muted">On request</span>
+											{/if}
+										</td>
+										<td>
+											{i.orgIds.length === 0
+												? 'Every client'
+												: i.orgIds.map((o) => clientName.get(o) ?? 'A client').join(', ')}
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</Table>
 					{/if}
 				</Card>
 			{:else if value === 'categories'}

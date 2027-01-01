@@ -6,7 +6,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { Search, VenetianMask } from '@lucide/svelte';
-	import { Badge, Button, Card, Input, toast } from '@usehuxley/ui';
+	import { Badge, Button, Card, Input, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -34,6 +34,14 @@
 				tone: result.type === 'success' ? 'success' : 'danger'
 			});
 		};
+
+	const view = new TableView(() => data.active?.items ?? [], {
+		who: (imp) => imp.adminName,
+		viewingAs: (imp) => imp.targetName,
+		reason: (imp) => imp.reason,
+		started: (imp) => imp.startedAt,
+		ends: (imp) => imp.expiresAt
+	});
 </script>
 
 <PageTitle title="Impersonation · Settings" />
@@ -102,59 +110,57 @@
 		{#if data.active.items.length === 0}
 			<p class="text-sm text-fg-muted">None right now.</p>
 		{:else}
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm">
-					<thead class="border-b border-border text-xs tracking-wide text-fg-muted uppercase">
-						<tr>
-							<th scope="col" class="py-2 pr-4 font-medium">Who</th>
-							<th scope="col" class="py-2 pr-4 font-medium">Viewing As</th>
-							<th scope="col" class="py-2 pr-4 font-medium">Reason</th>
-							<th scope="col" class="py-2 pr-4 font-medium">Started</th>
-							<th scope="col" class="py-2 pr-4 font-medium">Ends</th>
-							<th scope="col" class="py-2 font-medium"><span class="sr-only">Actions</span></th>
+			<Table {view} noun="impersonations" card={false}>
+				<thead>
+					<tr>
+						<Th sort="who">Who</Th>
+						<Th sort="viewingAs">Viewing As</Th>
+						<Th sort="reason">Reason</Th>
+						<Th sort="started">Started</Th>
+						<Th sort="ends">Ends</Th>
+						<Th><span class="sr-only">Actions</span></Th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each view.shown as imp (imp.id)}
+						<tr class="align-top">
+							<td class="text-fg">
+								{imp.adminId === data.user.id ? 'You' : imp.adminName}
+							</td>
+							<td>
+								<span class="text-fg">{imp.targetName ?? 'Someone deleted'}</span>
+								{#if imp.targetType === 'portal_account'}
+									<span class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+										<Badge tone="info">Portal</Badge>
+										{imp.orgName ?? ''}{imp.portalOpened ? '' : ' · link not opened yet'}
+									</span>
+								{/if}
+							</td>
+							<td class="max-w-xs break-words text-fg-muted">{imp.reason}</td>
+							<td class="whitespace-nowrap text-fg-muted">
+								{timeFormat.format(new Date(imp.startedAt))}
+							</td>
+							<td class="whitespace-nowrap text-fg-muted">
+								{timeFormat.format(new Date(imp.expiresAt))}
+							</td>
+							<td class="text-right whitespace-nowrap">
+								<a
+									class="mr-2 text-xs text-accent hover:underline"
+									href="{resolve('/(app)/settings/audit')}?impersonationId={imp.id}"
+								>
+									Audit Log
+								</a>
+								<form method="POST" action="?/end" use:enhance={ended} class="inline">
+									<input type="hidden" name="id" value={imp.id} />
+									<Button type="submit" size="sm" variant="danger">
+										{imp.adminId === data.user.id ? 'End' : 'Force End'}
+									</Button>
+								</form>
+							</td>
 						</tr>
-					</thead>
-					<tbody>
-						{#each data.active.items as imp (imp.id)}
-							<tr class="border-b border-border align-top last:border-0">
-								<td class="py-2 pr-4 text-fg">
-									{imp.adminId === data.user.id ? 'You' : imp.adminName}
-								</td>
-								<td class="py-2 pr-4">
-									<span class="text-fg">{imp.targetName ?? 'Someone deleted'}</span>
-									{#if imp.targetType === 'portal_account'}
-										<span class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-fg-muted">
-											<Badge tone="info">Portal</Badge>
-											{imp.orgName ?? ''}{imp.portalOpened ? '' : ' · link not opened yet'}
-										</span>
-									{/if}
-								</td>
-								<td class="max-w-xs py-2 pr-4 break-words text-fg-muted">{imp.reason}</td>
-								<td class="py-2 pr-4 whitespace-nowrap text-fg-muted">
-									{timeFormat.format(new Date(imp.startedAt))}
-								</td>
-								<td class="py-2 pr-4 whitespace-nowrap text-fg-muted">
-									{timeFormat.format(new Date(imp.expiresAt))}
-								</td>
-								<td class="py-2 text-right whitespace-nowrap">
-									<a
-										class="mr-2 text-xs text-accent hover:underline"
-										href="{resolve('/(app)/settings/audit')}?impersonationId={imp.id}"
-									>
-										Audit Log
-									</a>
-									<form method="POST" action="?/end" use:enhance={ended} class="inline">
-										<input type="hidden" name="id" value={imp.id} />
-										<Button type="submit" size="sm" variant="danger">
-											{imp.adminId === data.user.id ? 'End' : 'Force End'}
-										</Button>
-									</form>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+					{/each}
+				</tbody>
+			</Table>
 		{/if}
 	</Card>
 

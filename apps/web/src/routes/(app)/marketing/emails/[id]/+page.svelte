@@ -3,7 +3,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, Field, Input } from '@usehuxley/ui';
+	import { Badge, Button, Card, Field, Input, Table, Th, TableView } from '@usehuxley/ui';
 	import {
 		EMAIL_STATUSES,
 		MEMBER_STATUSES,
@@ -40,6 +40,14 @@
 	const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : '—');
 	const textarea =
 		'w-full rounded-control border border-border-strong bg-surface px-3 py-2 font-mono text-sm text-fg';
+
+	const recipientView = new TableView(() => data.recipients, {
+		contact: (r) => r.name,
+		company: (r) => r.orgName,
+		status: (r) => label(SEND_STATUSES, r.status),
+		opened: (r) => r.openedAt,
+		clicked: (r) => r.clickedAt
+	});
 </script>
 
 <PageTitle title={`${e.subject} · Marketing`} />
@@ -141,52 +149,47 @@
 					{#if data.recipients.length === 0}
 						<p class="text-sm text-fg-muted">Worked out when it starts sending.</p>
 					{:else}
-						<div class="overflow-x-auto">
-							<table class="w-full text-left text-sm" aria-label="Recipients">
-								<thead class="border-b border-border text-xs text-fg-subtle uppercase">
+						<Table view={recipientView} noun="recipients" card={false} aria-label="Recipients">
+							<thead>
+								<tr>
+									<Th sort="contact">Contact</Th>
+									<Th sort="company">Company</Th>
+									<Th sort="status">Status</Th>
+									<Th sort="opened">Opened</Th>
+									<Th sort="clicked">Clicked</Th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each recipientView.shown as r (r.contactId)}
 									<tr>
-										<th scope="col" class="px-3 py-2">Contact</th>
-										<th scope="col" class="px-3 py-2">Company</th>
-										<th scope="col" class="px-3 py-2">Status</th>
-										<th scope="col" class="px-3 py-2">Opened</th>
-										<th scope="col" class="px-3 py-2">Clicked</th>
+										<td>
+											<a data-row-link href={resolve('/(app)/contacts/[id]', { id: r.contactId })}>
+												{r.name}
+											</a>
+											{#if r.address}<span class="block text-xs text-fg-subtle">
+													{r.address}
+												</span>{/if}
+										</td>
+										<td class="text-fg-muted">{r.orgName}</td>
+										<td>
+											{label(SEND_STATUSES, r.status)}
+											{#if r.skipReason}
+												<span class="block text-xs text-fg-subtle">
+													{label(SKIP_REASONS, r.skipReason)}
+												</span>
+											{/if}
+											{#if r.error}
+												<span class="block text-xs text-danger">{r.error}</span>
+											{/if}
+										</td>
+										<td class="text-fg-muted">{r.openedAt ? when(r.openedAt) : ''}</td>
+										<td class="text-fg-muted">
+											{r.clickedAt ? when(r.clickedAt) : ''}
+										</td>
 									</tr>
-								</thead>
-								<tbody>
-									{#each data.recipients as r (r.contactId)}
-										<tr class="border-b border-border last:border-0">
-											<td class="px-3 py-2">
-												<a
-													href={resolve('/(app)/contacts/[id]', { id: r.contactId })}
-													class="font-semibold text-fg hover:text-accent"
-												>
-													{r.name}
-												</a>
-												{#if r.address}<span class="block text-xs text-fg-subtle">
-														{r.address}
-													</span>{/if}
-											</td>
-											<td class="px-3 py-2 text-fg-muted">{r.orgName}</td>
-											<td class="px-3 py-2">
-												{label(SEND_STATUSES, r.status)}
-												{#if r.skipReason}
-													<span class="block text-xs text-fg-subtle">
-														{label(SKIP_REASONS, r.skipReason)}
-													</span>
-												{/if}
-												{#if r.error}
-													<span class="block text-xs text-danger">{r.error}</span>
-												{/if}
-											</td>
-											<td class="px-3 py-2 text-fg-muted">{r.openedAt ? when(r.openedAt) : ''}</td>
-											<td class="px-3 py-2 text-fg-muted">
-												{r.clickedAt ? when(r.clickedAt) : ''}
-											</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
+								{/each}
+							</tbody>
+						</Table>
 					{/if}
 				</Card>
 			{/if}

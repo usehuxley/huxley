@@ -4,7 +4,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { RefreshCw } from '@lucide/svelte';
-	import { Badge, Button, Card, EmptyState, toast } from '@usehuxley/ui';
+	import { Badge, Button, Card, EmptyState, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import { invRef, money } from '#lib/billing/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -72,6 +72,13 @@
 			await update({ reset: false });
 		};
 	const select = 'h-8 w-full rounded-control border border-border bg-surface px-2 text-sm text-fg';
+
+	const receivableView = new TableView(() => data.receivables, {
+		client: (r) => r.orgName,
+		owed: (r) => Number(r.balance),
+		overdue: (r) => Number(r.overdue),
+		oldestOverdue: (r) => r.oldestDue
+	});
 </script>
 
 <PageTitle title="Accounting · Billing" />
@@ -129,23 +136,23 @@
 			title="Receivables"
 			description="What clients owe, from the accounting system's status of their synced invoices."
 		>
-			<table class="w-full text-left text-sm" aria-label="Receivables">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+			<Table view={receivableView} noun="clients" card={false} aria-label="Receivables">
+				<thead>
 					<tr>
-						<th scope="col" class="px-2 py-2">Client</th>
-						<th scope="col" class="px-2 py-2 text-right">Owed</th>
-						<th scope="col" class="px-2 py-2 text-right">Overdue</th>
-						<th scope="col" class="px-2 py-2">Oldest overdue</th>
+						<Th sort="client">Client</Th>
+						<Th sort="owed" align="right">Owed</Th>
+						<Th sort="overdue" align="right">Overdue</Th>
+						<Th sort="oldestOverdue">Oldest overdue</Th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each data.receivables as r (r.orgId)}
-						<tr class="border-b border-border last:border-0">
-							<td class="px-2 py-1.5 text-fg">
+					{#each receivableView.shown as r (r.orgId)}
+						<tr>
+							<td class="text-fg">
 								{r.orgName}
 								{#if r.creditHold}<Badge tone="danger">Credit hold</Badge>{/if}
 							</td>
-							<td class="px-2 py-1.5 text-right font-mono tabular-nums">
+							<td class="text-right font-mono tabular-nums">
 								{money(r.balance, r.currency)}
 							</td>
 							<td
@@ -155,11 +162,11 @@
 							>
 								{money(r.overdue, r.currency)}
 							</td>
-							<td class="px-2 py-1.5 text-fg-muted">{r.oldestDue ?? ''}</td>
+							<td class="text-fg-muted">{r.oldestDue ?? ''}</td>
 						</tr>
 					{/each}
 				</tbody>
-			</table>
+			</Table>
 		</Card>
 	{/if}
 
@@ -189,20 +196,20 @@
 			{#if locals[tab].length === 0}
 				<EmptyState title="Nothing to match" description="There's nothing of this kind yet." />
 			{:else}
-				<table class="w-full text-left text-sm" aria-label="Matches">
-					<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+				<Table card={false} aria-label="Matches">
+					<thead>
 						<tr>
-							<th scope="col" class="px-2 py-2">In Huxley</th>
-							<th scope="col" class="px-2 py-2">In {data.target}</th>
-							<th scope="col" class="w-40 px-2 py-2"><span class="sr-only">Change</span></th>
+							<Th>In Huxley</Th>
+							<Th>In {data.target}</Th>
+							<Th class="w-40"><span class="sr-only">Change</span></Th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each locals[tab] as l (l.key)}
 							{@const m = matchOf(tab, l.key)}
-							<tr class="border-b border-border last:border-0">
-								<td class="px-2 py-1.5 text-fg">{l.name}</td>
-								<td class="px-2 py-1.5">
+							<tr>
+								<td class="text-fg">{l.name}</td>
+								<td>
 									{#if data.canConfigure}
 										<form id="map-{tab}-{l.key}" method="POST" action="?/map" use:enhance={said()}>
 											<input type="hidden" name="orgId" value={data.orgId} />
@@ -236,7 +243,7 @@
 										</span>
 									{/if}
 								</td>
-								<td class="px-2 py-1.5">
+								<td>
 									{#if data.canConfigure}
 										<div class="flex gap-1">
 											<Button type="submit" size="sm" form="map-{tab}-{l.key}">Save</Button>
@@ -260,7 +267,7 @@
 							</tr>
 						{/each}
 					</tbody>
-				</table>
+				</Table>
 				{#if tab === 'tax_code' && data.canConfigure}
 					<div class="mt-3 flex items-end gap-2">
 						<label class="text-sm text-fg">

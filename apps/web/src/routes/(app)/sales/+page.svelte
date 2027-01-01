@@ -6,7 +6,19 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { CalendarClock, LayoutGrid, List, Plus, Search } from '@lucide/svelte';
-	import { Badge, Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		toast,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import { money, oppRef, statusTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -75,6 +87,17 @@
 			? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 			: '';
 	const overdue = (d?: string | null) => !!d && d < new Date().toLocaleDateString('en-CA');
+
+	const view = new TableView(() => data.opportunities, {
+		opportunity: (o) => o.name,
+		client: (o) => o.orgName,
+		stage: (o) => o.stageName,
+		oneTime: (o) => Number(o.amount),
+		monthly: (o) => Number(o.recurring),
+		weighted: (o) => Number(o.weighted),
+		close: (o) => o.closeDate,
+		owner: (o) => o.ownerName
+	});
 </script>
 
 <PageTitle title="Pipeline · Sales" />
@@ -280,58 +303,53 @@
 	{:else if data.opportunities.length === 0}
 		<EmptyState title="No opportunities" description="Opportunities in this view show up here." />
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Opportunities">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="opportunities" aria-label="Opportunities">
+			<thead>
+				<tr>
+					<Th sort="opportunity">Opportunity</Th>
+					<Th sort="client">Client</Th>
+					<Th sort="stage">Stage</Th>
+					<Th sort="oneTime" align="right">One-time</Th>
+					<Th sort="monthly" align="right">Monthly</Th>
+					<Th sort="weighted" align="right">Weighted</Th>
+					<Th sort="close">Close</Th>
+					<Th sort="owner">Owner</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as o (o.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Opportunity</th>
-						<th scope="col" class="px-4 py-2.5">Client</th>
-						<th scope="col" class="px-4 py-2.5">Stage</th>
-						<th scope="col" class="px-4 py-2.5 text-right">One-time</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Monthly</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Weighted</th>
-						<th scope="col" class="px-4 py-2.5">Close</th>
-						<th scope="col" class="px-4 py-2.5">Owner</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/sales/opportunities/[id]', { id: o.id })}>
+								{o.name}
+							</a>
+							<span class="block font-mono text-xs text-fg-subtle">{oppRef(o.number)}</span>
+						</td>
+						<td class="text-fg-muted">{o.orgName}</td>
+						<td>
+							<Badge tone={statusTone(o.status)}>{o.stageName}</Badge>
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(o.amount, o.currency)}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(o.recurring, o.currency)}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(o.weighted, o.currency)}
+						</td>
+						<td
+							class="px-4 py-2.5 whitespace-nowrap {o.status === 'open' && overdue(o.closeDate)
+								? 'font-semibold text-danger'
+								: 'text-fg-muted'}"
+						>
+							{o.closeDate ?? ''}
+						</td>
+						<td class="text-fg-muted">{o.ownerName ?? ''}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.opportunities as o (o.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/sales/opportunities/[id]', { id: o.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{o.name}
-								</a>
-								<span class="block font-mono text-xs text-fg-subtle">{oppRef(o.number)}</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{o.orgName}</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={statusTone(o.status)}>{o.stageName}</Badge>
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(o.amount, o.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(o.recurring, o.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(o.weighted, o.currency)}
-							</td>
-							<td
-								class="px-4 py-2.5 whitespace-nowrap {o.status === 'open' && overdue(o.closeDate)
-									? 'font-semibold text-danger'
-									: 'text-fg-muted'}"
-							>
-								{o.closeDate ?? ''}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{o.ownerName ?? ''}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

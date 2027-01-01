@@ -200,7 +200,7 @@
 			<h3 class="mb-2 text-sm font-semibold text-fg">Work Breakdown</h3>
 			<div class="overflow-x-auto">
 				<table class="w-full min-w-[860px] text-left text-sm">
-					<thead class="text-xs font-bold text-fg-subtle">
+					<thead class="hx-head">
 						<tr>
 							<th scope="col" class="w-32 px-1 py-1">Phase</th>
 							<th scope="col" class="px-1 py-1">Task</th>
@@ -350,7 +350,7 @@
 			<h3 class="mb-2 text-sm font-semibold text-fg">Bill of Materials</h3>
 			<div class="overflow-x-auto">
 				<table class="w-full min-w-[720px] text-left text-sm">
-					<thead class="text-xs font-bold text-fg-subtle">
+					<thead class="hx-head">
 						<tr>
 							<th scope="col" class="w-64 px-1 py-1">Product</th>
 							<th scope="col" class="w-20 px-1 py-1 text-right">Quantity</th>

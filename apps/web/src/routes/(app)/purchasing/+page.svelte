@@ -14,7 +14,10 @@
 		FilterMenu,
 		SearchBox,
 		Select,
-		toast
+		toast,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { PO_STATUSES, money, poRef, poTone } from '#lib/inventory/purchasing.ts';
@@ -49,6 +52,14 @@
 				});
 			}
 		};
+
+	const view = new TableView(() => data.orders, {
+		order: (o) => o.number,
+		status: (o) => label(o.status),
+		deliverTo: (o) => o.shipToName,
+		total: (o) => (o.total == null ? null : Number(o.total)),
+		updated: (o) => o.updatedAt
+	});
 </script>
 
 <PageTitle title="Purchasing" />
@@ -124,44 +135,39 @@
 				: 'Orders to your vendors show here.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Purchase orders">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="orders" aria-label="Purchase orders">
+			<thead>
+				<tr>
+					<Th sort="order">Order</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="deliverTo">Deliver to</Th>
+					<Th sort="total" align="right">Total</Th>
+					<Th sort="updated" align="right">Updated</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as o (o.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Order</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Deliver to</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Total</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Updated</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/purchasing/[id]', { id: o.id })}>
+								{poRef(o.number)} · {o.vendorName}
+							</a>
+							{#if o.vendorReference}
+								<span class="block text-xs text-fg-subtle">Their ref {o.vendorReference}</span>
+							{/if}
+						</td>
+						<td><Badge tone={poTone(o.status)}>{label(o.status)}</Badge></td>
+						<td class="text-fg-muted">{o.shipToName ?? ''}</td>
+						<td class="text-right font-mono tabular-nums">
+							{o.total === undefined ? '—' : money(o.total, o.currency)}
+						</td>
+						<td class="text-right whitespace-nowrap text-fg-muted">
+							{new Date(o.updatedAt).toLocaleDateString()}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.orders as o (o.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/purchasing/[id]', { id: o.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{poRef(o.number)} · {o.vendorName}
-								</a>
-								{#if o.vendorReference}
-									<span class="block text-xs text-fg-subtle">Their ref {o.vendorReference}</span>
-								{/if}
-							</td>
-							<td class="px-4 py-2.5"><Badge tone={poTone(o.status)}>{label(o.status)}</Badge></td>
-							<td class="px-4 py-2.5 text-fg-muted">{o.shipToName ?? ''}</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{o.total === undefined ? '—' : money(o.total, o.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
-								{new Date(o.updatedAt).toLocaleDateString()}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

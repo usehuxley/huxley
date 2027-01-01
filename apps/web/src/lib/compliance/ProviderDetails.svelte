@@ -2,7 +2,7 @@
 	// What an identity provider (Entra ID, Google Workspace) says about an
 	// access map node (ADR-161): shown, not scored. Credentials are names
 	// and dates only; Huxley never reads their values.
-	import { Badge, Card } from '@usehuxley/ui';
+	import { Badge, Card, Table, Th, TableView } from '@usehuxley/ui';
 	import { providerFacts, type ProviderFacts } from './access.ts';
 
 	let {
@@ -20,6 +20,14 @@
 		v
 			? new Date(v).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 			: 'Never';
+
+	const credentialView = new TableView(() => f.credentials, {
+		kind: (c) => c.kind,
+		name: (c) => c.name,
+		on: (c) => c.on,
+		starts: (c) => c.startsOn,
+		expires: (c) => c.expiresOn
+	});
 </script>
 
 <Card
@@ -85,26 +93,26 @@
 		{#if f.credentials.length === 0}
 			<p class="text-sm text-fg-subtle">No secrets or certificates.</p>
 		{:else}
-			<table class="w-full text-left text-sm" aria-label="Credentials">
-				<thead class="text-xs text-fg-muted">
+			<Table view={credentialView} noun="credentials" card={false} aria-label="Credentials">
+				<thead>
 					<tr>
-						<th class="py-1 font-medium">Kind</th>
-						<th class="py-1 font-medium">Name</th>
-						<th class="py-1 font-medium">On</th>
-						<th class="py-1 font-medium">Starts</th>
-						<th class="py-1 font-medium">Expires</th>
+						<Th sort="kind">Kind</Th>
+						<Th sort="name">Name</Th>
+						<Th sort="on">On</Th>
+						<Th sort="starts">Starts</Th>
+						<Th sort="expires">Expires</Th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-border">
-					{#each f.credentials as c, i (i)}
+					{#each credentialView.shown as c, i (i)}
 						<tr>
-							<td class="py-1.5">{c.kind === 'secret' ? 'Secret' : 'Certificate'}</td>
-							<td class="py-1.5">{c.name ?? '—'}</td>
-							<td class="py-1.5 text-fg-muted">
+							<td>{c.kind === 'secret' ? 'Secret' : 'Certificate'}</td>
+							<td>{c.name ?? '—'}</td>
+							<td class="text-fg-muted">
 								{c.on === 'app_registration' ? 'App registration' : 'Enterprise app'}
 							</td>
-							<td class="py-1.5 tabular-nums">{c.startsOn ?? '—'}</td>
-							<td class="py-1.5 tabular-nums">
+							<td class="tabular-nums">{c.startsOn ?? '—'}</td>
+							<td class="tabular-nums">
 								{c.expiresOn ?? '—'}
 								{#if c.expiresOn && c.expiresOn < today}
 									<Badge tone="danger">Expired</Badge>
@@ -113,7 +121,7 @@
 						</tr>
 					{/each}
 				</tbody>
-			</table>
+			</Table>
 		{/if}
 	{/if}
 </Card>

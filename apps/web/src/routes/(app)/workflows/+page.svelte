@@ -125,13 +125,14 @@
 		statusFilter = [];
 	}}
 	columns={[
-		{ label: 'Version' },
+		{ label: 'Version', sort: (i: Item) => i.currentVersion },
 		{
 			label: 'Live triggers',
+			sort: (i: Item) => live(i).length,
 			title: 'Switched-on triggers of the published version, not counting Manual'
 		},
-		{ label: 'Last run' },
-		{ label: 'Runs, 7 days', align: 'right' }
+		{ label: 'Last run', sort: (i: Item) => i.lastRun?.at },
+		{ label: 'Runs, 7 days', sort: (i: Item) => i.runs7d, align: 'right' }
 	]}
 	muted={(w: Item) => w.status === 'archived'}
 	archiving={{

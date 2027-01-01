@@ -5,7 +5,6 @@ export { default as Badge, type BadgeTone } from './components/Badge.svelte';
 export { default as Button, type ButtonSize, type ButtonVariant } from './components/Button.svelte';
 export { default as Card } from './components/Card.svelte';
 export { default as CommandPalette, type Command } from './components/CommandPalette.svelte';
-export { default as DataTable, type Column } from './components/DataTable.svelte';
 export {
 	default as DateRangeFilter,
 	type DateRangePreset
@@ -30,6 +29,18 @@ export {
 } from './currency';
 export { default as Select, type SelectOption } from './components/Select.svelte';
 export { default as Switch } from './components/Switch.svelte';
+export { default as Pager } from './components/Pager.svelte';
+export { default as Table } from './components/Table.svelte';
+export { default as Th } from './components/Th.svelte';
+export {
+	compareCells,
+	nextSort,
+	PAGE_SIZES,
+	TableView,
+	type SortDirection,
+	type SortValue,
+	type TableState
+} from './table.svelte';
 export { default as Tabs, type TabItem } from './components/Tabs.svelte';
 export { default as ThemeToggle, type ThemePreference } from './components/ThemeToggle.svelte';
 export { default as Toaster } from './components/Toaster.svelte';

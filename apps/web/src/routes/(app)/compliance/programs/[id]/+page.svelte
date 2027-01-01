@@ -12,7 +12,10 @@
 		Field,
 		Input,
 		Select,
-		Tabs
+		Tabs,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import {
@@ -91,6 +94,16 @@
 	];
 
 	let shared = $derived(data.controls.filter((c) => c.responsibility !== 'msp').length);
+
+	const controlView = new TableView(() => data.controls, {
+		control: (c) => c.ref,
+		requirements: (c) => c.requirementCount,
+		status: (c) => label(IMPL_STATUSES, c.status),
+		responsibility: (c) => label(RESPONSIBILITIES, c.responsibility),
+		evidence: (c) => c.evidenceCount,
+		owner: (c) => c.ownerName,
+		target: (c) => c.targetDate
+	});
 </script>
 
 <PageTitle title={`${p.name} · Compliance`} />
@@ -338,64 +351,67 @@
 					/>
 				{:else}
 					<Card>
-						<div class="overflow-x-auto">
-							<table class="w-full text-left text-sm" aria-label="Responsibility matrix">
-								<thead class="text-xs text-fg-muted">
+						<Table
+							view={controlView}
+							noun="controls"
+							card={false}
+							aria-label="Responsibility matrix"
+						>
+							<thead>
+								<tr>
+									<Th sort="control">Control</Th>
+									<Th sort="requirements">Requirements</Th>
+									<Th sort="status">Status</Th>
+									<Th sort="responsibility">Responsibility</Th>
+									<Th sort="evidence">Evidence</Th>
+									<Th sort="owner">Owner</Th>
+									<Th sort="target">Target</Th>
+									<Th><span class="sr-only">Change</span></Th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-border">
+								{#each controlView.shown as c (c.controlId)}
 									<tr>
-										<th class="py-2 pr-3 font-medium">Control</th>
-										<th class="py-2 pr-3 font-medium">Requirements</th>
-										<th class="py-2 pr-3 font-medium">Status</th>
-										<th class="py-2 pr-3 font-medium">Responsibility</th>
-										<th class="py-2 pr-3 font-medium">Evidence</th>
-										<th class="py-2 pr-3 font-medium">Owner</th>
-										<th class="py-2 pr-3 font-medium">Target</th>
-										<th class="py-2"><span class="sr-only">Change</span></th>
+										<td>
+											<a
+												data-row-link
+												href={resolve('/(app)/compliance/programs/[id]/controls/[controlId]', {
+													id: p.id,
+													controlId: c.controlId
+												})}
+											>
+												<span class="font-mono font-semibold">{c.ref}</span>
+												{c.name}
+											</a>
+										</td>
+										<td class="text-fg-muted">{c.requirementCount}</td>
+										<td>
+											<Badge tone={implTone(c.status)}>{label(IMPL_STATUSES, c.status)}</Badge>
+										</td>
+										<td class="text-fg">
+											{label(RESPONSIBILITIES, c.responsibility)}{#if c.thirdParty}: {c.thirdParty}{/if}
+										</td>
+										<td>
+											<span class="text-fg-muted">{c.evidenceCount}</span>
+											{#if c.expiredCount > 0}<Badge tone="warning">
+													{c.expiredCount} expired
+												</Badge>{/if}
+											{#if c.testsPassing === true}<Badge tone="success">Tests pass</Badge>{/if}
+											{#if c.testsPassing === false}<Badge tone="danger">Test failing</Badge>{/if}
+										</td>
+										<td class="text-fg-muted">{c.ownerName ?? '—'}</td>
+										<td class="text-fg-muted">{c.targetDate ?? '—'}</td>
+										<td class="text-right">
+											{#if data.canAssess}
+												<Button size="sm" onclick={() => edit(c)} aria-label="Change {c.ref}">
+													Change
+												</Button>
+											{/if}
+										</td>
 									</tr>
-								</thead>
-								<tbody class="divide-y divide-border">
-									{#each data.controls as c (c.controlId)}
-										<tr>
-											<td class="py-2 pr-3">
-												<a
-													href={resolve('/(app)/compliance/programs/[id]/controls/[controlId]', {
-														id: p.id,
-														controlId: c.controlId
-													})}
-													class="text-fg hover:underline"
-												>
-													<span class="font-mono font-semibold">{c.ref}</span>
-													{c.name}
-												</a>
-											</td>
-											<td class="py-2 pr-3 text-fg-muted">{c.requirementCount}</td>
-											<td class="py-2 pr-3">
-												<Badge tone={implTone(c.status)}>{label(IMPL_STATUSES, c.status)}</Badge>
-											</td>
-											<td class="py-2 pr-3 text-fg">
-												{label(RESPONSIBILITIES, c.responsibility)}{#if c.thirdParty}: {c.thirdParty}{/if}
-											</td>
-											<td class="py-2 pr-3">
-												<span class="text-fg-muted">{c.evidenceCount}</span>
-												{#if c.expiredCount > 0}<Badge tone="warning">
-														{c.expiredCount} expired
-													</Badge>{/if}
-												{#if c.testsPassing === true}<Badge tone="success">Tests pass</Badge>{/if}
-												{#if c.testsPassing === false}<Badge tone="danger">Test failing</Badge>{/if}
-											</td>
-											<td class="py-2 pr-3 text-fg-muted">{c.ownerName ?? '—'}</td>
-											<td class="py-2 pr-3 text-fg-muted">{c.targetDate ?? '—'}</td>
-											<td class="py-2 text-right">
-												{#if data.canAssess}
-													<Button size="sm" onclick={() => edit(c)} aria-label="Change {c.ref}">
-														Change
-													</Button>
-												{/if}
-											</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
+								{/each}
+							</tbody>
+						</Table>
 					</Card>
 				{/if}
 			{:else if value === 'requests'}

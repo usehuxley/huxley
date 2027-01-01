@@ -27,7 +27,11 @@
 		SearchBox,
 		Select,
 		toast,
-		type FilterOption
+		type FilterOption,
+		Table,
+		Th,
+		TableView,
+		Pager
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { RELATIONSHIPS, STATUSES, label, statusTone } from '#lib/crm/labels.ts';
@@ -131,8 +135,14 @@
 		}
 	}
 
-	const TH =
-		'border-b border-border px-2.5 py-2 text-xs font-bold whitespace-nowrap text-fg-subtle';
+	const table = new TableView(() => shown, {
+		name: (company) => company.name,
+		status: (company) => label(STATUSES, company.status),
+		relationship: (company) => label(RELATIONSHIPS, company.relationship),
+		contacts: (company) => company.contacts,
+		sites: (company) => company.sites,
+		openTickets: (company) => company.openTickets
+	});
 </script>
 
 <PageTitle {title} />
@@ -226,7 +236,7 @@
 		</EmptyState>
 	{:else if view === 'cards'}
 		<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" aria-label={title}>
-			{#each shown as company (company.orgId)}
+			{#each table.shown as company (company.orgId)}
 				<li
 					class="relative flex flex-col gap-3 rounded-card border border-border bg-surface p-4 hover:border-border-strong"
 				>
@@ -294,55 +304,54 @@
 				</li>
 			{/each}
 		</ul>
+		<div class="mt-3"><Pager view={table} {noun} /></div>
 	{:else}
-		<div class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full border-collapse text-sm" aria-label={title}>
-				<thead>
+		<Table view={table} {noun} aria-label={title}>
+			<thead>
+				<tr>
+					<Th sort="name">Name</Th>
+					<Th sort="status">Status</Th>
+					{#if isClient}
+						<Th sort="relationship">Relationship</Th>
+					{/if}
+					<Th sort="contacts" align="right">Contacts</Th>
+					<Th sort="sites" align="right">Sites</Th>
+					{#if showTickets}
+						<Th sort="openTickets" align="right">Open Tickets</Th>
+					{/if}
+				</tr>
+			</thead>
+			<tbody>
+				{#each table.shown as company (company.orgId)}
 					<tr>
-						<th scope="col" class="{TH} text-left">Name</th>
-						<th scope="col" class="{TH} text-left">Status</th>
+						<td>
+							<a data-row-link href={href(company.orgId)}>
+								{company.name}
+							</a>
+						</td>
+						<td class="whitespace-nowrap">
+							<Badge tone={statusTone(company.status)}>{label(STATUSES, company.status)}</Badge>
+						</td>
 						{#if isClient}
-							<th scope="col" class="{TH} text-left">Relationship</th>
+							<td class="text-[13px] text-fg-muted">
+								{label(RELATIONSHIPS, company.relationship)}
+							</td>
 						{/if}
-						<th scope="col" class="{TH} text-right">Contacts</th>
-						<th scope="col" class="{TH} text-right">Sites</th>
+						<td class="text-right text-[13px] text-fg-muted tabular-nums">
+							{company.contacts}
+						</td>
+						<td class="text-right text-[13px] text-fg-muted tabular-nums">
+							{company.sites}
+						</td>
 						{#if showTickets}
-							<th scope="col" class="{TH} text-right">Open Tickets</th>
+							<td class="text-right text-[13px] text-fg-muted tabular-nums">
+								{company.openTickets ?? ''}
+							</td>
 						{/if}
 					</tr>
-				</thead>
-				<tbody>
-					{#each shown as company (company.orgId)}
-						<tr class="border-b border-border last:border-b-0 hover:bg-surface-sunken">
-							<td class="h-12 px-2.5">
-								<a class="font-bold text-fg hover:underline" href={href(company.orgId)}>
-									{company.name}
-								</a>
-							</td>
-							<td class="px-2.5 whitespace-nowrap">
-								<Badge tone={statusTone(company.status)}>{label(STATUSES, company.status)}</Badge>
-							</td>
-							{#if isClient}
-								<td class="px-2.5 text-[13px] text-fg-muted">
-									{label(RELATIONSHIPS, company.relationship)}
-								</td>
-							{/if}
-							<td class="px-2.5 text-right text-[13px] text-fg-muted tabular-nums">
-								{company.contacts}
-							</td>
-							<td class="px-2.5 text-right text-[13px] text-fg-muted tabular-nums">
-								{company.sites}
-							</td>
-							{#if showTickets}
-								<td class="px-2.5 text-right text-[13px] text-fg-muted tabular-nums">
-									{company.openTickets ?? ''}
-								</td>
-							{/if}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

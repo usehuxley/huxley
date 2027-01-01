@@ -3,7 +3,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Badge, Button, Card, toast } from '@usehuxley/ui';
+	import { Badge, Button, Card, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import MailboxForm from '#lib/mail/MailboxForm.svelte';
 	import { OUTCOMES } from '#lib/mail/form.ts';
 	import { ago } from '#lib/tickets/labels.ts';
@@ -25,6 +25,13 @@
 				toast.push({ title: failed?.message ?? 'Something went wrong.', tone: 'danger' });
 			}
 		};
+
+	const emailView = new TableView(() => data.emails, {
+		received: (email) => email.receivedAt,
+		from: (email) => email.fromName ?? email.fromAddress,
+		subject: (email) => email.subject,
+		outcome: (email) => email.outcome
+	});
 </script>
 
 <PageTitle title={`${mailbox.name} · Mailboxes · Settings`} />
@@ -49,47 +56,46 @@
 		{#if data.emails.length === 0}
 			<p class="text-sm text-fg-muted">Nothing yet.</p>
 		{:else}
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm" aria-label="Recent email">
-					<thead class="text-xs tracking-wide text-fg-muted uppercase">
-						<tr>
-							<th scope="col" class="py-2 pr-4 font-medium">Received</th>
-							<th scope="col" class="py-2 pr-4 font-medium">From</th>
-							<th scope="col" class="py-2 pr-4 font-medium">Subject</th>
-							<th scope="col" class="py-2 font-medium">Outcome</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each data.emails as email (email.id)}
-							{@const outcome = email.outcome ? OUTCOMES[email.outcome] : null}
-							<tr class="border-t border-border align-top">
-								<td class="py-2 pr-4 whitespace-nowrap text-fg-muted">
-									<time datetime={email.receivedAt}>{ago(email.receivedAt)}</time>
-								</td>
-								<td class="max-w-48 truncate py-2 pr-4">{email.fromName ?? email.fromAddress}</td>
-								<td class="max-w-72 truncate py-2 pr-4">{email.subject || '(no subject)'}</td>
-								<td class="py-2">
-									{#if outcome}
-										<Badge tone={outcome.tone}>{outcome.label}</Badge>
-										{#if email.ticketId}
-											<a
-												href={resolve('/(app)/tickets/[id]', { id: email.ticketId })}
-												class="ml-1 text-accent hover:underline"
-											>
-												{email.outcomeDetail?.replace(/^(opened|added to) /, '')}
-											</a>
-										{:else if email.outcomeDetail}
-											<span class="ml-1 text-fg-muted">{email.outcomeDetail}</span>
-										{/if}
-									{:else}
-										<Badge>Waiting</Badge>
+			<Table view={emailView} noun="emails" card={false} aria-label="Recent email">
+				<thead>
+					<tr>
+						<Th sort="received">Received</Th>
+						<Th sort="from">From</Th>
+						<Th sort="subject">Subject</Th>
+						<Th sort="outcome">Outcome</Th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each emailView.shown as email (email.id)}
+						{@const outcome = email.outcome ? OUTCOMES[email.outcome] : null}
+						<tr class="border-t align-top">
+							<td class="whitespace-nowrap text-fg-muted">
+								<time datetime={email.receivedAt}>{ago(email.receivedAt)}</time>
+							</td>
+							<td class="max-w-48 truncate">{email.fromName ?? email.fromAddress}</td>
+							<td class="max-w-72 truncate">{email.subject || '(no subject)'}</td>
+							<td>
+								{#if outcome}
+									<Badge tone={outcome.tone}>{outcome.label}</Badge>
+									{#if email.ticketId}
+										<a
+											data-row-link
+											href={resolve('/(app)/tickets/[id]', { id: email.ticketId })}
+											class="ml-1"
+										>
+											{email.outcomeDetail?.replace(/^(opened|added to) /, '')}
+										</a>
+									{:else if email.outcomeDetail}
+										<span class="ml-1 text-fg-muted">{email.outcomeDetail}</span>
 									{/if}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+								{:else}
+									<Badge>Waiting</Badge>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</Table>
 		{/if}
 	</Card>
 

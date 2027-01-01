@@ -28,8 +28,16 @@
 	`deleting`.
 -->
 <script lang="ts" module>
+	import type { SortValue } from '@usehuxley/ui';
+
 	/** A column after the name: its heading, and how it's aligned. */
-	export type Column = { label: string; title?: string; align?: 'right' };
+	export type Column<T = never> = {
+		label: string;
+		title?: string;
+		align?: 'right';
+		/** What the column sorts by; without it, it doesn't sort. */
+		sort?: (item: T) => SortValue;
+	};
 </script>
 
 <script lang="ts" generics="T extends FolderItem">
@@ -51,7 +59,10 @@
 		Input,
 		SearchBox,
 		Select,
-		toast
+		toast,
+		Table,
+		TableView,
+		Th
 	} from '@usehuxley/ui';
 	import {
 		Archive,
@@ -111,7 +122,7 @@
 		matches?: (item: T) => boolean;
 		onClearFilters?: () => void;
 		/** The page's columns after the name, and an item's cells for them. */
-		columns: Column[];
+		columns: Column<T>[];
 		cells: Snippet<[T]>;
 		/** After an item's name, e.g. an "Archived" chip. */
 		badges?: Snippet<[T]>;
@@ -330,6 +341,14 @@
 			: items.filter((i) => (i.folderId ?? null) === (current?.id ?? null))
 		).toSorted((a, b) => a.name.localeCompare(b.name))
 	);
+	/** `shown`, sorted and paged. Folders stay above, on every page. */
+	let view = $derived(
+		new TableView(() => shown, {
+			name: (item) => item.name,
+			organization: (item) => orgName.get(item.orgId),
+			...Object.fromEntries(columns.flatMap((c) => (c.sort ? [[c.label, c.sort]] : [])))
+		})
+	);
 	/** Nothing at all yet: the special folders' rows, then how to start. */
 	let nothingYet = $derived(
 		items.length === 0 && apiFolders.length === 0 && !current && !anyFilter
@@ -338,10 +357,10 @@
 	// ---------- selecting ----------
 	let selected = new SvelteSet<string>();
 	let chosen = $derived(items.filter((i) => selected.has(i.id)));
-	let allShown = $derived(shown.length > 0 && shown.every((i) => selected.has(i.id)));
+	let allShown = $derived(view.shown.length > 0 && view.shown.every((i) => selected.has(i.id)));
 	function toggleAll() {
 		if (allShown) selected.clear();
-		else for (const i of shown) selected.add(i.id);
+		else for (const i of view.shown) selected.add(i.id);
 	}
 
 	// ---------- changing things ----------
@@ -644,13 +663,6 @@
 		deletingItem = item;
 		deleteOpen = true;
 	}
-
-	function rowClick(e: MouseEvent, item: T) {
-		const target = e.target as HTMLElement;
-		if (target.closest('a, button, input, label')) return;
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- href() is resolved by the page
-		void goto(href(item));
-	}
 </script>
 
 {#snippet folderRow(f: Folder)}
@@ -929,200 +941,170 @@
 		</p>
 	{/if}
 
-	<div class="overflow-x-auto rounded-card border border-border bg-surface">
-		<table class="w-full min-w-[980px] border-collapse text-sm" aria-label={Title(noun.many)}>
-			<thead>
+	<Table {view} noun={noun.many} class="min-w-[980px]" aria-label={Title(noun.many)}>
+		<thead>
+			<tr>
+				<Th class="w-[30px]">
+					{#if canWrite && shown.length}
+						<input
+							type="checkbox"
+							class="size-4 accent-accent"
+							aria-label="Select all {noun.many}"
+							checked={allShown}
+							onchange={toggleAll}
+						/>
+					{/if}
+				</Th>
+				<Th sort="name">{Title(noun.one)}</Th>
+				{#if manyOrgs}<Th sort="organization">Organization</Th>{/if}
+				{#each columns as c (c.label)}
+					<Th sort={c.sort && c.label} align={c.align} title={c.title}>{c.label}</Th>
+				{/each}
+				<Th class="w-10"><span class="sr-only">Actions</span></Th>
+			</tr>
+		</thead>
+		<tbody>
+			{#if creating}
+				<tr class="border-b border-border">
+					<td></td>
+					<td colspan={columns.length + 2 + orgCols} class="h-[46px] px-2.5">
+						<form
+							class="flex flex-wrap items-center gap-2.5"
+							onsubmit={(e) => {
+								e.preventDefault();
+								void createFolder();
+							}}
+						>
+							<FolderIcon size={18} class="text-warning" aria-hidden="true" />
+							<!-- svelte-ignore a11y_autofocus -->
+							<input
+								class="h-[30px] w-64 rounded-control border border-accent bg-surface px-2 font-semibold outline-none"
+								placeholder="Folder name"
+								aria-label="New folder name"
+								autocomplete="off"
+								maxlength={100}
+								autofocus
+								bind:value={newName}
+								onkeydown={(e) => e.key === 'Escape' && (creating = false)}
+							/>
+							{#if !current && orgs.length > 1}
+								<div class="w-56">
+									<Select
+										aria-label="Organization"
+										options={orgs.map((o) => ({ value: o.id, label: o.name }))}
+										bind:value={newOrg}
+									/>
+								</div>
+							{/if}
+							<Button size="sm" variant="primary" type="submit">Create</Button>
+							<Button size="sm" onclick={() => (creating = false)}>Cancel</Button>
+							<small class="text-[12.5px] text-fg-subtle">
+								in {current?.name ?? `All ${noun.many}`}
+							</small>
+						</form>
+					</td>
+				</tr>
+			{/if}
+			{#each subfolders as f (f.id)}
+				{@render folderRow(f)}
+			{/each}
+			{#if nothingYet && !creating}
 				<tr>
-					<th class="w-[30px] border-b border-border px-2.5 py-2 text-left">
-						{#if canWrite && shown.length}
+					<td colspan={columns.length + 3 + orgCols} class="whitespace-normal">
+						<EmptyState title="No {noun.many} yet" description={emptyDescription}>
+							{#snippet icon()}{@render emptyIcon()}{/snippet}
+						</EmptyState>
+					</td>
+				</tr>
+			{/if}
+			{#each view.shown as item (item.id)}
+				{@const where = item.folderId ? byId.get(item.folderId) : undefined}
+				<tr
+					class="group {selected.has(item.id) ? 'bg-accent-soft' : ''}"
+					draggable={canWrite && loose(item)}
+					ondragstart={(e) => dragStart(e, item)}
+					ondragend={dragEnd}
+				>
+					<td class="w-[30px] px-2.5">
+						{#if canWrite}
 							<input
 								type="checkbox"
 								class="size-4 accent-accent"
-								aria-label="Select all {noun.many}"
-								checked={allShown}
-								onchange={toggleAll}
+								aria-label="Select {item.name}"
+								checked={selected.has(item.id)}
+								onchange={() =>
+									selected.has(item.id) ? selected.delete(item.id) : selected.add(item.id)}
 							/>
 						{/if}
-					</th>
-					<th
-						class="border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-					>
-						{Title(noun.one)}
-					</th>
-					{#if manyOrgs}
-						<th
-							class="border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-						>
-							Organization
-						</th>
-					{/if}
-					{#each columns as c (c.label)}
-						<th
-							class="border-b border-border px-2.5 py-2 text-xs font-bold whitespace-nowrap text-fg-subtle {c.align ===
-							'right'
-								? 'text-right'
-								: 'text-left'}"
-							title={c.title}
-						>
-							{c.label}
-						</th>
-					{/each}
-					<th class="w-10 border-b border-border px-1.5 py-2">
-						<span class="sr-only">Actions</span>
-					</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#if creating}
-					<tr class="border-b border-border">
-						<td></td>
-						<td colspan={columns.length + 2 + orgCols} class="h-[46px] px-2.5">
-							<form
-								class="flex flex-wrap items-center gap-2.5"
-								onsubmit={(e) => {
-									e.preventDefault();
-									void createFolder();
-								}}
-							>
-								<FolderIcon size={18} class="text-warning" aria-hidden="true" />
-								<!-- svelte-ignore a11y_autofocus -->
-								<input
-									class="h-[30px] w-64 rounded-control border border-accent bg-surface px-2 font-semibold outline-none"
-									placeholder="Folder name"
-									aria-label="New folder name"
-									autocomplete="off"
-									maxlength={100}
-									autofocus
-									bind:value={newName}
-									onkeydown={(e) => e.key === 'Escape' && (creating = false)}
-								/>
-								{#if !current && orgs.length > 1}
-									<div class="w-56">
-										<Select
-											aria-label="Organization"
-											options={orgs.map((o) => ({ value: o.id, label: o.name }))}
-											bind:value={newOrg}
-										/>
-									</div>
-								{/if}
-								<Button size="sm" variant="primary" type="submit">Create</Button>
-								<Button size="sm" onclick={() => (creating = false)}>Cancel</Button>
-								<small class="text-[12.5px] text-fg-subtle">
-									in {current?.name ?? `All ${noun.many}`}
-								</small>
-							</form>
-						</td>
-					</tr>
-				{/if}
-				{#each subfolders as f (f.id)}
-					{@render folderRow(f)}
-				{/each}
-				{#if nothingYet && !creating}
-					<tr>
-						<td colspan={columns.length + 3 + orgCols} class="whitespace-normal">
-							<EmptyState title="No {noun.many} yet" description={emptyDescription}>
-								{#snippet icon()}{@render emptyIcon()}{/snippet}
-							</EmptyState>
-						</td>
-					</tr>
-				{/if}
-				{#each shown as item (item.id)}
-					{@const where = item.folderId ? byId.get(item.folderId) : undefined}
-					<tr
-						class="group cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken {selected.has(
-							item.id
-						)
-							? 'bg-accent-soft'
-							: ''}"
-						draggable={canWrite && loose(item)}
-						ondragstart={(e) => dragStart(e, item)}
-						ondragend={dragEnd}
-						onclick={(e) => rowClick(e, item)}
-					>
-						<td class="w-[30px] px-2.5">
-							{#if canWrite}
-								<input
-									type="checkbox"
-									class="size-4 accent-accent"
-									aria-label="Select {item.name}"
-									checked={selected.has(item.id)}
-									onchange={() =>
-										selected.has(item.id) ? selected.delete(item.id) : selected.add(item.id)}
-								/>
+					</td>
+					<td class="h-[58px]">
+						<div class="flex items-center gap-2">
+							<!-- eslint-disable svelte/no-navigation-without-resolve -- href() is resolved by the page -->
+							<a href={href(item)} data-row-link class={muted(item) ? 'text-fg-subtle' : 'text-fg'}>
+								{item.name}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+							{@render badges?.(item)}
+						</div>
+						<div class="mt-1 flex flex-wrap items-center gap-1.5">
+							{#if flat}
+								<span class="mr-1 inline-flex items-center gap-1 text-xs text-fg-subtle">
+									<FolderIcon size={13} aria-hidden="true" />
+									{where ? pathOf(where) : 'No folder'}
+								</span>
 							{/if}
-						</td>
-						<td class="h-[58px] px-2.5 py-1.5">
-							<div class="flex items-center gap-2">
-								<!-- eslint-disable svelte/no-navigation-without-resolve -- href() is resolved by the page -->
+							{#if item.projectId && projectById.get(item.projectId)}
+								{@const project = projectById.get(item.projectId)!}
 								<a
-									href={href(item)}
-									class="font-bold hover:underline {muted(item) ? 'text-fg-subtle' : 'text-fg'}"
+									href={resolve('/(app)/engine/studio/[id]', { id: project.id })}
+									class="inline-flex h-5 items-center gap-1 rounded-full bg-accent-soft px-[7px] text-[11.5px] font-semibold whitespace-nowrap text-accent hover:underline"
+									title="Open project {project.name}"
 								>
-									{item.name}
+									<FolderKanban size={12} aria-hidden="true" />
+									{project.name}
 								</a>
-								<!-- eslint-enable svelte/no-navigation-without-resolve -->
-								{@render badges?.(item)}
-							</div>
-							<div class="mt-1 flex flex-wrap items-center gap-1.5">
-								{#if flat}
-									<span class="mr-1 inline-flex items-center gap-1 text-xs text-fg-subtle">
-										<FolderIcon size={13} aria-hidden="true" />
-										{where ? pathOf(where) : 'No folder'}
-									</span>
-								{/if}
-								{#if item.projectId && projectById.get(item.projectId)}
-									{@const project = projectById.get(item.projectId)!}
-									<a
-										href={resolve('/(app)/engine/studio/[id]', { id: project.id })}
-										class="inline-flex h-5 items-center gap-1 rounded-full bg-accent-soft px-[7px] text-[11.5px] font-semibold whitespace-nowrap text-accent hover:underline"
-										title="Open project {project.name}"
-									>
-										<FolderKanban size={12} aria-hidden="true" />
-										{project.name}
-									</a>
-								{/if}
-								{@render tagChips(item)}
-								{#if canWrite && taggable(item)}
-									<button
-										type="button"
-										class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle hover:border-accent hover:text-accent"
-										onclick={() => startTags([item.id])}
-									>
-										+ Tag
-									</button>
-								{/if}
-							</div>
+							{/if}
+							{@render tagChips(item)}
+							{#if canWrite && taggable(item)}
+								<button
+									type="button"
+									class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle hover:border-accent hover:text-accent"
+									onclick={() => startTags([item.id])}
+								>
+									+ Tag
+								</button>
+							{/if}
+						</div>
+					</td>
+					{#if manyOrgs}
+						<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
+							{orgName.get(item.orgId) ?? ''}
 						</td>
-						{#if manyOrgs}
-							<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
-								{orgName.get(item.orgId) ?? ''}
-							</td>
-						{/if}
-						{@render cells(item)}
-						<td class="w-10 px-1.5 text-right">{@render rowMenu(item)}</td>
-					</tr>
-				{/each}
-				{#if !subfolders.length && !shown.length && !creating && !nothingYet}
-					<tr>
-						<td
-							colspan={columns.length + 3 + orgCols}
-							class="h-[120px] px-4 text-center whitespace-normal text-fg-subtle"
-						>
-							{anyFilter
-								? `No ${noun.many} match these filters.`
-								: current?.system && !current.parentId
-									? `No built-in ${noun.many} yet. Installing one of Huxley’s built-in packs puts its ${noun.many} here.`
-									: current && isPacks(current)
-										? `No ${noun.many} from packs yet. Installing a pack puts its ${noun.many} here.`
-										: canWrite && !current?.system
-											? `This folder is empty. Drag ${noun.many} here to file them.`
-											: 'This folder is empty.'}
-						</td>
-					</tr>
-				{/if}
-			</tbody>
-		</table>
-	</div>
+					{/if}
+					{@render cells(item)}
+					<td class="w-10 px-1.5 text-right">{@render rowMenu(item)}</td>
+				</tr>
+			{/each}
+			{#if !subfolders.length && !shown.length && !creating && !nothingYet}
+				<tr>
+					<td
+						colspan={columns.length + 3 + orgCols}
+						class="h-[120px] px-4 text-center whitespace-normal text-fg-subtle"
+					>
+						{anyFilter
+							? `No ${noun.many} match these filters.`
+							: current?.system && !current.parentId
+								? `No built-in ${noun.many} yet. Installing one of Huxley’s built-in packs puts its ${noun.many} here.`
+								: current && isPacks(current)
+									? `No ${noun.many} from packs yet. Installing a pack puts its ${noun.many} here.`
+									: canWrite && !current?.system
+										? `This folder is empty. Drag ${noun.many} here to file them.`
+										: 'This folder is empty.'}
+					</td>
+				</tr>
+			{/if}
+		</tbody>
+	</Table>
 	{#if canWrite}
 		<p class="mt-2.5 text-[12.5px] text-fg-subtle">
 			Drag a {noun.one} onto a folder, here or in the breadcrumb, to move it. Select several to move or

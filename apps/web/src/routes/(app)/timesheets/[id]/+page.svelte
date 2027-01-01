@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, Field, Input, toast } from '@usehuxley/ui';
+	import { Badge, Button, Card, Field, Input, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import { formatDuration } from '#lib/tickets/duration.ts';
 	import { STATUS } from '#lib/timesheets/status.ts';
 	import type { PageProps } from './$types';
@@ -27,6 +27,13 @@
 				toast.push({ title: failed?.message ?? 'Something went wrong.', tone: 'danger' });
 			}
 		};
+
+	const dayView = new TableView(() => sheet.days, {
+		day: (d) => d.date,
+		logged: (d) => d.minutes,
+		billable: (d) => d.billableMinutes,
+		expected: (d) => d.expectedMinutes
+	});
 </script>
 
 <PageTitle title={`${sheet.person}’s timesheet`} />
@@ -52,22 +59,22 @@
 	</header>
 
 	<Card title="Days">
-		<table class="w-full text-sm" aria-label="Days">
-			<thead class="text-left text-fg-muted">
+		<Table view={dayView} noun="days" card={false} aria-label="Days">
+			<thead>
 				<tr>
-					<th class="py-1 font-medium">Day</th>
-					<th class="py-1 text-right font-medium">Logged</th>
-					<th class="py-1 text-right font-medium">Billable</th>
-					<th class="py-1 text-right font-medium">Expected</th>
+					<Th sort="day">Day</Th>
+					<Th sort="logged" align="right">Logged</Th>
+					<Th sort="billable" align="right">Billable</Th>
+					<Th sort="expected" align="right">Expected</Th>
 				</tr>
 			</thead>
 			<tbody class="divide-y divide-border">
-				{#each sheet.days as d (d.date)}
+				{#each dayView.shown as d (d.date)}
 					<tr>
-						<td class="py-1">{d.date}{d.timeOff ? ` (${d.timeOff})` : ''}</td>
-						<td class="py-1 text-right tabular-nums">{formatDuration(d.minutes) || '–'}</td>
-						<td class="py-1 text-right tabular-nums">{formatDuration(d.billableMinutes) || '–'}</td>
-						<td class="py-1 text-right tabular-nums">
+						<td>{d.date}{d.timeOff ? ` (${d.timeOff})` : ''}</td>
+						<td class="text-right tabular-nums">{formatDuration(d.minutes) || '–'}</td>
+						<td class="text-right tabular-nums">{formatDuration(d.billableMinutes) || '–'}</td>
+						<td class="text-right tabular-nums">
 							{d.expectedMinutes === null || d.expectedMinutes === undefined
 								? '–'
 								: formatDuration(d.expectedMinutes) || '0m'}
@@ -75,7 +82,7 @@
 					</tr>
 				{/each}
 			</tbody>
-		</table>
+		</Table>
 	</Card>
 
 	<Card

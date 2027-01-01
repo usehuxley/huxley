@@ -11,7 +11,10 @@
 		FilterMenu,
 		Input,
 		Select,
-		type FilterOption
+		type FilterOption,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import {
 		Building2,
@@ -265,6 +268,14 @@
 		{ value: 'oauth2', label: 'OAuth sign-in' }
 	];
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
+
+	const view = new TableView(() => shown, {
+		integration: (i) => i.name,
+		status: (i) => HEALTH[health(i)].label,
+		addsToWorkflows: (i) => i.actionCount,
+		usedBy: (i) => i.usedBy.length,
+		lastUsed: (i) => lastUsed(i)
+	});
 </script>
 
 <PageTitle title="Integrations" />
@@ -398,110 +409,100 @@
 				: 'No integrations yet. Add one from the catalog.'}
 		</div>
 	{:else}
-		<div class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full min-w-[1040px] border-collapse text-sm" aria-label="Integrations">
-				<thead>
+		<Table {view} noun="integrations" class="min-w-[1040px]" aria-label="Integrations">
+			<thead>
+				<tr>
+					<Th sort="integration">Integration</Th>
+					<Th>Connected for</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="addsToWorkflows">Adds to workflows</Th>
+					<Th sort="usedBy">Used by</Th>
+					<Th sort="lastUsed">Last used</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as i (i.id)}
+					{@const h = health(i)}
+					{@const m = message(i)}
+					{@const used = lastUsed(i)}
 					<tr>
-						{#each ['Integration', 'Connected for', 'Status', 'Adds to workflows', 'Used by', 'Last used'] as h (h)}
-							<th
-								class="border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-							>
-								{h}
-							</th>
-						{/each}
-					</tr>
-				</thead>
-				<tbody>
-					{#each shown as i (i.id)}
-						{@const h = health(i)}
-						{@const m = message(i)}
-						{@const used = lastUsed(i)}
-						<tr
-							class="cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken"
-							onclick={() => {
-								openId = i.id;
-								open = true;
-							}}
-						>
-							<td class="h-16 px-2.5">
-								<div class="flex min-w-0 items-center gap-3">
-									{@render logo(i)}
-									<div class="min-w-0">
-										<button
-											type="button"
-											class="font-bold text-fg hover:underline"
-											onclick={(e) => {
-												e.stopPropagation();
-												openId = i.id;
-												open = true;
-											}}
-										>
-											{i.name}
-										</button>
-										<div class="mt-px text-[12.5px] text-fg-subtle">
-											<span class="font-mono">{i.key}</span> · {authText(i)}
-										</div>
+						<td>
+							<div class="flex min-w-0 items-center gap-3">
+								{@render logo(i)}
+								<div class="min-w-0">
+									<button
+										data-row-link
+										type="button"
+										onclick={() => {
+											openId = i.id;
+											open = true;
+										}}
+									>
+										{i.name}
+									</button>
+									<div class="mt-px text-[12.5px] text-fg-subtle">
+										<span class="font-mono">{i.key}</span> · {authText(i)}
 									</div>
 								</div>
-							</td>
-							<td class="px-2.5 whitespace-nowrap">{@render connectedFor(i)}</td>
-							<td class="px-2.5 whitespace-nowrap">
-								<Chip tone={HEALTH[h].tone}>
-									<span class="mr-1 size-[7px] rounded-full bg-current"></span>{HEALTH[h].label}
-								</Chip>
-								{#if m}
-									<div class="mt-1 max-w-[250px] truncate text-xs text-fg-subtle" title={m}>
-										{m}
-									</div>
-								{/if}
-							</td>
-							<td class="px-2.5 whitespace-nowrap">
-								{#if i.kind === 'mcp'}
-									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
-										<Cable size={14} />MCP tools
-									</span>
-								{:else if i.kind === 'graphql'}
-									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
-										<Network size={14} />GraphQL
-									</span>
-								{:else if i.kind === 'ai'}
-									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
-										<Sparkles size={14} />AI provider
-									</span>
-								{:else if i.kind === 'storage'}
-									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
-										<HardDrive size={14} />Storage
-									</span>
-								{:else if i.kind === 'database'}
-									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
-										<Database size={14} />Database
-									</span>
-								{:else}
-									<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
-										<Zap size={14} />{i.actionCount}
-										{i.actionCount === 1 ? 'step' : 'steps'}
-									</span>
-								{/if}
-							</td>
-							<td
-								class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted"
-								title={i.usedBy.map((w) => w.name).join(', ')}
-							>
-								{#if i.usedBy.length}
-									{i.usedBy.length}
-									{i.usedBy.length === 1 ? 'workflow' : 'workflows'}
-								{:else}
-									<span class="text-fg-subtle">Unused</span>
-								{/if}
-							</td>
-							<td class="px-2.5 text-[13px] whitespace-nowrap">
-								{#if used}{ago(used)}{:else}<span class="text-fg-subtle">Never</span>{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+							</div>
+						</td>
+						<td class="whitespace-nowrap">{@render connectedFor(i)}</td>
+						<td class="whitespace-nowrap">
+							<Chip tone={HEALTH[h].tone}>
+								<span class="mr-1 size-[7px] rounded-full bg-current"></span>{HEALTH[h].label}
+							</Chip>
+							{#if m}
+								<div class="mt-1 max-w-[250px] truncate text-xs text-fg-subtle" title={m}>
+									{m}
+								</div>
+							{/if}
+						</td>
+						<td class="whitespace-nowrap">
+							{#if i.kind === 'mcp'}
+								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+									<Cable size={14} />MCP tools
+								</span>
+							{:else if i.kind === 'graphql'}
+								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+									<Network size={14} />GraphQL
+								</span>
+							{:else if i.kind === 'ai'}
+								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+									<Sparkles size={14} />AI provider
+								</span>
+							{:else if i.kind === 'storage'}
+								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+									<HardDrive size={14} />Storage
+								</span>
+							{:else if i.kind === 'database'}
+								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+									<Database size={14} />Database
+								</span>
+							{:else}
+								<span class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted">
+									<Zap size={14} />{i.actionCount}
+									{i.actionCount === 1 ? 'step' : 'steps'}
+								</span>
+							{/if}
+						</td>
+						<td
+							class="text-[13px] whitespace-nowrap text-fg-muted"
+							title={i.usedBy.map((w) => w.name).join(', ')}
+						>
+							{#if i.usedBy.length}
+								{i.usedBy.length}
+								{i.usedBy.length === 1 ? 'workflow' : 'workflows'}
+							{:else}
+								<span class="text-fg-subtle">Unused</span>
+							{/if}
+						</td>
+						<td class="text-[13px] whitespace-nowrap">
+							{#if used}{ago(used)}{:else}<span class="text-fg-subtle">Never</span>{/if}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 
