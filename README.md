@@ -11,6 +11,7 @@ Every module runs on the engine. Mailbox polling, SLA escalation, AI triage and 
 - **Website:** [usehuxley.io](https://usehuxley.io)
 - **Documentation:** [docs.usehuxley.io](https://docs.usehuxley.io)
 - **Packs:** [packs.usehuxley.io](https://packs.usehuxley.io)
+- **Community:** [Discord](https://discord.gg/qkXXGe2wSR)
 - **License:** [MIT](LICENSE)
 
 ## What's in it
