@@ -30,10 +30,10 @@
 
 <div class="{fill ? 'min-h-0 flex-1' : 'max-h-80'} overflow-auto">
 	<table class="w-full text-sm" aria-label={label}>
-		<thead class="sticky top-0 bg-surface">
+		<thead class="hx-head sticky top-0 bg-surface">
 			<tr class="border-b border-border text-left text-xs text-fg-muted">
 				{#each answer.columns as c (c.key)}
-					<th scope="col" class="py-1.5 pr-3 font-medium {c.kind === 'number' ? 'text-right' : ''}">
+					<th scope="col" class="py-1.5 pr-3{c.kind === 'number' ? 'text-right' : ''}">
 						{c.label}
 					</th>
 				{/each}

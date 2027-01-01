@@ -401,7 +401,7 @@
 				aria-label="Lines"
 			>
 				<table class="w-full min-w-[880px] text-left text-sm">
-					<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+					<thead class="hx-head border-b border-border">
 						<tr>
 							<th scope="col" class="w-14 px-2 py-2.5"><span class="sr-only">Order</span></th>
 							<th scope="col" class="px-2 py-2.5">Item</th>

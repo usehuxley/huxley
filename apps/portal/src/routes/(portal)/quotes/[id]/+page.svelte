@@ -106,7 +106,7 @@
 
 	<Card>
 		<table class="w-full text-left text-sm" aria-label="What's quoted">
-			<thead class="border-b border-border text-xs font-bold text-fg-muted">
+			<thead class="hx-head border-b border-border">
 				<tr>
 					<th scope="col" class="py-2 pr-3">Item</th>
 					<th scope="col" class="py-2 pr-3 text-right">Quantity</th>

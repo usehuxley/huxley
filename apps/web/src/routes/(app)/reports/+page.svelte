@@ -70,7 +70,12 @@
 		kindFilter = [];
 		statusFilter = [];
 	}}
-	columns={[{ label: 'Key' }, { label: 'For' }, { label: 'Version' }, { label: 'Updated' }]}
+	columns={[
+		{ label: 'Key', sort: (i: Item) => i.key },
+		{ label: 'For', sort: (i: Item) => recordLabel(i.record) },
+		{ label: 'Version', sort: (i: Item) => i.currentVersion },
+		{ label: 'Updated', sort: (i: Item) => i.updatedAt }
+	]}
 	muted={(r: Item) => r.archived}
 	archiving={{
 		can: canManage,

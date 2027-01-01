@@ -53,10 +53,12 @@
 	matches={(e: Entry) => !kindFilter.length || kindFilter.includes(e.group)}
 	onClearFilters={() => (kindFilter = [])}
 	columns={[
-		{ label: 'Kind' },
-		{ label: 'Description' },
-		...(manyOrgs ? [{ label: 'Organization' }] : []),
-		{ label: 'Updated' }
+		{ label: 'Kind', sort: (i: Entry) => KINDS[i.group] },
+		{ label: 'Description', sort: (i: Entry) => i.description },
+		...(manyOrgs
+			? [{ label: 'Organization', sort: (i: Entry) => i.orgId && orgName.get(i.orgId) }]
+			: []),
+		{ label: 'Updated', sort: (i: Entry) => i.updatedAt }
 	]}
 	emptyDescription="Dashboards and reports you can see show here. They’re designed in Engine."
 >

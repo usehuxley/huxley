@@ -3,7 +3,16 @@
 	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { Building2, CircleDot, Plus } from '@lucide/svelte';
-	import { Badge, Button, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		EmptyState,
+		FilterMenu,
+		SearchBox,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { QUOTE_STATUSES, label, money, quoteRef, quoteTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
@@ -19,6 +28,16 @@
 	}
 	// Margins come only to those who may see costs (cost:read).
 	let showMargins = $derived(data.quotes.some((q) => q.totals.firstYearCost !== undefined));
+
+	const view = new TableView(() => data.quotes, {
+		quote: (q) => q.title,
+		client: (q) => q.orgName,
+		status: (q) => label(QUOTE_STATUSES, q.status),
+		oneTime: (q) => Number(q.totals.oneTime),
+		monthly: (q) => Number(q.totals.monthly),
+		margin: (q) => (q.totals.marginPct == null ? null : Number(q.totals.marginPct)),
+		updated: (q) => q.updatedAt
+	});
 </script>
 
 <PageTitle title="Quotes · Sales" />
@@ -90,55 +109,50 @@
 				: 'Quotes you draft for clients show here.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Quotes">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="quotes" aria-label="Quotes">
+			<thead>
+				<tr>
+					<Th sort="quote">Quote</Th>
+					<Th sort="client">Client</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="oneTime" align="right">One-time</Th>
+					<Th sort="monthly" align="right">Monthly</Th>
+					{#if showMargins}<Th sort="margin" align="right">Margin</Th>{/if}
+					<Th sort="updated" align="right">Updated</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as q (q.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Quote</th>
-						<th scope="col" class="px-4 py-2.5">Client</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5 text-right">One-time</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Monthly</th>
-						{#if showMargins}<th scope="col" class="px-4 py-2.5 text-right">Margin</th>{/if}
-						<th scope="col" class="px-4 py-2.5 text-right">Updated</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/sales/quotes/[id]', { id: q.id })}>
+								{q.title}
+							</a>
+							<span class="block font-mono text-xs text-fg-subtle">
+								{quoteRef(q.number)} · rev {q.revision}
+							</span>
+						</td>
+						<td class="text-fg-muted">{q.orgName}</td>
+						<td>
+							<Badge tone={quoteTone(q.status)}>{label(QUOTE_STATUSES, q.status)}</Badge>
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(q.totals.oneTime, q.currency)}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(q.totals.monthly, q.currency)}
+						</td>
+						{#if showMargins}
+							<td class="text-right font-mono tabular-nums">
+								{q.totals.marginPct != null ? `${q.totals.marginPct}%` : ''}
+							</td>
+						{/if}
+						<td class="text-right whitespace-nowrap text-fg-muted">
+							{new Date(q.updatedAt).toLocaleDateString()}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.quotes as q (q.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/sales/quotes/[id]', { id: q.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{q.title}
-								</a>
-								<span class="block font-mono text-xs text-fg-subtle">
-									{quoteRef(q.number)} · rev {q.revision}
-								</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{q.orgName}</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={quoteTone(q.status)}>{label(QUOTE_STATUSES, q.status)}</Badge>
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(q.totals.oneTime, q.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(q.totals.monthly, q.currency)}
-							</td>
-							{#if showMargins}
-								<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-									{q.totals.marginPct != null ? `${q.totals.marginPct}%` : ''}
-								</td>
-							{/if}
-							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
-								{new Date(q.updatedAt).toLocaleDateString()}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>

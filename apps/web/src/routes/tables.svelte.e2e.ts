@@ -1,0 +1,68 @@
+import { expect, request, test } from '@playwright/test';
+import { signInApi, signInPage, gotoHydrated } from '@usehuxley/e2e';
+
+// Full-stack: needs the API with a bootstrapped owner and HUXLEY_API_URL.
+// Runs only where the crm module is on (the e2e job's service-desk preset).
+const ownerEmail = process.env.E2E_EMAIL;
+const ownerPassword = process.env.E2E_PASSWORD;
+const apiUrl = process.env.HUXLEY_API_URL;
+const preset = process.env.E2E_PRESET ?? 'automation';
+
+test.describe('tables (sc-443)', () => {
+	test.skip(
+		!ownerEmail || !ownerPassword || !apiUrl,
+		'set E2E_EMAIL, E2E_PASSWORD, and HUXLEY_API_URL'
+	);
+	test.skip(preset === 'automation', 'the crm module is off in this run');
+
+	test('sort by a heading, turn the page, and open a row from any cell', async ({ page }) => {
+		const stamp = Date.now().toString(36);
+		const api = await request.newContext({
+			baseURL: apiUrl,
+			extraHTTPHeaders: { 'x-requested-with': 'huxley' }
+		});
+		await signInApi(api, ownerEmail, ownerPassword);
+		const orgs = (await (await api.get('/api/v1/orgs')).json()) as {
+			id: string;
+			parentId: string | null;
+		}[];
+		const parentId = orgs.find((o) => o.parentId === null)!.id;
+		for (let n = 1; n <= 52; n++) {
+			const made = await api.post('/api/v1/orgs', {
+				data: { parentId, kind: 'provider', name: `Pages ${stamp} ${n}` }
+			});
+			expect(made.status()).toBe(201);
+		}
+		await api.dispose();
+
+		await signInPage(page, ownerEmail, ownerPassword);
+		await gotoHydrated(page, `/providers?q=${encodeURIComponent(`Pages ${stamp}`)}`);
+		const table = page.getByRole('table', { name: 'Providers' });
+		const rows = table.locator('tbody tr');
+		const pages = page.getByRole('navigation', { name: 'Pages' });
+		await expect(rows).toHaveCount(50);
+		await expect(pages).toContainText('1–50 of 52 providers');
+
+		// Sorting covers every page, and orders numbers in names by value.
+		const name = table.getByRole('columnheader', { name: 'Name' });
+		await name.getByRole('button').click();
+		await expect(name).toHaveAttribute('aria-sort', 'ascending');
+		await expect(rows.first()).toContainText(`Pages ${stamp} 1`);
+		await expect(rows.nth(9)).toContainText(`Pages ${stamp} 10`);
+		await pages.getByRole('button', { name: 'Next Page' }).click();
+		await expect(rows).toHaveCount(2);
+		await expect(pages.getByRole('button', { name: 'Next Page' })).toBeDisabled();
+		await name.getByRole('button').click();
+		await expect(name).toHaveAttribute('aria-sort', 'descending');
+		await expect(rows.first()).toContainText(`Pages ${stamp} 52`);
+
+		await pages.getByLabel('Rows per page').selectOption('25');
+		await expect(rows).toHaveCount(25);
+		await expect(pages).toContainText('Page 1 of 3');
+
+		// Anywhere on the row opens it, like its name.
+		await rows.first().getByRole('cell').nth(1).click();
+		await expect(page).toHaveURL(/\/providers\/[0-9a-f-]{36}$/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Pages ${stamp} 52`);
+	});
+});

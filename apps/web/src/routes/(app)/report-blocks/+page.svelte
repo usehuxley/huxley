@@ -53,7 +53,11 @@
 	filtering={statusFilter.length > 0}
 	{matches}
 	onClearFilters={() => (statusFilter = [])}
-	columns={[{ label: 'Key' }, { label: 'Version' }, { label: 'Updated' }]}
+	columns={[
+		{ label: 'Key', sort: (i: Item) => i.key },
+		{ label: 'Version', sort: (i: Item) => i.currentVersion },
+		{ label: 'Updated', sort: (i: Item) => i.updatedAt }
+	]}
 	muted={(b: Item) => b.archived}
 	archiving={{
 		can: canManage,

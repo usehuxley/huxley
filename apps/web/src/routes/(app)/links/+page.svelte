@@ -2,7 +2,18 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { type SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
-	import { Button, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Button,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		toast,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import { ExternalLink, LayoutGrid, Link2, List, Pencil, Plus, Search } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
@@ -114,6 +125,12 @@
 				toast.push({ title: failed?.message ?? 'Something went wrong.', tone: 'danger' });
 			}
 		};
+
+	const table = new TableView(() => shown, {
+		name: (link) => link.name,
+		description: (link) => link.description,
+		category: (link) => link.category
+	});
 </script>
 
 <PageTitle title="Links" />
@@ -254,48 +271,47 @@
 				</section>
 			{/each}
 		{:else}
-			<div class="overflow-x-auto rounded-card border border-border bg-surface">
-				<table class="w-full text-sm">
-					<thead class="border-b border-border text-left text-xs text-fg-muted">
-						<tr>
-							<th class="px-4 py-2.5 font-medium">Name</th>
-							<th class="hidden px-4 py-2.5 font-medium md:table-cell">Description</th>
-							<th class="px-4 py-2.5 font-medium">Category</th>
-							{#if data.manage}<th class="w-px px-2 py-2.5">
-									<span class="sr-only">Edit</span>
-								</th>{/if}
-						</tr>
-					</thead>
-					<tbody>
-						{#each shown as link (link.id)}
-							<tr class="border-b border-border last:border-0 hover:bg-surface-sunken/60">
-								<td class="px-4 py-2.5">
-									<div class="flex items-center gap-2.5">
-										{@render logoOf(link, 'size-7 text-sm')}
-										<div class="min-w-0">
-											<a
-												href={link.url}
-												target="_blank"
-												rel="noopener noreferrer"
-												class="inline-flex items-center gap-1 font-medium text-fg hover:underline"
-											>
-												{link.name}
-												<ExternalLink size={12} class="text-fg-subtle" />
-											</a>
-											<p class="truncate text-xs text-fg-subtle">{host(link.url)}</p>
-										</div>
+			<Table view={table} noun="links">
+				<thead>
+					<tr>
+						<Th sort="name">Name</Th>
+						<Th sort="description" class="hidden md:table-cell">Description</Th>
+						<Th sort="category">Category</Th>
+						{#if data.manage}<Th class="w-px">
+								<span class="sr-only">Edit</span>
+							</Th>{/if}
+					</tr>
+				</thead>
+				<tbody>
+					{#each table.shown as link (link.id)}
+						<tr class="hover:bg-surface-sunken/60">
+							<td>
+								<div class="flex items-center gap-2.5">
+									{@render logoOf(link, 'size-7 text-sm')}
+									<div class="min-w-0">
+										<a
+											data-row-link
+											href={link.url}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="inline-flex items-center gap-1"
+										>
+											{link.name}
+											<ExternalLink size={12} class="text-fg-subtle" />
+										</a>
+										<p class="truncate text-xs text-fg-subtle">{host(link.url)}</p>
 									</div>
-								</td>
-								<td class="hidden px-4 py-2.5 text-fg-muted md:table-cell">
-									{link.description ?? ''}
-								</td>
-								<td class="px-4 py-2.5 text-fg-muted">{link.category ?? ''}</td>
-								{#if data.manage}<td class="px-2 py-1.5">{@render editButton(link)}</td>{/if}
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+								</div>
+							</td>
+							<td class="hidden text-fg-muted md:table-cell">
+								{link.description ?? ''}
+							</td>
+							<td class="text-fg-muted">{link.category ?? ''}</td>
+							{#if data.manage}<td>{@render editButton(link)}</td>{/if}
+						</tr>
+					{/each}
+				</tbody>
+			</Table>
 		{/if}
 	{/if}
 </div>

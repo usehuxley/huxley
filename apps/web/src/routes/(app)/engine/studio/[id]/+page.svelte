@@ -15,7 +15,8 @@
 		FilterMenu,
 		Tabs,
 		tray,
-		type FilterOption
+		type FilterOption,
+		Table
 	} from '@usehuxley/ui';
 	import {
 		Archive,
@@ -359,7 +360,7 @@
 									{/if}
 								</div>
 								{#if g.shown.length}
-									<table class="w-full border-collapse text-sm" aria-label={g.info.title}>
+									<Table card={false} aria-label={g.info.title}>
 										<tbody>
 											{#each g.shown as row (row.id)}
 												<tr class="border-b border-border last:border-b-0 hover:bg-surface-sunken">
@@ -367,6 +368,7 @@
 														<div class="flex items-center gap-2">
 															<!-- eslint-disable svelte/no-navigation-without-resolve -- editorOf() resolves it -->
 															<a
+																data-row-link
 																href={editorOf(g.kind, row.id)}
 																class="font-bold hover:underline {row.archived
 																	? 'text-fg-subtle'
@@ -430,7 +432,7 @@
 												</tr>
 											{/each}
 										</tbody>
-									</table>
+									</Table>
 								{:else}
 									<p class="px-4 py-5 text-[13px] text-fg-subtle">
 										{g.rows.length

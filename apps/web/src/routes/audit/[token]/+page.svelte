@@ -60,12 +60,12 @@
 					class="w-full text-left text-sm"
 					aria-label="Statement of Applicability: {f.frameworkName}"
 				>
-					<thead class="text-xs text-fg-muted">
+					<thead class="hx-head">
 						<tr>
-							<th class="py-2 pr-3 font-medium">Requirement</th>
-							<th class="py-2 pr-3 font-medium">Applies</th>
-							<th class="py-2 pr-3 font-medium">Status</th>
-							<th class="py-2 font-medium">Controls</th>
+							<th class="py-2 pr-3">Requirement</th>
+							<th class="py-2 pr-3">Applies</th>
+							<th class="py-2 pr-3">Status</th>
+							<th class="py-2">Controls</th>
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-border">

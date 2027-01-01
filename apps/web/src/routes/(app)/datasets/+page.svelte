@@ -78,7 +78,11 @@
 	href={(d: Item) => resolve('/(app)/datasets/[id]', { id: d.id })}
 	searchText={(d: Item) =>
 		`${d.key} ${d.description ?? ''} ${d.columns.map((c) => c.name).join(' ')}`}
-	columns={[{ label: 'Key' }, { label: 'Columns' }, { label: 'Updated' }]}
+	columns={[
+		{ label: 'Key', sort: (i: Item) => i.key },
+		{ label: 'Columns', sort: (i: Item) => i.columns.length },
+		{ label: 'Updated', sort: (i: Item) => i.updatedAt }
+	]}
 	{matches}
 	filtering={sourceFilter.length + updatedFilter.length > 0}
 	onClearFilters={() => {

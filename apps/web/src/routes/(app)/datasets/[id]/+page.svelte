@@ -5,7 +5,18 @@
 	import { lintJson } from '#lib/workflows/yaml-lint.ts';
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, CodeEditor, EmptyState, Field, Input, Select } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		CodeEditor,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		Table,
+		Th
+	} from '@usehuxley/ui';
 	import { Database } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
@@ -118,32 +129,30 @@
 				{#snippet icon()}<Database size={20} />{/snippet}
 			</EmptyState>
 		{:else}
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm" aria-label="Dataset rows">
-					<thead class="text-xs text-fg-muted">
+			<Table card={false} aria-label="Dataset rows">
+				<thead>
+					<tr>
+						{#each columns as column (column.name)}<Th>
+								{column.name}
+							</Th>{/each}
+						<Th>Organization</Th>
+						<Th>Synced</Th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-border">
+					{#each data.rows.rows as row, i (i)}
 						<tr>
-							{#each columns as column (column.name)}<th class="px-2 py-1 font-medium">
-									{column.name}
-								</th>{/each}
-							<th class="px-2 py-1 font-medium">Organization</th>
-							<th class="px-2 py-1 font-medium">Synced</th>
+							{#each columns as column (column.name)}
+								<td class="max-w-xs truncate">{cell(row[column.name])}</td>
+							{/each}
+							<td class="text-fg-muted">
+								{orgName.get(String(row._org_id)) ?? cell(row._org_id)}
+							</td>
+							<td class="text-fg-muted">{when(cell(row._synced_at))}</td>
 						</tr>
-					</thead>
-					<tbody class="divide-y divide-border">
-						{#each data.rows.rows as row, i (i)}
-							<tr>
-								{#each columns as column (column.name)}
-									<td class="max-w-xs truncate px-2 py-1">{cell(row[column.name])}</td>
-								{/each}
-								<td class="px-2 py-1 text-fg-muted">
-									{orgName.get(String(row._org_id)) ?? cell(row._org_id)}
-								</td>
-								<td class="px-2 py-1 text-fg-muted">{when(cell(row._synced_at))}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+					{/each}
+				</tbody>
+			</Table>
 			{#if pages > 1}
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolve() plus a query string -->
 				<nav class="mt-3 flex items-center gap-3 text-sm" aria-label="Pages">

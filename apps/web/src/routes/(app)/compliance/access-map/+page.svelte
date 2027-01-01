@@ -14,7 +14,10 @@
 		Input,
 		SearchBox,
 		Select,
-		Tabs
+		Tabs,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { toasted } from '#lib/compliance/enhance.ts';
 	import { refilter } from '#lib/lists/query.ts';
@@ -57,6 +60,27 @@
 			.sort((a, b) => a.name.localeCompare(b.name))
 			.map((n) => ({ value: n.id, label: `${n.name} (${named(NODE_KINDS, n.kind)})` }))
 	);
+
+	const nodeView = new TableView(() => shown, {
+		node: (n) => n.name,
+		auth: (n) => named(AUTH_MECHANISMS, n.authMechanism),
+		privilege: (n) => named(PRIVILEGES, n.privilege),
+		tenancy: (n) => named(TENANCIES, n.tenancy),
+		credential: (n) => named(STORAGES, n.credentialStorage),
+		out: (n) => n.hub.outDegree,
+		reaches: (n) => n.hub.reached,
+		score: (n) => n.score.value
+	});
+
+	const hubView = new TableView(() => m.hubs, {
+		node: (h) => names.get(h.nodeId),
+		outDegree: (h) => h.outDegree,
+		weighted: (h) => h.weightedOutDegree,
+		inDegree: (h) => h.inDegree,
+		reaches: (h) => h.reached,
+		controls: (h) => h.controlled,
+		impact: (h) => h.impact
+	});
 </script>
 
 <PageTitle title="Access Map" />
@@ -142,66 +166,60 @@
 		>
 			{#snippet panel(value)}
 				{#if value === 'nodes'}
-					<div class="overflow-x-auto rounded-card border border-border bg-surface">
-						<table class="w-full text-left text-sm" aria-label="Nodes">
-							<thead
-								class="border-b border-border bg-surface-sunken text-xs tracking-wide text-fg-muted uppercase"
-							>
-								<tr>
-									<th class="px-4 py-2.5 font-medium">Node</th>
-									<th class="px-4 py-2.5 font-medium">Auth</th>
-									<th class="px-4 py-2.5 font-medium">Privilege</th>
-									<th class="px-4 py-2.5 font-medium">Tenancy</th>
-									<th class="px-4 py-2.5 font-medium">Credential</th>
-									<th class="px-4 py-2.5 text-right font-medium">Out</th>
-									<th class="px-4 py-2.5 text-right font-medium">Reaches</th>
-									<th class="px-4 py-2.5 text-right font-medium">Score</th>
+					<Table view={nodeView} noun="nodes" aria-label="Nodes">
+						<thead>
+							<tr>
+								<Th sort="node">Node</Th>
+								<Th sort="auth">Auth</Th>
+								<Th sort="privilege">Privilege</Th>
+								<Th sort="tenancy">Tenancy</Th>
+								<Th sort="credential">Credential</Th>
+								<Th sort="out" align="right">Out</Th>
+								<Th sort="reaches" align="right">Reaches</Th>
+								<Th sort="score" align="right">Score</Th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-border">
+							{#each nodeView.shown as n (n.id)}
+								<tr class={n.status === 'disabled' ? 'opacity-60' : ''}>
+									<td>
+										<a
+											data-row-link
+											href={resolve('/(app)/compliance/access-map/[id]', { id: n.id })}
+										>
+											{n.name}
+										</a>
+										<p class="text-xs text-fg-subtle">
+											{named(NODE_KINDS, n.kind)}{#if n.status === 'disabled'}
+												· Disabled{/if}
+										</p>
+									</td>
+									<td class="text-fg-muted">
+										{named(AUTH_MECHANISMS, n.authMechanism)}
+									</td>
+									<td class="text-fg-muted">{named(PRIVILEGES, n.privilege)}</td>
+									<td class="text-fg-muted">{named(TENANCIES, n.tenancy)}</td>
+									<td class="text-fg-muted">
+										{named(STORAGES, n.credentialStorage)}
+									</td>
+									<td class="text-right tabular-nums">{n.hub.outDegree}</td>
+									<td class="text-right tabular-nums">
+										{n.hub.reached}{#if n.hub.controlled}
+											<span class="text-fg-subtle">({n.hub.controlled} controlled)</span>{/if}
+									</td>
+									<td class="text-right">
+										<Badge tone={bandTone(n.score.band)}>
+											{bandLabel(n.score.band)} · {n.score.value}
+										</Badge>
+									</td>
 								</tr>
-							</thead>
-							<tbody class="divide-y divide-border">
-								{#each shown as n (n.id)}
-									<tr class={n.status === 'disabled' ? 'opacity-60' : ''}>
-										<td class="px-4 py-2.5">
-											<a
-												href={resolve('/(app)/compliance/access-map/[id]', { id: n.id })}
-												class="font-medium text-fg hover:underline"
-											>
-												{n.name}
-											</a>
-											<p class="text-xs text-fg-subtle">
-												{named(NODE_KINDS, n.kind)}{#if n.status === 'disabled'}
-													· Disabled{/if}
-											</p>
-										</td>
-										<td class="px-4 py-2.5 text-fg-muted">
-											{named(AUTH_MECHANISMS, n.authMechanism)}
-										</td>
-										<td class="px-4 py-2.5 text-fg-muted">{named(PRIVILEGES, n.privilege)}</td>
-										<td class="px-4 py-2.5 text-fg-muted">{named(TENANCIES, n.tenancy)}</td>
-										<td class="px-4 py-2.5 text-fg-muted">
-											{named(STORAGES, n.credentialStorage)}
-										</td>
-										<td class="px-4 py-2.5 text-right tabular-nums">{n.hub.outDegree}</td>
-										<td class="px-4 py-2.5 text-right tabular-nums">
-											{n.hub.reached}{#if n.hub.controlled}
-												<span class="text-fg-subtle">({n.hub.controlled} controlled)</span>{/if}
-										</td>
-										<td class="px-4 py-2.5 text-right">
-											<Badge tone={bandTone(n.score.band)}>
-												{bandLabel(n.score.band)} · {n.score.value}
-											</Badge>
-										</td>
-									</tr>
-								{:else}
-									<tr>
-										<td colspan="8" class="px-4 py-6 text-center text-fg-subtle">
-											No nodes match.
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+							{:else}
+								<tr>
+									<td colspan="8" class="text-center text-fg-subtle"> No nodes match. </td>
+								</tr>
+							{/each}
+						</tbody>
+					</Table>
 				{:else if value === 'graph'}
 					<Card
 						title="Whole Map"
@@ -223,41 +241,41 @@
 						{#if m.hubs.length === 0}
 							<EmptyState title="No hubs" description="No node reaches another yet. Add edges." />
 						{:else}
-							<table class="w-full text-left text-sm" aria-label="Hubs">
-								<thead class="text-xs tracking-wide text-fg-muted uppercase">
+							<Table view={hubView} noun="hubs" card={false} aria-label="Hubs">
+								<thead>
 									<tr>
-										<th class="py-2 font-medium">#</th>
-										<th class="py-2 font-medium">Node</th>
-										<th class="py-2 text-right font-medium">Out-Degree</th>
-										<th class="py-2 text-right font-medium">Weighted</th>
-										<th class="py-2 text-right font-medium">In-Degree</th>
-										<th class="py-2 text-right font-medium">Reaches</th>
-										<th class="py-2 text-right font-medium">Controls</th>
-										<th class="py-2 text-right font-medium">Impact</th>
+										<Th>#</Th>
+										<Th sort="node">Node</Th>
+										<Th sort="outDegree" align="right">Out-Degree</Th>
+										<Th sort="weighted" align="right">Weighted</Th>
+										<Th sort="inDegree" align="right">In-Degree</Th>
+										<Th sort="reaches" align="right">Reaches</Th>
+										<Th sort="controls" align="right">Controls</Th>
+										<Th sort="impact" align="right">Impact</Th>
 									</tr>
 								</thead>
 								<tbody class="divide-y divide-border">
-									{#each m.hubs as h, i (h.nodeId)}
+									{#each hubView.shown as h, i (h.nodeId)}
 										<tr>
-											<td class="py-2 text-fg-subtle tabular-nums">{i + 1}</td>
-											<td class="py-2">
+											<td class="text-fg-subtle tabular-nums">{i + 1}</td>
+											<td>
 												<a
+													data-row-link
 													href={resolve('/(app)/compliance/access-map/[id]', { id: h.nodeId })}
-													class="font-medium text-fg hover:underline"
 												>
 													{names.get(h.nodeId)}
 												</a>
 											</td>
-											<td class="py-2 text-right tabular-nums">{h.outDegree}</td>
-											<td class="py-2 text-right tabular-nums">{impact(h.weightedOutDegree)}</td>
-											<td class="py-2 text-right tabular-nums">{h.inDegree}</td>
-											<td class="py-2 text-right tabular-nums">{h.reached}</td>
-											<td class="py-2 text-right tabular-nums">{h.controlled}</td>
-											<td class="py-2 text-right font-semibold tabular-nums">{impact(h.impact)}</td>
+											<td class="text-right tabular-nums">{h.outDegree}</td>
+											<td class="text-right tabular-nums">{impact(h.weightedOutDegree)}</td>
+											<td class="text-right tabular-nums">{h.inDegree}</td>
+											<td class="text-right tabular-nums">{h.reached}</td>
+											<td class="text-right tabular-nums">{h.controlled}</td>
+											<td class="text-right font-semibold tabular-nums">{impact(h.impact)}</td>
 										</tr>
 									{/each}
 								</tbody>
-							</table>
+							</Table>
 						{/if}
 					</Card>
 				{:else}

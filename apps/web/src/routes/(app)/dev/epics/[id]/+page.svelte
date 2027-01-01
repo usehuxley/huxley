@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { ArticleBody, Button, Card, Dialog, toast } from '@usehuxley/ui';
+	import { ArticleBody, Button, Card, Dialog, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import { Pencil, Plus, Trash2 } from '@lucide/svelte';
 	import EpicFields from '#lib/dev/EpicFields.svelte';
 	import Progress from '#lib/dev/Progress.svelte';
@@ -31,6 +31,14 @@
 				toast.push({ title: failed?.message ?? 'Something went wrong.', tone: 'danger' });
 			}
 		};
+
+	const storyView = new TableView(() => data.stories, {
+		story: (story) => story.title,
+		state: (story) => story.stateName,
+		owners: (story) => data.refs.people.find((p) => p.id === story.ownerIds[0])?.name,
+		for: (story) => (story.forClient ? story.orgName : 'Internal'),
+		points: (story) => story.estimate
+	});
 </script>
 
 <PageTitle title={`${epic.name} · Epics`} />
@@ -83,24 +91,22 @@
 	<section class="flex flex-col gap-3" aria-label="Stories">
 		<h2 class="text-lg font-semibold text-fg">Stories</h2>
 		{#if data.stories.length}
-			<div class="overflow-x-auto rounded-card border border-border bg-surface">
-				<table class="w-full text-sm">
-					<thead class="border-b border-border text-left text-xs text-fg-muted">
-						<tr>
-							<th class="px-4 py-2.5 font-medium">Story</th>
-							<th class="px-4 py-2.5 font-medium">State</th>
-							<th class="hidden px-4 py-2.5 font-medium lg:table-cell">Owners</th>
-							<th class="hidden px-4 py-2.5 font-medium md:table-cell">For</th>
-							<th class="px-4 py-2.5 text-right font-medium">Points</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each data.stories as story (story.id)}
-							<StoryRow {story} refs={data.refs} />
-						{/each}
-					</tbody>
-				</table>
-			</div>
+			<Table view={storyView} noun="stories">
+				<thead>
+					<tr>
+						<Th sort="story">Story</Th>
+						<Th sort="state">State</Th>
+						<Th sort="owners" class="hidden lg:table-cell">Owners</Th>
+						<Th sort="for" class="hidden md:table-cell">For</Th>
+						<Th sort="points" align="right">Points</Th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each storyView.shown as story (story.id)}
+						<StoryRow {story} refs={data.refs} />
+					{/each}
+				</tbody>
+			</Table>
 		{:else}
 			<p class="text-sm text-fg-muted">No stories in this epic yet.</p>
 		{/if}

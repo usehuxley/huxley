@@ -15,7 +15,10 @@
 		Input,
 		SearchBox,
 		Select,
-		tray
+		tray,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import ContactPicker from '#lib/marketing/ContactPicker.svelte';
@@ -63,6 +66,14 @@
 		d ? new Date(`${d}T00:00`).toLocaleDateString() : '—';
 	const count = (status: string) =>
 		data.results.members.find((m) => m.status === status)?.count ?? 0;
+
+	const memberView = new TableView(() => data.members, {
+		contact: (m) => m.name,
+		company: (m) => m.orgName,
+		status: (m) => label(MEMBER_STATUSES, m.status),
+		consent: (m) => m.consent && label(CONSENT, m.consent),
+		note: (m) => m.note
+	});
 </script>
 
 <PageTitle title={`${c.name} · Marketing`} />
@@ -160,66 +171,69 @@
 							</Button>
 						</div>
 					{/if}
-					<section class="overflow-x-auto rounded-card border border-border bg-surface">
-						<table class="w-full text-left text-sm" aria-label="Members">
-							<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+					{#each selected.filter((id) => !memberView.shown.some((m) => m.contactId === id)) as id (id)}
+						<!-- Picked on another page of the table. -->
+						<input type="hidden" name="contactId" value={id} />
+					{/each}
+					<Table view={memberView} noun="members" aria-label="Members">
+						<thead>
+							<tr>
+								{#if data.canManage}
+									<Th class="w-8">
+										<input
+											type="checkbox"
+											aria-label="Select all"
+											checked={allSelected}
+											onchange={(e) =>
+												(selected = e.currentTarget.checked
+													? data.members.map((m) => m.contactId)
+													: [])}
+										/>
+									</Th>
+								{/if}
+								<Th sort="contact">Contact</Th>
+								<Th sort="company">Company</Th>
+								<Th sort="status">Status</Th>
+								<Th sort="consent">Consent</Th>
+								<Th sort="note">Note</Th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each memberView.shown as m (m.contactId)}
 								<tr>
 									{#if data.canManage}
-										<th scope="col" class="w-8 px-3 py-2.5">
+										<td>
 											<input
 												type="checkbox"
-												aria-label="Select all"
-												checked={allSelected}
+												name="contactId"
+												value={m.contactId}
+												aria-label="Select {m.name}"
+												checked={selected.includes(m.contactId)}
 												onchange={(e) =>
 													(selected = e.currentTarget.checked
-														? data.members.map((m) => m.contactId)
-														: [])}
+														? [...selected, m.contactId]
+														: selected.filter((id) => id !== m.contactId))}
 											/>
-										</th>
+										</td>
 									{/if}
-									<th scope="col" class="px-4 py-2.5">Contact</th>
-									<th scope="col" class="px-4 py-2.5">Company</th>
-									<th scope="col" class="px-4 py-2.5">Status</th>
-									<th scope="col" class="px-4 py-2.5">Consent</th>
-									<th scope="col" class="px-4 py-2.5">Note</th>
+									<td>
+										<a data-row-link href={resolve('/(app)/contacts/[id]', { id: m.contactId })}>
+											{m.name}
+										</a>
+										{#if m.email}<span class="block text-xs text-fg-subtle">{m.email}</span>{/if}
+									</td>
+									<td class="text-fg-muted">{m.orgName}</td>
+									<td>
+										<Badge tone={memberTone(m.status)}>{label(MEMBER_STATUSES, m.status)}</Badge>
+									</td>
+									<td class="text-fg-muted">
+										{m.consent ? label(CONSENT, m.consent) : 'Not recorded'}
+									</td>
+									<td class="text-fg-muted">{m.note ?? ''}</td>
 								</tr>
-							</thead>
-							<tbody>
-								{#each data.members as m (m.contactId)}
-									<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-										{#if data.canManage}
-											<td class="px-3 py-2.5">
-												<input
-													type="checkbox"
-													name="contactId"
-													value={m.contactId}
-													aria-label="Select {m.name}"
-													bind:group={selected}
-												/>
-											</td>
-										{/if}
-										<td class="px-4 py-2.5">
-											<a
-												href={resolve('/(app)/contacts/[id]', { id: m.contactId })}
-												class="font-semibold text-fg hover:text-accent"
-											>
-												{m.name}
-											</a>
-											{#if m.email}<span class="block text-xs text-fg-subtle">{m.email}</span>{/if}
-										</td>
-										<td class="px-4 py-2.5 text-fg-muted">{m.orgName}</td>
-										<td class="px-4 py-2.5">
-											<Badge tone={memberTone(m.status)}>{label(MEMBER_STATUSES, m.status)}</Badge>
-										</td>
-										<td class="px-4 py-2.5 text-fg-muted">
-											{m.consent ? label(CONSENT, m.consent) : 'Not recorded'}
-										</td>
-										<td class="px-4 py-2.5 text-fg-muted">{m.note ?? ''}</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</section>
+							{/each}
+						</tbody>
+					</Table>
 				</form>
 			{/if}
 		</div>

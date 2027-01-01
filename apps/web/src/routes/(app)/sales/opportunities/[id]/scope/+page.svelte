@@ -338,7 +338,7 @@
 							{Number(data.actuals.estimated)} estimated hours logged.
 						</p>
 						<table class="mt-3 w-full text-left text-sm" aria-label="Estimate against actual">
-							<thead class="text-xs font-bold text-fg-subtle">
+							<thead class="hx-head">
 								<tr>
 									<th scope="col" class="py-1">Task</th>
 									<th scope="col" class="py-1 text-right">Estimated</th>

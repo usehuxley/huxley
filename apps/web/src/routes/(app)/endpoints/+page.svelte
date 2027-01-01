@@ -1,8 +1,15 @@
 <script lang="ts">
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { Button, FilterMenu, SearchBox, type FilterOption } from '@usehuxley/ui';
+	import {
+		Button,
+		FilterMenu,
+		SearchBox,
+		type FilterOption,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import {
 		Building2,
 		CircleDot,
@@ -86,7 +93,14 @@
 		);
 	});
 
-	const open = (d: Device) => goto(resolve('/(app)/endpoints/[id]', { id: d.id }));
+	const view = new TableView(() => shown, {
+		device: (d) => d.hostname,
+		organization: (d) => orgName.get(d.orgId),
+		status: (d) => deviceStatus(d.status).label,
+		agent: (d) => d.agentVersion,
+		canRun: (d) => ceilingLabel(d.ceiling),
+		lastSeen: (d) => d.lastSeenAt
+	});
 </script>
 
 <PageTitle title="Endpoints" />
@@ -188,67 +202,54 @@
 				No devices match.
 			</div>
 		{:else}
-			<div class="overflow-x-auto rounded-card border border-border bg-surface">
-				<table class="w-full min-w-[960px] border-collapse text-sm" aria-label="Devices">
-					<thead>
-						<tr>
-							{#each ['Device', 'Organization', 'Status', 'Agent', 'Can run', 'Last seen'] as h (h)}
-								<th
-									class="border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-								>
-									{h}
-								</th>
-							{/each}
+			<Table {view} noun="devices" class="min-w-[960px]" aria-label="Devices">
+				<thead>
+					<tr>
+						<Th sort="device">Device</Th>
+						<Th sort="organization">Organization</Th>
+						<Th sort="status">Status</Th>
+						<Th sort="agent">Agent</Th>
+						<Th sort="canRun">Can run</Th>
+						<Th sort="lastSeen">Last seen</Th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each view.shown as d (d.id)}
+						{@const s = deviceStatus(d.status)}
+						<tr class={d.status === 'revoked' ? 'opacity-60' : ''}>
+							<td>
+								<a data-row-link href={resolve('/(app)/endpoints/[id]', { id: d.id })}>
+									{d.hostname}
+								</a>
+								<div class="mt-px text-[12.5px] text-fg-subtle">
+									{osLabel(d.os)}{d.osVersion ? ` ${d.osVersion}` : ''}{d.arch
+										? ` · ${d.arch}`
+										: ''}
+								</div>
+							</td>
+							<td class="text-[13px] whitespace-nowrap text-fg-muted">
+								{orgName.get(d.orgId) ?? 'Another organization'}
+							</td>
+							<td class="whitespace-nowrap">
+								<Chip tone={s.tone}>
+									<span class="mr-1 size-[7px] rounded-full bg-current"></span>{s.label}
+								</Chip>
+							</td>
+							<td class="font-mono text-[12.5px] whitespace-nowrap text-fg-muted">
+								{d.agentVersion ?? '—'}
+							</td>
+							<td class="text-[13px] whitespace-nowrap text-fg-muted">
+								{ceilingLabel(d.ceiling)}
+							</td>
+							<td class="text-[13px] whitespace-nowrap">
+								{#if d.lastSeenAt}{ago(d.lastSeenAt)}{:else}<span class="text-fg-subtle">
+										Never
+									</span>{/if}
+							</td>
 						</tr>
-					</thead>
-					<tbody>
-						{#each shown as d (d.id)}
-							{@const s = deviceStatus(d.status)}
-							<tr
-								class="cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken {d.status ===
-								'revoked'
-									? 'opacity-60'
-									: ''}"
-								onclick={() => open(d)}
-							>
-								<td class="h-14 px-2.5">
-									<a
-										href={resolve('/(app)/endpoints/[id]', { id: d.id })}
-										class="font-bold text-fg hover:underline"
-										onclick={(e) => e.stopPropagation()}
-									>
-										{d.hostname}
-									</a>
-									<div class="mt-px text-[12.5px] text-fg-subtle">
-										{osLabel(d.os)}{d.osVersion ? ` ${d.osVersion}` : ''}{d.arch
-											? ` · ${d.arch}`
-											: ''}
-									</div>
-								</td>
-								<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
-									{orgName.get(d.orgId) ?? 'Another organization'}
-								</td>
-								<td class="px-2.5 whitespace-nowrap">
-									<Chip tone={s.tone}>
-										<span class="mr-1 size-[7px] rounded-full bg-current"></span>{s.label}
-									</Chip>
-								</td>
-								<td class="px-2.5 font-mono text-[12.5px] whitespace-nowrap text-fg-muted">
-									{d.agentVersion ?? '—'}
-								</td>
-								<td class="px-2.5 text-[13px] whitespace-nowrap text-fg-muted">
-									{ceilingLabel(d.ceiling)}
-								</td>
-								<td class="px-2.5 text-[13px] whitespace-nowrap">
-									{#if d.lastSeenAt}{ago(d.lastSeenAt)}{:else}<span class="text-fg-subtle">
-											Never
-										</span>{/if}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+					{/each}
+				</tbody>
+			</Table>
 		{/if}
 	{/if}
 </div>

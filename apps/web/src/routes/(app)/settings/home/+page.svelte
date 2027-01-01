@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { type SubmitFunction } from '$app/forms';
 	import { act, enhance } from '#lib/enhance.ts';
-	import { Badge, Button, Card, Dialog, Field, Select, toast } from '@usehuxley/ui';
+	import { Badge, Button, Card, Dialog, Field, Select, toast, Table, Th } from '@usehuxley/ui';
 	import AssignForm from '#lib/home/AssignForm.svelte';
 	import PersonSearchField from '#lib/people/PersonSearchField.svelte';
 	import type { PageProps } from './$types';
@@ -117,40 +117,37 @@
 				</a>.
 			</p>
 		{:else}
-			<table class="w-full text-sm" aria-label="Home dashboards">
+			<Table card={false} aria-label="Home dashboards">
 				<thead>
-					<tr class="text-left text-[12px] font-semibold text-fg-subtle">
-						<th class="py-2 pr-3">For</th>
-						<th class="py-2 pr-3">Dashboard</th>
-						<th class="py-2 pr-3">Priority</th>
-						<th class="py-2 pr-3">Set At</th>
-						<th class="py-2"><span class="sr-only">Actions</span></th>
+					<tr>
+						<Th>For</Th>
+						<Th>Dashboard</Th>
+						<Th>Priority</Th>
+						<Th>Set At</Th>
+						<Th><span class="sr-only">Actions</span></Th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-border">
 					{#each [...here, ...above] as a (a.id)}
 						<tr>
-							<td class="py-2 pr-3">
+							<td>
 								<Badge tone="neutral">{KIND[a.target] ?? a.target}</Badge>
 								<span class="ml-1 text-fg">
 									{a.target === 'org' ? 'Everyone' : (a.targetName ?? '—')}
 								</span>
 							</td>
-							<td class="py-2 pr-3">
-								<a
-									href={resolve('/(app)/dashboards/[id]', { id: a.dashboardId })}
-									class="text-accent hover:underline"
-								>
+							<td>
+								<a data-row-link href={resolve('/(app)/dashboards/[id]', { id: a.dashboardId })}>
 									{a.dashboardName}
 								</a>
 							</td>
-							<td class="py-2 pr-3 tabular-nums">
+							<td class="tabular-nums">
 								{a.target === 'role' || a.target === 'team' ? a.priority : ''}
 							</td>
-							<td class="py-2 pr-3 text-fg-muted">
+							<td class="text-fg-muted">
 								{a.orgId === data.org ? 'Here' : `${a.orgName} (above)`}
 							</td>
-							<td class="py-2 text-right">
+							<td class="text-right">
 								{#if a.orgId === data.org}
 									<form method="POST" action={act('removeHome')} use:enhance={notify}>
 										<input type="hidden" name="id" value={a.id} />
@@ -169,7 +166,7 @@
 						</tr>
 					{/each}
 				</tbody>
-			</table>
+			</Table>
 		{/if}
 		<p class="mt-4 text-[12.5px] text-fg-muted">
 			Home dashboards are this installation’s settings: packs and Git sync don’t carry them. To
@@ -240,28 +237,28 @@
 					</p>
 				{/if}
 				{#if p.candidates.length > 0}
-					<table class="w-full text-sm" aria-label="Assignments that apply to {p.userName}">
+					<Table card={false} aria-label="Assignments that apply to {p.userName}">
 						<thead>
-							<tr class="text-left text-[12px] font-semibold text-fg-subtle">
-								<th class="py-2 pr-3">For</th>
-								<th class="py-2 pr-3">Dashboard</th>
-								<th class="py-2 pr-3">Set At</th>
-								<th class="py-2">Result</th>
+							<tr>
+								<Th>For</Th>
+								<Th>Dashboard</Th>
+								<Th>Set At</Th>
+								<Th>Result</Th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-border">
 							{#each p.candidates as c (c.assignment.id)}
 								{@const a = c.assignment}
 								<tr>
-									<td class="py-2 pr-3">
+									<td>
 										<Badge tone="neutral">{KIND[a.target] ?? a.target}</Badge>
 										<span class="ml-1 text-fg">
 											{a.target === 'org' ? 'Everyone' : (a.targetName ?? '—')}
 										</span>
 									</td>
-									<td class="py-2 pr-3">{a.dashboardName}</td>
-									<td class="py-2 pr-3 text-fg-muted">{a.orgName}</td>
-									<td class="py-2">
+									<td>{a.dashboardName}</td>
+									<td class="text-fg-muted">{a.orgName}</td>
+									<td>
 										<Badge tone={OUTCOME[c.outcome]?.tone ?? 'neutral'}>
 											{OUTCOME[c.outcome]?.label ?? c.outcome}
 										</Badge>
@@ -269,7 +266,7 @@
 								</tr>
 							{/each}
 						</tbody>
-					</table>
+					</Table>
 				{/if}
 			</section>
 		{/if}

@@ -3,7 +3,19 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { toasted } from '#lib/compliance/enhance.ts';
-	import { Badge, Button, Card, EmptyState, Field, Input, Select, Switch } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Card,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		Switch,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -15,6 +27,15 @@
 		s === 'confirmed' ? 'success' : s === 'pending' ? 'warning' : 'neutral';
 	const label = (s: string) =>
 		s === 'confirmed' ? 'Confirmed' : s === 'pending' ? 'Waiting' : 'Expired';
+
+	const signupView = new TableView(() => data.signups, {
+		email: (s) => s.email,
+		name: (s) => [s.firstName, s.lastName].filter(Boolean).join(' '),
+		status: (s) => label(s.status),
+		signedUp: (s) => s.createdAt,
+		confirmed: (s) => s.confirmedAt,
+		from: (s) => s.ip
+	});
 </script>
 
 <PageTitle title="{f.name} · Sign-Up Forms" />
@@ -134,37 +155,35 @@
 		{#if data.signups.length === 0}
 			<EmptyState title="No Sign-Ups Yet" description="They show here once people use the form." />
 		{:else}
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm" aria-label="Sign-ups">
-					<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+			<Table view={signupView} noun="sign-ups" card={false} aria-label="Sign-ups">
+				<thead>
+					<tr>
+						<Th sort="email">Email</Th>
+						<Th sort="name">Name</Th>
+						<Th sort="status">Status</Th>
+						<Th sort="signedUp">Signed Up</Th>
+						<Th sort="confirmed">Confirmed</Th>
+						<Th sort="from">From</Th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each signupView.shown as s (s.id)}
 						<tr>
-							<th scope="col" class="px-3 py-2">Email</th>
-							<th scope="col" class="px-3 py-2">Name</th>
-							<th scope="col" class="px-3 py-2">Status</th>
-							<th scope="col" class="px-3 py-2">Signed Up</th>
-							<th scope="col" class="px-3 py-2">Confirmed</th>
-							<th scope="col" class="px-3 py-2">From</th>
+							<td class="text-fg">{s.email}</td>
+							<td class="text-fg-muted">
+								{[s.firstName, s.lastName].filter(Boolean).join(' ') || '—'}
+								{#if s.company}<span class="block text-xs">{s.company}</span>{/if}
+							</td>
+							<td><Badge tone={tone(s.status)}>{label(s.status)}</Badge></td>
+							<td class="text-fg-muted">{when(s.createdAt)}</td>
+							<td class="text-fg-muted">{when(s.confirmedAt)}</td>
+							<td class="text-xs text-fg-subtle" title={s.userAgent ?? ''}>
+								{s.ip ?? '—'}
+							</td>
 						</tr>
-					</thead>
-					<tbody>
-						{#each data.signups as s (s.id)}
-							<tr class="border-b border-border last:border-0">
-								<td class="px-3 py-2 text-fg">{s.email}</td>
-								<td class="px-3 py-2 text-fg-muted">
-									{[s.firstName, s.lastName].filter(Boolean).join(' ') || '—'}
-									{#if s.company}<span class="block text-xs">{s.company}</span>{/if}
-								</td>
-								<td class="px-3 py-2"><Badge tone={tone(s.status)}>{label(s.status)}</Badge></td>
-								<td class="px-3 py-2 text-fg-muted">{when(s.createdAt)}</td>
-								<td class="px-3 py-2 text-fg-muted">{when(s.confirmedAt)}</td>
-								<td class="px-3 py-2 text-xs text-fg-subtle" title={s.userAgent ?? ''}>
-									{s.ip ?? '—'}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+					{/each}
+				</tbody>
+			</Table>
 		{/if}
 	</Card>
 </div>

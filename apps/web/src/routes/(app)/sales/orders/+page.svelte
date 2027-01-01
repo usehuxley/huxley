@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { Building2, CircleDot } from '@lucide/svelte';
-	import { Badge, EmptyState, FilterMenu, SearchBox } from '@usehuxley/ui';
+	import { Badge, EmptyState, FilterMenu, SearchBox, Table, Th, TableView } from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { ORDER_STATUSES, label, money, orderTone } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
@@ -16,6 +16,15 @@
 		query = '';
 		refilter({ q: undefined, status: undefined, org: undefined });
 	}
+
+	const view = new TableView(() => data.orders, {
+		order: (o) => o.title,
+		client: (o) => o.orgName,
+		status: (o) => label(ORDER_STATUSES, o.status),
+		oneTime: (o) => Number(o.oneTime),
+		monthly: (o) => Number(o.monthly),
+		ordered: (o) => o.createdAt
+	});
 </script>
 
 <PageTitle title="Orders · Sales" />
@@ -72,47 +81,42 @@
 				: 'When a client accepts a quote, its order shows here to deliver.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Sales orders">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="orders" aria-label="Sales orders">
+			<thead>
+				<tr>
+					<Th sort="order">Order</Th>
+					<Th sort="client">Client</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="oneTime" align="right">One-time</Th>
+					<Th sort="monthly" align="right">Monthly</Th>
+					<Th sort="ordered" align="right">Ordered</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as o (o.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Order</th>
-						<th scope="col" class="px-4 py-2.5">Client</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5 text-right">One-time</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Monthly</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Ordered</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/sales/orders/[id]', { id: o.id })}>
+								{o.title}
+							</a>
+							<span class="block font-mono text-xs text-fg-subtle">SO-{o.number}</span>
+						</td>
+						<td class="text-fg-muted">{o.orgName}</td>
+						<td>
+							<Badge tone={orderTone(o.status)}>{label(ORDER_STATUSES, o.status)}</Badge>
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(o.oneTime, o.currency)}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(o.monthly, o.currency)}
+						</td>
+						<td class="text-right whitespace-nowrap text-fg-muted">
+							{new Date(o.createdAt).toLocaleDateString()}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.orders as o (o.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/sales/orders/[id]', { id: o.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{o.title}
-								</a>
-								<span class="block font-mono text-xs text-fg-subtle">SO-{o.number}</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{o.orgName}</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={orderTone(o.status)}>{label(ORDER_STATUSES, o.status)}</Badge>
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(o.oneTime, o.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(o.monthly, o.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right whitespace-nowrap text-fg-muted">
-								{new Date(o.createdAt).toLocaleDateString()}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>

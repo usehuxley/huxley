@@ -42,11 +42,11 @@
 	>
 		<div class="overflow-x-auto">
 			<table class="w-full text-left text-sm" aria-label="Who does what">
-				<thead class="text-xs text-fg-muted">
+				<thead class="hx-head">
 					<tr>
-						<th class="py-2 pr-3 font-medium">Control</th>
-						<th class="py-2 pr-3 font-medium">Responsible</th>
-						<th class="py-2 font-medium">Status</th>
+						<th class="py-2 pr-3">Control</th>
+						<th class="py-2 pr-3">Responsible</th>
+						<th class="py-2">Status</th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-border">

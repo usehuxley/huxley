@@ -26,7 +26,10 @@
 		Select,
 		Tabs,
 		toast,
-		type BadgeTone
+		type BadgeTone,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import SearchField from '#lib/search/SearchField.svelte';
 	import ScanList from '#lib/discovery/ScanList.svelte';
@@ -136,8 +139,16 @@
 	let query = $state(data.q);
 	let filtering = $derived(Boolean(data.q || data.status || data.type || data.missing));
 
-	const TH =
-		'border-b border-border px-2.5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle';
+	const deviceView = new TableView(() => data.devices, {
+		name: (d) => d.displayName,
+		ipAddress: (d) => d.ips[0],
+		macAddress: (d) => mac(d),
+		vendor: (d) => d.vendor,
+		type: (d) => typeName(d),
+		client: (d) => d.orgName,
+		status: (d) => STATUS[d.status]?.label ?? d.status,
+		lastSeen: (d) => d.lastSeen
+	});
 </script>
 
 <PageTitle title="Discovery · Assets" />
@@ -388,80 +399,75 @@
 						{#snippet icon()}<Radar size={20} />{/snippet}
 					</EmptyState>
 				{:else}
-					<div class="overflow-x-auto rounded-card border border-border bg-surface">
-						<table class="w-full border-collapse text-sm" aria-label="Discovered devices">
-							<thead>
+					<Table view={deviceView} noun="devices" aria-label="Discovered devices">
+						<thead>
+							<tr>
+								<Th sort="name">Name</Th>
+								<Th sort="ipAddress">IP Address</Th>
+								<Th sort="macAddress" class="hidden md:table-cell">MAC Address</Th>
+								<Th sort="vendor" class="hidden lg:table-cell">Vendor</Th>
+								<Th sort="type">Type</Th>
+								{#if showOrg}<Th sort="client" class="hidden md:table-cell">Client</Th>{/if}
+								<Th sort="status">Status</Th>
+								<Th sort="lastSeen" class="hidden lg:table-cell">Last Seen</Th>
+								<Th><span class="sr-only">Actions</span></Th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each deviceView.shown as d (d.id)}
 								<tr>
-									<th class={TH}>Name</th>
-									<th class={TH}>IP Address</th>
-									<th class="{TH} hidden md:table-cell">MAC Address</th>
-									<th class="{TH} hidden lg:table-cell">Vendor</th>
-									<th class={TH}>Type</th>
-									{#if showOrg}<th class="{TH} hidden md:table-cell">Client</th>{/if}
-									<th class={TH}>Status</th>
-									<th class="{TH} hidden lg:table-cell">Last Seen</th>
-									<th class={TH}><span class="sr-only">Actions</span></th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each data.devices as d (d.id)}
-									<tr class="border-b border-border last:border-b-0 hover:bg-surface-sunken">
-										<td class="h-12 px-2.5">
-											{#if d.assetId}
-												<a
-													class="font-bold text-fg hover:underline"
-													href={resolve('/(app)/assets/[id]', { id: d.assetId })}
-												>
-													{d.displayName}
-												</a>
-											{:else}
-												<span class="font-bold text-fg">{d.displayName}</span>
-											{/if}
-											{#if d.missingSince}
-												<span class="ml-1 text-xs text-warning">Not seen lately</span>
-											{/if}
-										</td>
-										<td class="px-2.5 font-mono text-xs text-fg-muted">{d.ips[0] ?? ''}</td>
-										<td class="hidden px-2.5 font-mono text-xs text-fg-muted md:table-cell">
-											{mac(d)}
-										</td>
-										<td class="hidden px-2.5 text-[13px] text-fg-muted lg:table-cell">
-											{d.vendor ?? ''}
-										</td>
-										<td class="px-2.5 text-[13px] text-fg-muted">{typeName(d)}</td>
-										{#if showOrg}
-											<td class="hidden px-2.5 text-[13px] text-fg-muted md:table-cell">
-												{d.orgName}
-											</td>
+									<td>
+										{#if d.assetId}
+											<a data-row-link href={resolve('/(app)/assets/[id]', { id: d.assetId })}>
+												{d.displayName}
+											</a>
+										{:else}
+											<span class="font-bold text-fg">{d.displayName}</span>
 										{/if}
-										<td class="px-2.5 whitespace-nowrap">
-											<Badge tone={STATUS[d.status]?.tone ?? 'neutral'}>
-												{STATUS[d.status]?.label ?? d.status}
-											</Badge>
+										{#if d.missingSince}
+											<span class="ml-1 text-xs text-warning">Not seen lately</span>
+										{/if}
+									</td>
+									<td class="font-mono text-xs text-fg-muted">{d.ips[0] ?? ''}</td>
+									<td class="hidden font-mono text-xs text-fg-muted md:table-cell">
+										{mac(d)}
+									</td>
+									<td class="hidden text-[13px] text-fg-muted lg:table-cell">
+										{d.vendor ?? ''}
+									</td>
+									<td class="text-[13px] text-fg-muted">{typeName(d)}</td>
+									{#if showOrg}
+										<td class="hidden text-[13px] text-fg-muted md:table-cell">
+											{d.orgName}
 										</td>
-										<td class="hidden px-2.5 text-[13px] text-fg-muted lg:table-cell">
-											{seen(d.lastSeen)}
-										</td>
-										<td class="px-2.5 text-right">
-											{#if data.canReview && d.status === 'ignored'}
-												<form method="POST" action="?/restore" use:enhance={done()}>
-													<input type="hidden" name="id" value={d.id} />
-													<Button
-														type="submit"
-														size="sm"
-														variant="ghost"
-														aria-label="Restore {d.displayName}"
-													>
-														Restore
-													</Button>
-												</form>
-											{/if}
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+									{/if}
+									<td class="whitespace-nowrap">
+										<Badge tone={STATUS[d.status]?.tone ?? 'neutral'}>
+											{STATUS[d.status]?.label ?? d.status}
+										</Badge>
+									</td>
+									<td class="hidden text-[13px] text-fg-muted lg:table-cell">
+										{seen(d.lastSeen)}
+									</td>
+									<td class="text-right">
+										{#if data.canReview && d.status === 'ignored'}
+											<form method="POST" action="?/restore" use:enhance={done()}>
+												<input type="hidden" name="id" value={d.id} />
+												<Button
+													type="submit"
+													size="sm"
+													variant="ghost"
+													aria-label="Restore {d.displayName}"
+												>
+													Restore
+												</Button>
+											</form>
+										{/if}
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</Table>
 				{/if}
 			{:else if value === 'topology'}
 				{#if !data.mapOrg}

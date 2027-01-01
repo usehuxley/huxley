@@ -3,7 +3,7 @@
 	import { menuItem } from '#lib/lists/menu.ts';
 	import { DropdownMenu } from 'bits-ui';
 	import { applyAction, deserialize, enhance } from '$app/forms';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -14,7 +14,10 @@
 		FilterMenu,
 		Select,
 		toast,
-		type FilterOption
+		type FilterOption,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import {
 		Archive,
@@ -111,10 +114,6 @@
 		orgFilter = [];
 	}
 	const href = (p: Project) => resolve('/(app)/engine/studio/[id]', { id: p.id });
-	function rowClick(e: MouseEvent, p: Project) {
-		if ((e.target as HTMLElement).closest('a, button')) return;
-		void goto(href(p));
-	}
 
 	// A row's ⋮ menu and "+ Tag" act on one project, through this page's actions.
 	let target = $state<Project | null>(null);
@@ -192,6 +191,13 @@
 		if (!orgId) orgId = data.orgs[0]?.id ?? '';
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
+
+	const view = new TableView(() => rows, {
+		project: (p) => p.name,
+		organization: (p) => orgName.get(p.orgId),
+		items: (p) => Object.values(p.counts).reduce((n, c) => n + Number(c), 0),
+		updated: (p) => p.updatedAt
+	});
 </script>
 
 {#snippet rowMenu(p: Project)}
@@ -333,79 +339,71 @@
 			</EmptyState>
 		</div>
 	{:else}
-		<div class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full min-w-[760px] border-collapse text-sm" aria-label="Projects">
-				<thead>
+		<Table {view} noun="projects" class="min-w-[760px]" aria-label="Projects">
+			<thead>
+				<tr>
+					<Th sort="project">Project</Th>{#if manyOrgs}<Th sort="organization">
+							Organization
+						</Th>{/if}<Th sort="items">Items</Th><Th sort="updated">Updated</Th>
+					<Th class="w-10">
+						<span class="sr-only">Actions</span>
+					</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as p (p.id)}
 					<tr>
-						{#each manyOrgs ? ['Project', 'Organization', 'Items', 'Updated'] : ['Project', 'Items', 'Updated'] as label (label)}
-							<th
-								class="border-b border-border px-3 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-							>
-								{label}
-							</th>
-						{/each}
-						<th class="w-10 border-b border-border px-1.5 py-2">
-							<span class="sr-only">Actions</span>
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each rows as p (p.id)}
-						<tr
-							class="cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken"
-							onclick={(e) => rowClick(e, p)}
-						>
-							<td class="h-[58px] px-3 py-1.5">
-								<div class="flex items-center gap-2">
-									<FolderKanban size={16} class="text-accent" aria-hidden="true" />
-									<a
-										href={href(p)}
-										class="font-bold hover:underline {p.archived ? 'text-fg-subtle' : 'text-fg'}"
+						<td class="h-[58px]">
+							<div class="flex items-center gap-2">
+								<FolderKanban size={16} class="text-accent" aria-hidden="true" />
+								<a
+									data-row-link
+									href={href(p)}
+									class="font-bold hover:underline {p.archived ? 'text-fg-subtle' : 'text-fg'}"
+								>
+									{p.name}
+								</a>
+								<code class="font-mono text-xs text-fg-muted">{p.key}</code>
+								{#if p.archived}<Chip>Archived</Chip>{/if}
+							</div>
+							<div class="mt-1 flex flex-wrap items-center gap-1.5">
+								{#each tagsOf(p) as tag (tag.id)}
+									<TagChip
+										name={tag.name}
+										tone={tag.color}
+										title="Show only {tag.name}"
+										onclick={() => (tagFilter = [tag.id])}
+									/>
+								{/each}
+								{#if canManage}
+									<button
+										type="button"
+										class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle hover:border-accent hover:text-accent"
+										onclick={() => startOn(p, 'tags')}
 									>
-										{p.name}
-									</a>
-									<code class="font-mono text-xs text-fg-muted">{p.key}</code>
-									{#if p.archived}<Chip>Archived</Chip>{/if}
-								</div>
-								<div class="mt-1 flex flex-wrap items-center gap-1.5">
-									{#each tagsOf(p) as tag (tag.id)}
-										<TagChip
-											name={tag.name}
-											tone={tag.color}
-											title="Show only {tag.name}"
-											onclick={() => (tagFilter = [tag.id])}
-										/>
-									{/each}
-									{#if canManage}
-										<button
-											type="button"
-											class="h-5 rounded border border-dashed border-border-strong px-1.5 text-[11.5px] font-semibold text-fg-subtle hover:border-accent hover:text-accent"
-											onclick={() => startOn(p, 'tags')}
-										>
-											+ Tag
-										</button>
-									{/if}
-								</div>
+										+ Tag
+									</button>
+								{/if}
+							</div>
+						</td>
+						{#if manyOrgs}
+							<td class="text-[13px] whitespace-nowrap text-fg-muted">
+								{orgName.get(p.orgId) ?? ''}
 							</td>
-							{#if manyOrgs}
-								<td class="px-3 text-[13px] whitespace-nowrap text-fg-muted">
-									{orgName.get(p.orgId) ?? ''}
-								</td>
-							{/if}
-							<td class="px-3 text-[13px] text-fg-muted">{countsLine(p.counts)}</td>
-							<td class="px-3 text-[13px] whitespace-nowrap text-fg-muted">{ago(p.updatedAt)}</td>
-							<td class="w-10 px-1.5 text-right">{@render rowMenu(p)}</td>
-						</tr>
-					{:else}
-						<tr>
-							<td colspan={manyOrgs ? 5 : 4} class="h-[120px] px-4 text-center text-fg-subtle">
-								{anyFilter ? 'No projects match these filters.' : 'Every project is archived.'}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+						{/if}
+						<td class="text-[13px] text-fg-muted">{countsLine(p.counts)}</td>
+						<td class="text-[13px] whitespace-nowrap text-fg-muted">{ago(p.updatedAt)}</td>
+						<td class="w-10 text-right">{@render rowMenu(p)}</td>
+					</tr>
+				{:else}
+					<tr>
+						<td colspan={manyOrgs ? 5 : 4} class="h-[120px] text-center text-fg-subtle">
+							{anyFilter ? 'No projects match these filters.' : 'Every project is archived.'}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

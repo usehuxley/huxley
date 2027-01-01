@@ -3,7 +3,17 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { Plus, Trash2 } from '@lucide/svelte';
-	import { Badge, Button, Dialog, Input, Select, Switch } from '@usehuxley/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		Input,
+		Select,
+		Switch,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import FieldPlacer from '#lib/signing/FieldPlacer.svelte';
 	import type { PlacedField } from '#lib/signing/labels.ts';
 	import {
@@ -134,6 +144,22 @@
 
 	const documentUrl = $derived(resolve('/(app)/signing/[id]/document', { id: env.id }));
 	const nextStep = () => Math.max(1, ...rows.map((r) => r.step));
+
+	const recipientView = new TableView(() => env.recipients, {
+		step: (r) => r.step,
+		recipient: (r) => r.name,
+		status: (r) => label(RECIPIENT_STATUSES, r.status),
+		signed: (r) => r.signedAt,
+		verifiedBy: (r) => r.verifiedBy,
+		from: (r) => r.ip
+	});
+
+	const trailView = new TableView(() => data.trail?.events ?? [], {
+		when: (ev) => ev.at,
+		what: (ev) => ev.kind,
+		who: (ev) => ev.recipientName ?? ev.actorName,
+		from: (ev) => ev.ip
+	});
 </script>
 
 <PageTitle title="{env.title} · Signing" />
@@ -369,48 +395,46 @@
 			<FieldPlacer src={documentUrl} {parties} bind:fields />
 		</section>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Recipients">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table view={recipientView} noun="recipients" aria-label="Recipients">
+			<thead>
+				<tr>
+					<Th sort="step">Step</Th>
+					<Th sort="recipient">Recipient</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="signed">Signed</Th>
+					<Th sort="verifiedBy">Verified By</Th>
+					<Th sort="from">From</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each recipientView.shown as r (r.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Step</th>
-						<th scope="col" class="px-4 py-2.5">Recipient</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Signed</th>
-						<th scope="col" class="px-4 py-2.5">Verified By</th>
-						<th scope="col" class="px-4 py-2.5">From</th>
+						<td class="text-fg-muted">{r.step}</td>
+						<td>
+							<span class="font-semibold text-fg">{r.name}</span>
+							<span class="block text-xs text-fg-subtle">
+								{r.email}{r.role === 'cc' ? ' · CC' : ''}
+							</span>
+						</td>
+						<td>
+							{#if r.role === 'signer'}
+								<Badge tone={recipientTone(r.status)}>
+									{label(RECIPIENT_STATUSES, r.status)}
+								</Badge>
+							{/if}
+							{#if r.declineReason}<span class="block text-xs text-fg-muted">
+									{r.declineReason}
+								</span>{/if}
+						</td>
+						<td class="text-fg-muted">{when(r.signedAt)}</td>
+						<td class="text-fg-muted">
+							{r.verifiedBy ? (VERIFICATIONS[r.verifiedBy] ?? r.verifiedBy) : ''}
+						</td>
+						<td class="font-mono text-xs text-fg-muted">{r.ip ?? ''}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each env.recipients as r (r.id)}
-						<tr class="border-b border-border last:border-0">
-							<td class="px-4 py-2.5 text-fg-muted">{r.step}</td>
-							<td class="px-4 py-2.5">
-								<span class="font-semibold text-fg">{r.name}</span>
-								<span class="block text-xs text-fg-subtle">
-									{r.email}{r.role === 'cc' ? ' · CC' : ''}
-								</span>
-							</td>
-							<td class="px-4 py-2.5">
-								{#if r.role === 'signer'}
-									<Badge tone={recipientTone(r.status)}>
-										{label(RECIPIENT_STATUSES, r.status)}
-									</Badge>
-								{/if}
-								{#if r.declineReason}<span class="block text-xs text-fg-muted">
-										{r.declineReason}
-									</span>{/if}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{when(r.signedAt)}</td>
-							<td class="px-4 py-2.5 text-fg-muted">
-								{r.verifiedBy ? (VERIFICATIONS[r.verifiedBy] ?? r.verifiedBy) : ''}
-							</td>
-							<td class="px-4 py-2.5 font-mono text-xs text-fg-muted">{r.ip ?? ''}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 
 		<section class="flex flex-col gap-3">
 			<h2 class="text-base font-bold text-fg">Document</h2>
@@ -425,30 +449,28 @@
 						{data.trail.valid ? 'Chain Intact' : 'Chain Broken'}
 					</Badge>
 				</div>
-				<div class="overflow-x-auto rounded-card border border-border bg-surface">
-					<table class="w-full text-left text-sm" aria-label="Audit trail">
-						<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+				<Table view={trailView} noun="events" aria-label="Audit trail">
+					<thead>
+						<tr>
+							<Th sort="when">When</Th>
+							<Th sort="what">What</Th>
+							<Th sort="who">Who</Th>
+							<Th sort="from">From</Th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each trailView.shown as ev (ev.seq)}
 							<tr>
-								<th scope="col" class="px-4 py-2.5">When</th>
-								<th scope="col" class="px-4 py-2.5">What</th>
-								<th scope="col" class="px-4 py-2.5">Who</th>
-								<th scope="col" class="px-4 py-2.5">From</th>
+								<td class="whitespace-nowrap text-fg-muted">{when(ev.at)}</td>
+								<td class="text-fg">{ev.kind.replaceAll('_', ' ')}</td>
+								<td class="text-fg-muted">
+									{ev.recipientName ?? ev.actorName ?? 'Huxley'}
+								</td>
+								<td class="font-mono text-xs text-fg-muted">{ev.ip ?? ''}</td>
 							</tr>
-						</thead>
-						<tbody>
-							{#each data.trail.events as ev (ev.seq)}
-								<tr class="border-b border-border last:border-0">
-									<td class="px-4 py-2 whitespace-nowrap text-fg-muted">{when(ev.at)}</td>
-									<td class="px-4 py-2 text-fg">{ev.kind.replaceAll('_', ' ')}</td>
-									<td class="px-4 py-2 text-fg-muted">
-										{ev.recipientName ?? ev.actorName ?? 'Huxley'}
-									</td>
-									<td class="px-4 py-2 font-mono text-xs text-fg-muted">{ev.ip ?? ''}</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
+						{/each}
+					</tbody>
+				</Table>
 				<p class="font-mono text-xs break-all text-fg-subtle">Trail hash: {data.trail.head}</p>
 			</section>
 		{/if}

@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Card, EmptyState, toast } from '@usehuxley/ui';
+	import { Badge, Button, Card, EmptyState, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import { OUTCOMES, linkState } from '#lib/secret-links/options.ts';
 	import type { PageProps } from './$types';
 
@@ -25,6 +25,13 @@
 				tone: result.type === 'success' ? 'success' : 'danger'
 			});
 		};
+
+	const view = new TableView(() => data.detail.opened, {
+		when: (v) => v.at,
+		outcome: (v) => OUTCOMES[v.outcome] ?? v.outcome,
+		ipAddress: (v) => v.ip,
+		browser: (v) => v.userAgent
+	});
 </script>
 
 <PageTitle title="{link.label || 'Secret Link'} · Secret Links" />
@@ -115,31 +122,28 @@
 		{#if data.detail.opened.length === 0}
 			<EmptyState title="Not Opened Yet" description="Each try at opening it shows here." />
 		{:else}
-			<table class="w-full text-left text-sm" aria-label="Tries at opening the link">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+			<Table {view} noun="tries" card={false} aria-label="Tries at opening the link">
+				<thead>
 					<tr>
-						<th scope="col" class="py-2 pr-4">When</th>
-						<th scope="col" class="py-2 pr-4">Outcome</th>
-						<th scope="col" class="py-2 pr-4">IP Address</th>
-						<th scope="col" class="py-2">Browser</th>
+						<Th sort="when">When</Th>
+						<Th sort="outcome">Outcome</Th>
+						<Th sort="ipAddress">IP Address</Th>
+						<Th sort="browser">Browser</Th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each data.detail.opened as v, i (i)}
-						<tr class="border-b border-border last:border-0">
-							<td class="py-2 pr-4 whitespace-nowrap text-fg">{when(v.at)}</td>
-							<td class="py-2 pr-4 text-fg">{OUTCOMES[v.outcome] ?? v.outcome}</td>
-							<td class="py-2 pr-4 font-mono text-xs text-fg-muted">{v.ip ?? ''}</td>
-							<td
-								class="max-w-[40ch] truncate py-2 text-xs text-fg-muted"
-								title={v.userAgent ?? ''}
-							>
+					{#each view.shown as v, i (i)}
+						<tr>
+							<td class="whitespace-nowrap text-fg">{when(v.at)}</td>
+							<td class="text-fg">{OUTCOMES[v.outcome] ?? v.outcome}</td>
+							<td class="font-mono text-xs text-fg-muted">{v.ip ?? ''}</td>
+							<td class="max-w-[40ch] truncate text-xs text-fg-muted" title={v.userAgent ?? ''}>
 								{v.userAgent ?? ''}
 							</td>
 						</tr>
 					{/each}
 				</tbody>
-			</table>
+			</Table>
 		{/if}
 	</Card>
 </div>

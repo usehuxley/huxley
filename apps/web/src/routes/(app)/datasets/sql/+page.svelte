@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Button, Card, CodeEditor, toast } from '@usehuxley/ui';
+	import { Button, Card, CodeEditor, toast, Table, Th, TableView } from '@usehuxley/ui';
 	import { Copy, Search } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 
@@ -40,6 +40,13 @@
 		if (typeof v === 'number' || typeof v === 'boolean') return String(v);
 		return JSON.stringify(v);
 	};
+
+	const tableView = new TableView(() => tables, {
+		table: (d) => table(d.id),
+		dataset: (d) => d.name,
+		organization: (d) => d.orgName,
+		columns: (d) => d.columns.length
+	});
 </script>
 
 <PageTitle title="SQL Console · Datasets" />
@@ -91,26 +98,24 @@
 			title="Result"
 			description="{result.rows.length} row(s){result.truncated ? ', cut off at 1,000' : ''}."
 		>
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm" aria-label="Query result">
-					<thead class="text-xs text-fg-muted">
+			<Table card={false} aria-label="Query result">
+				<thead>
+					<tr>
+						{#each result.columns as column, i (i)}<Th>
+								{column}
+							</Th>{/each}
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-border">
+					{#each result.rows as row, r (r)}
 						<tr>
-							{#each result.columns as column, i (i)}<th class="px-2 py-1 font-medium">
-									{column}
-								</th>{/each}
+							{#each result.columns as column, i (i)}
+								<td class="max-w-xs truncate font-mono text-xs">{cell(row[column])}</td>
+							{/each}
 						</tr>
-					</thead>
-					<tbody class="divide-y divide-border">
-						{#each result.rows as row, r (r)}
-							<tr>
-								{#each result.columns as column, i (i)}
-									<td class="max-w-xs truncate px-2 py-1 font-mono text-xs">{cell(row[column])}</td>
-								{/each}
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+					{/each}
+				</tbody>
+			</Table>
 		</Card>
 	{/if}
 	<Card
@@ -135,22 +140,24 @@
 			<p class="text-sm text-fg-muted">No datasets yet.</p>
 		{:else}
 			<div class="-mx-5 -my-4 overflow-x-auto">
-				<table class="w-full min-w-[760px] border-collapse text-sm" aria-label="Dataset tables">
+				<Table
+					view={tableView}
+					noun="tables"
+					card={false}
+					class="min-w-[760px]"
+					aria-label="Dataset tables"
+				>
 					<thead>
 						<tr>
-							{#each ['Table', 'Dataset', 'Organization', 'Columns'] as h (h)}
-								<th
-									class="border-b border-border px-5 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-								>
-									{h}
-								</th>
-							{/each}
+							<Th sort="table">Table</Th><Th sort="dataset">Dataset</Th><Th sort="organization">
+								Organization
+							</Th><Th sort="columns">Columns</Th>
 						</tr>
 					</thead>
 					<tbody>
-						{#each tables as d (d.id)}
-							<tr class="border-b border-border last:border-b-0 hover:bg-surface-sunken">
-								<td class="px-5 py-2 whitespace-nowrap">
+						{#each tableView.shown as d (d.id)}
+							<tr>
+								<td class="whitespace-nowrap">
 									<span class="inline-flex items-center gap-1.5">
 										<code class="font-mono text-xs text-fg">{table(d.id)}</code>
 										<button
@@ -164,24 +171,24 @@
 										</button>
 									</span>
 								</td>
-								<td class="px-5 py-2">
+								<td>
 									<span class="font-semibold text-fg">{d.name}</span>
 									<span class="ml-1 font-mono text-xs text-fg-subtle">{d.key}</span>
 								</td>
-								<td class="px-5 py-2 whitespace-nowrap text-fg-muted">{d.orgName}</td>
-								<td class="max-w-md px-5 py-2 font-mono text-xs text-fg-muted">
+								<td class="whitespace-nowrap text-fg-muted">{d.orgName}</td>
+								<td class="max-w-md font-mono text-xs text-fg-muted">
 									{d.columns.join(', ')}
 								</td>
 							</tr>
 						{:else}
 							<tr>
-								<td colspan="4" class="px-5 py-6 text-center text-fg-subtle">
+								<td colspan="4" class="text-center text-fg-subtle">
 									No tables match “{find}”.
 								</td>
 							</tr>
 						{/each}
 					</tbody>
-				</table>
+				</Table>
 			</div>
 		{/if}
 	</Card>

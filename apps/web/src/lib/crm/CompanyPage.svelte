@@ -29,7 +29,10 @@
 		Switch,
 		Tabs,
 		toast,
-		tray
+		tray,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import VaultPanel from '#lib/vault/VaultPanel.svelte';
 	import { WidgetGrid } from '@usehuxley/widgets';
@@ -150,6 +153,19 @@
 				if (message) toast.push({ title: message, tone: 'danger' });
 			}
 		};
+
+	const contactView = new TableView(() => data.contacts.items, {
+		name: (contact) => contact.name,
+		jobTitle: (contact) => contact.companies.find((c) => c.orgId === data.org.id)?.jobTitle,
+		email: (contact) => contact.email,
+		phone: (contact) => contact.phone ?? contact.mobile
+	});
+
+	const userView = new TableView(() => data.users ?? [], {
+		name: (a) => a.userName ?? a.teamName,
+		role: (a) => a.roleName,
+		subOrganizations: (a) => a.inherit
+	});
 </script>
 
 <PageTitle title={`${data.org.name} · ${noun}s`} />
@@ -384,43 +400,36 @@
 							{data.search ? 'No contacts match.' : 'No contacts yet.'}
 						</p>
 					{:else}
-						<div class="overflow-x-auto rounded-card border border-border bg-surface">
-							<table class="w-full text-left text-sm" aria-label="Contacts">
-								<thead
-									class="border-b border-border bg-surface-sunken text-xs tracking-wide text-fg-muted uppercase"
-								>
+						<Table view={contactView} noun="contacts" aria-label="Contacts">
+							<thead>
+								<tr>
+									<Th sort="name">Name</Th>
+									<Th sort="jobTitle">Job title</Th>
+									<Th sort="email">Email</Th>
+									<Th sort="phone">Phone</Th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each contactView.shown as contact (contact.id)}
+									{@const here = contact.companies.find((c) => c.orgId === data.org.id)}
 									<tr>
-										<th scope="col" class="px-4 py-2.5 font-medium">Name</th>
-										<th scope="col" class="px-4 py-2.5 font-medium">Job title</th>
-										<th scope="col" class="px-4 py-2.5 font-medium">Email</th>
-										<th scope="col" class="px-4 py-2.5 font-medium">Phone</th>
+										<td class="font-medium">
+											<a data-row-link href={resolve('/(app)/contacts/[id]', { id: contact.id })}>
+												{contact.name}
+											</a>
+											{#if here && !here.isPrimary}
+												<Badge>Also at {contact.companies[0]?.orgName}</Badge>
+											{/if}
+										</td>
+										<td class="text-fg-muted">{here?.jobTitle ?? ''}</td>
+										<td class="text-fg-muted">{contact.email ?? ''}</td>
+										<td class="text-fg-muted">
+											{contact.phone ?? contact.mobile ?? ''}
+										</td>
 									</tr>
-								</thead>
-								<tbody>
-									{#each data.contacts.items as contact (contact.id)}
-										{@const here = contact.companies.find((c) => c.orgId === data.org.id)}
-										<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-											<td class="px-4 py-2.5 font-medium">
-												<a
-													class="text-fg hover:text-accent"
-													href={resolve('/(app)/contacts/[id]', { id: contact.id })}
-												>
-													{contact.name}
-												</a>
-												{#if here && !here.isPrimary}
-													<Badge>Also at {contact.companies[0]?.orgName}</Badge>
-												{/if}
-											</td>
-											<td class="px-4 py-2.5 text-fg-muted">{here?.jobTitle ?? ''}</td>
-											<td class="px-4 py-2.5 text-fg-muted">{contact.email ?? ''}</td>
-											<td class="px-4 py-2.5 text-fg-muted">
-												{contact.phone ?? contact.mobile ?? ''}
-											</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
+								{/each}
+							</tbody>
+						</Table>
 					{/if}
 				</div>
 			{:else if value === 'sites'}
@@ -625,21 +634,21 @@
 					{#if data.users.length === 0}
 						<p class="text-sm text-fg-muted">No one holds a role at {data.org.name} itself.</p>
 					{:else}
-						<table class="w-full text-left text-sm" aria-label="Users">
-							<thead class="text-xs tracking-wide text-fg-muted uppercase">
+						<Table view={userView} noun="users" card={false} aria-label="Users">
+							<thead>
 								<tr>
-									<th scope="col" class="py-2 font-medium">Name</th>
-									<th scope="col" class="py-2 font-medium">Role</th>
-									<th scope="col" class="py-2 font-medium">Sub-organizations</th>
+									<Th sort="name">Name</Th>
+									<Th sort="role">Role</Th>
+									<Th sort="subOrganizations">Sub-organizations</Th>
 								</tr>
 							</thead>
 							<tbody>
-								{#each data.users as a (a.id)}
-									<tr class="border-t border-border">
-										<td class="py-2">
+								{#each userView.shown as a (a.id)}
+									<tr class="border-t">
+										<td>
 											{#if a.userId}
 												<a
-													class="font-medium text-fg hover:text-accent"
+													data-row-link
 													href={resolve('/(app)/settings/users/[id]', { id: a.userId })}
 												>
 													{a.userName}
@@ -647,7 +656,7 @@
 												<span class="text-fg-muted">{a.userEmail}</span>
 											{:else if a.teamId}
 												<a
-													class="font-medium text-fg hover:text-accent"
+													data-row-link
 													href={resolve('/(app)/settings/teams/[id]', { id: a.teamId })}
 												>
 													{a.teamName}
@@ -655,12 +664,12 @@
 												<Badge>Team</Badge>
 											{/if}
 										</td>
-										<td class="py-2">{a.roleName}</td>
-										<td class="py-2 text-fg-muted">{a.inherit ? 'Included' : 'Not included'}</td>
+										<td>{a.roleName}</td>
+										<td class="text-fg-muted">{a.inherit ? 'Included' : 'Not included'}</td>
 									</tr>
 								{/each}
 							</tbody>
-						</table>
+						</Table>
 					{/if}
 				</Card>
 			{/if}

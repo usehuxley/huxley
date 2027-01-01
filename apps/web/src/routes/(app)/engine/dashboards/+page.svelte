@@ -114,7 +114,12 @@
 		kindFilter = [];
 		projectFilter = [];
 	}}
-	columns={[{ label: 'Key' }, { label: 'Kind' }, { label: 'Version' }, { label: 'Updated' }]}
+	columns={[
+		{ label: 'Key', sort: (i: Item) => i.key },
+		{ label: 'Kind', sort: (i: Item) => KINDS[kind(i)] },
+		{ label: 'Version', sort: (i: Item) => i.currentVersion },
+		{ label: 'Updated', sort: (i: Item) => i.updatedAt }
+	]}
 	fixed={{
 		is: (d: Item) => !!d.ownerUserId,
 		why: 'Personal dashboards stay out of folders and projects and take no tags: share one first.'

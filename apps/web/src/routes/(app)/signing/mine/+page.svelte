@@ -1,11 +1,18 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import PageTitle from '#lib/PageTitle.svelte';
-	import { Badge, Button, EmptyState } from '@usehuxley/ui';
+	import { Badge, Button, EmptyState, Table, Th, TableView } from '@usehuxley/ui';
 	import { RECIPIENT_STATUSES, day, label, recipientTone } from '#lib/signing/labels.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const view = new TableView(() => data.documents, {
+		document: (d) => d.title,
+		from: (d) => d.sender,
+		status: (d) => label(RECIPIENT_STATUSES, d.status),
+		signBy: (d) => (d.completed ? null : d.expiresAt)
+	});
 </script>
 
 <PageTitle title="My Signatures" />
@@ -26,58 +33,56 @@
 			description="Documents sent to you for signature show here."
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="My signatures">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="documents" aria-label="My signatures">
+			<thead>
+				<tr>
+					<Th sort="document">Document</Th>
+					<Th sort="from">From</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="signBy">Sign By</Th>
+					<Th></Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as d (d.recipientId)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Document</th>
-						<th scope="col" class="px-4 py-2.5">From</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Sign By</th>
-						<th scope="col" class="px-4 py-2.5"></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each data.documents as d (d.recipientId)}
-						<tr class="border-b border-border last:border-0">
-							<td class="px-4 py-2.5 font-semibold text-fg">{d.title}</td>
-							<td class="px-4 py-2.5 text-fg-muted">{d.sender ?? ''} · {d.orgName}</td>
-							<td class="px-4 py-2.5">
-								{#if d.completed}
-									<Badge tone="success">Signed by Everyone</Badge>
-								{:else}
-									<Badge tone={recipientTone(d.status)}>
-										{label(RECIPIENT_STATUSES, d.status)}
-									</Badge>
-								{/if}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{d.completed ? '' : day(d.expiresAt)}</td>
-							<td class="px-4 py-2.5 text-right">
-								<!-- Enhanced: the page's form-action CSP would block a plain
+						<td class="font-semibold text-fg">{d.title}</td>
+						<td class="text-fg-muted">{d.sender ?? ''} · {d.orgName}</td>
+						<td>
+							{#if d.completed}
+								<Badge tone="success">Signed by Everyone</Badge>
+							{:else}
+								<Badge tone={recipientTone(d.status)}>
+									{label(RECIPIENT_STATUSES, d.status)}
+								</Badge>
+							{/if}
+						</td>
+						<td class="text-fg-muted">{d.completed ? '' : day(d.expiresAt)}</td>
+						<td class="text-right">
+							<!-- Enhanced: the page's form-action CSP would block a plain
 								     form whose answer redirects to the portal. -->
-								<form
-									method="POST"
-									action="?/open"
-									use:enhance={() =>
-										async ({ result, update }) => {
-											if (result.type === 'redirect') window.location.assign(result.location);
-											else await update();
-										}}
+							<form
+								method="POST"
+								action="?/open"
+								use:enhance={() =>
+									async ({ result, update }) => {
+										if (result.type === 'redirect') window.location.assign(result.location);
+										else await update();
+									}}
+							>
+								<input type="hidden" name="recipient" value={d.recipientId} />
+								<Button
+									type="submit"
+									size="sm"
+									variant={d.completed || d.status === 'signed' ? 'secondary' : 'primary'}
 								>
-									<input type="hidden" name="recipient" value={d.recipientId} />
-									<Button
-										type="submit"
-										size="sm"
-										variant={d.completed || d.status === 'signed' ? 'secondary' : 'primary'}
-									>
-										{d.completed || d.status === 'signed' ? 'Open' : 'Review and Sign'}
-									</Button>
-								</form>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+									{d.completed || d.status === 'signed' ? 'Open' : 'Review and Sign'}
+								</Button>
+							</form>
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>

@@ -13,7 +13,10 @@
 		FilterMenu,
 		SearchBox,
 		Select,
-		toast
+		toast,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import { TRACKING, label, qty } from '#lib/inventory/labels.ts';
@@ -31,6 +34,14 @@
 		query = '';
 		refilter({ q: undefined, location: undefined, low: undefined });
 	}
+
+	const view = new TableView(() => data.items, {
+		item: (i) => i.name,
+		tracked: (i) => label(TRACKING, i.tracking),
+		onHand: (i) => Number(i.onHand),
+		allocated: (i) => Number(i.allocated),
+		available: (i) => Number(i.available)
+	});
 </script>
 
 <PageTitle title="Inventory" />
@@ -104,43 +115,38 @@
 					: 'Items your organization stocks show here.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Items">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="items" aria-label="Items">
+			<thead>
+				<tr>
+					<Th sort="item">Item</Th>
+					<Th sort="tracked">Tracked</Th>
+					<Th sort="onHand" align="right">On hand</Th>
+					<Th sort="allocated" align="right">Allocated</Th>
+					<Th sort="available" align="right">Available</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as i (i.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Item</th>
-						<th scope="col" class="px-4 py-2.5">Tracked</th>
-						<th scope="col" class="px-4 py-2.5 text-right">On hand</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Allocated</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Available</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/inventory/items/[id]', { id: i.id })}>
+								{i.name}
+							</a>
+							<span class="block font-mono text-xs text-fg-subtle">{i.sku}</span>
+						</td>
+						<td class="text-fg-muted">{label(TRACKING, i.tracking)}</td>
+						<td class="text-right font-mono tabular-nums">{qty(i.onHand)}</td>
+						<td class="text-right font-mono text-fg-muted tabular-nums">
+							{qty(i.allocated)}
+						</td>
+						<td class="text-right font-mono font-semibold tabular-nums">
+							{qty(i.available)}
+							{#if i.low}<Badge tone="warning">Low</Badge>{/if}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.items as i (i.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/inventory/items/[id]', { id: i.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{i.name}
-								</a>
-								<span class="block font-mono text-xs text-fg-subtle">{i.sku}</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{label(TRACKING, i.tracking)}</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">{qty(i.onHand)}</td>
-							<td class="px-4 py-2.5 text-right font-mono text-fg-muted tabular-nums">
-								{qty(i.allocated)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono font-semibold tabular-nums">
-								{qty(i.available)}
-								{#if i.low}<Badge tone="warning">Low</Badge>{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

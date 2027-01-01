@@ -3,7 +3,7 @@
 	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { BadgeCheck } from '@lucide/svelte';
-	import { Badge, Card, EmptyState } from '@usehuxley/ui';
+	import { Badge, Card, EmptyState, Table, Th, TableView } from '@usehuxley/ui';
 	import { byCategory, levelLabel } from '#lib/workforce/labels.ts';
 	import SkillGaps from '#lib/workforce/SkillGaps.svelte';
 	import type { PageProps } from './$types';
@@ -26,6 +26,12 @@
 			: [])
 	]);
 	const shade = ['', 'bg-accent-soft/40', 'bg-accent-soft', 'bg-accent/40', 'bg-accent/70'];
+
+	const view = new TableView(() => data.people, {
+		name: (person) => person.name,
+		skills: (person) => person.skills,
+		certifications: (person) => person.certifications
+	});
 </script>
 
 <PageTitle title="People" />
@@ -85,45 +91,38 @@
 	</nav>
 
 	{#if data.view === 'people'}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="People">
-				<thead
-					class="border-b border-border bg-surface-sunken text-xs tracking-wide text-fg-muted uppercase"
-				>
+		<Table {view} noun="people" aria-label="People">
+			<thead>
+				<tr>
+					<Th sort="name">Name</Th>
+					<Th sort="skills" align="right">Skills</Th>
+					<Th sort="certifications" align="right">Certifications</Th>
+					<Th></Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as person (person.userId)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5 font-medium">Name</th>
-						<th scope="col" class="px-4 py-2.5 text-right font-medium">Skills</th>
-						<th scope="col" class="px-4 py-2.5 text-right font-medium">Certifications</th>
-						<th scope="col" class="px-4 py-2.5 font-medium"></th>
+						<td>
+							<a data-row-link href={resolve('/(app)/people/[id]', { id: person.userId })}>
+								{person.name}
+							</a>
+							<span class="block text-xs text-fg-muted">{person.email}</span>
+						</td>
+						<td class="text-right tabular-nums">{person.skills}</td>
+						<td class="text-right tabular-nums">{person.certifications}</td>
+						<td>
+							<span class="flex flex-wrap gap-1">
+								{#if person.awayToday}<Badge tone="info">Away today</Badge>{/if}
+								{#if person.expiring > 0}
+									<Badge tone="warning">{person.expiring} expiring soon</Badge>
+								{/if}
+							</span>
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.people as person (person.userId)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/people/[id]', { id: person.userId })}
-									class="font-medium text-fg hover:text-accent"
-								>
-									{person.name}
-								</a>
-								<span class="block text-xs text-fg-muted">{person.email}</span>
-							</td>
-							<td class="px-4 py-2.5 text-right tabular-nums">{person.skills}</td>
-							<td class="px-4 py-2.5 text-right tabular-nums">{person.certifications}</td>
-							<td class="px-4 py-2.5">
-								<span class="flex flex-wrap gap-1">
-									{#if person.awayToday}<Badge tone="info">Away today</Badge>{/if}
-									{#if person.expiring > 0}
-										<Badge tone="warning">{person.expiring} expiring soon</Badge>
-									{/if}
-								</span>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{:else if data.skills.length === 0}
 		<EmptyState
 			title="No skills yet"
@@ -132,16 +131,16 @@
 	{:else if data.view === 'matrix'}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">
 			<table class="text-sm" aria-label="Skills matrix">
-				<thead class="border-b border-border bg-surface-sunken text-xs text-fg-muted">
+				<thead class="hx-head border-b border-border">
 					<tr>
-						<th scope="col" class="sticky left-0 bg-surface-sunken px-4 py-2 text-left font-medium">
+						<th scope="col" class="sticky left-0 bg-surface-sunken px-4 py-2 text-left">
 							Person
 						</th>
 						{#each groups as [category, skills] (category)}
 							{#each skills as skill, i (skill.id)}
 								<th
 									scope="col"
-									class="px-2 py-2 text-left font-medium whitespace-nowrap {i === 0
+									class="px-2 py-2 text-left whitespace-nowrap{i === 0
 										? 'border-l border-border'
 										: ''}"
 									title={category}

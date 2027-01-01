@@ -100,11 +100,11 @@
 	{:else}
 		<section class="overflow-x-auto rounded-card border border-border bg-surface">
 			<table class="w-full min-w-[56rem] table-fixed text-left text-sm" aria-label="Dispatch board">
-				<thead class="border-b border-border bg-surface-sunken text-xs text-fg-muted">
+				<thead class="hx-head border-b border-border">
 					<tr>
-						<th scope="col" class="w-40 px-3 py-2 font-medium">Person</th>
+						<th scope="col" class="w-40 px-3 py-2">Person</th>
 						{#each data.days as day (day)}
-							<th scope="col" class="px-2 py-2 font-medium {day === today ? 'text-accent' : ''}">
+							<th scope="col" class="px-2 py-2{day === today ? 'text-accent' : ''}">
 								{dayLabel(day)}
 							</th>
 						{/each}

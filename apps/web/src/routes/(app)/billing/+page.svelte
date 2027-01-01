@@ -12,7 +12,10 @@
 		EmptyState,
 		FilterMenu,
 		SearchBox,
-		toast
+		toast,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { billingPeriods, lastMonth, money } from '#lib/billing/labels.ts';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
@@ -38,6 +41,16 @@
 		query = '';
 		refilter({ q: undefined, from: undefined, to: undefined });
 	}
+
+	const unbilledView = new TableView(() => data.unbilled, {
+		client: (u) => u.orgName,
+		time: (u) => Number(u.time),
+		products: (u) => Number(u.products),
+		recurring: (u) => Number(u.recurring),
+		projects: (u) => Number(u.projects),
+		expenses: (u) => Number(u.expenses),
+		total: (u) => Number(u.total)
+	});
 </script>
 
 <PageTitle title="Billing" />
@@ -133,66 +146,72 @@
 					<input type="hidden" name="clients" value={id} />
 				{/each}
 			{/if}
-			<section class="overflow-x-auto rounded-card border border-border bg-surface">
-				<table class="w-full text-left text-sm" aria-label="Unbilled">
-					<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+			{#each chosen.filter((id) => !unbilledView.shown.some((u) => u.orgId === id)) as id (id)}
+				<!-- Picked on another page of the table. -->
+				<input type="hidden" name="clients" value={id} />
+			{/each}
+			<Table view={unbilledView} noun="clients" aria-label="Unbilled">
+				<thead>
+					<tr>
+						<Th class="w-10"><span class="sr-only">Bill</span></Th>
+						<Th sort="client">Client</Th>
+						<Th sort="time" align="right">Time</Th>
+						<Th sort="products" align="right">Products</Th>
+						<Th sort="recurring" align="right">Recurring</Th>
+						<Th sort="projects" align="right">Projects</Th>
+						<Th sort="expenses" align="right">Expenses</Th>
+						<Th sort="total" align="right">Total</Th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each unbilledView.shown as u (`${u.orgId}-${u.currency}`)}
 						<tr>
-							<th scope="col" class="w-10 px-3 py-2.5"><span class="sr-only">Bill</span></th>
-							<th scope="col" class="px-3 py-2.5">Client</th>
-							<th scope="col" class="px-3 py-2.5 text-right">Time</th>
-							<th scope="col" class="px-3 py-2.5 text-right">Products</th>
-							<th scope="col" class="px-3 py-2.5 text-right">Recurring</th>
-							<th scope="col" class="px-3 py-2.5 text-right">Projects</th>
-							<th scope="col" class="px-3 py-2.5 text-right">Expenses</th>
-							<th scope="col" class="px-3 py-2.5 text-right">Total</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each data.unbilled as u (`${u.orgId}-${u.currency}`)}
-							<tr class="border-b border-border last:border-0">
-								<td class="px-3 py-2.5">
-									<input
-										type="checkbox"
-										name="clients"
-										value={u.orgId}
-										bind:group={picked}
-										aria-label="Bill {u.orgName}"
-									/>
-								</td>
-								<td class="px-3 py-2.5 font-semibold text-fg">{u.orgName}</td>
-								<td class="px-3 py-2.5 text-right font-mono tabular-nums">
-									{money(u.time, u.currency)}
-								</td>
-								<td class="px-3 py-2.5 text-right font-mono tabular-nums">
-									{money(u.products, u.currency)}
-								</td>
-								<td class="px-3 py-2.5 text-right font-mono tabular-nums">
-									{money(u.recurring, u.currency)}
-								</td>
-								<td class="px-3 py-2.5 text-right font-mono tabular-nums">
-									{money(u.projects, u.currency)}
-								</td>
-								<td class="px-3 py-2.5 text-right font-mono tabular-nums">
-									{money(u.expenses, u.currency)}
-								</td>
-								<td class="px-3 py-2.5 text-right font-mono font-semibold tabular-nums">
-									{money(u.total, u.currency)}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-					<tfoot>
-						<tr class="border-t border-border">
-							<th scope="row" colspan="7" class="px-3 py-2.5 text-right font-semibold text-fg">
-								Total
-							</th>
-							<td class="px-3 py-2.5 text-right font-mono font-semibold tabular-nums">
-								{money(total, currency)}
+							<td>
+								<input
+									type="checkbox"
+									name="clients"
+									value={u.orgId}
+									checked={picked.includes(u.orgId)}
+									onchange={(e) =>
+										(picked = e.currentTarget.checked
+											? [...picked, u.orgId]
+											: picked.filter((id) => id !== u.orgId))}
+									aria-label="Bill {u.orgName}"
+								/>
+							</td>
+							<td class="font-semibold text-fg">{u.orgName}</td>
+							<td class="text-right font-mono tabular-nums">
+								{money(u.time, u.currency)}
+							</td>
+							<td class="text-right font-mono tabular-nums">
+								{money(u.products, u.currency)}
+							</td>
+							<td class="text-right font-mono tabular-nums">
+								{money(u.recurring, u.currency)}
+							</td>
+							<td class="text-right font-mono tabular-nums">
+								{money(u.projects, u.currency)}
+							</td>
+							<td class="text-right font-mono tabular-nums">
+								{money(u.expenses, u.currency)}
+							</td>
+							<td class="text-right font-mono font-semibold tabular-nums">
+								{money(u.total, u.currency)}
 							</td>
 						</tr>
-					</tfoot>
-				</table>
-			</section>
+					{/each}
+				</tbody>
+				<tfoot>
+					<tr class="border-t">
+						<th scope="row" colspan="7" class="px-3 py-2.5 text-right font-semibold text-fg">
+							Total
+						</th>
+						<td class="text-right font-mono font-semibold tabular-nums">
+							{money(total, currency)}
+						</td>
+					</tr>
+				</tfoot>
+			</Table>
 			{#if data.canWrite}
 				<div class="mt-3 flex items-center gap-3">
 					<Button type="submit" variant="primary">

@@ -1,9 +1,15 @@
 <!-- Skill gaps: thin coverage, unqualified work, expiring certifications. -->
 <script lang="ts">
-	import { Badge, Card, EmptyState } from '@usehuxley/ui';
+	import { Badge, Card, EmptyState, Table, Th, TableView } from '@usehuxley/ui';
 	import type { components } from '@usehuxley/api-client';
 
 	let { gaps }: { gaps: components['schemas']['SkillGapInsights'] } = $props();
+
+	const coverageView = new TableView(() => gaps.coverage, {
+		work: (c) => c.name,
+		needs: (c) => c.requirements.join(', '),
+		qualified: (c) => c.qualified.length
+	});
 </script>
 
 <div class="flex flex-col gap-4">
@@ -30,39 +36,37 @@
 				description="Set what queues and ticket types need under Settings."
 			/>
 		{:else}
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm" aria-label="Coverage">
-					<thead class="text-fg-muted">
-						<tr>
-							<th class="py-1 pr-3 font-medium">Work</th>
-							<th class="py-1 pr-3 font-medium">Needs</th>
-							<th class="py-1 font-medium">Qualified</th>
+			<Table view={coverageView} noun="kinds of work" card={false} aria-label="Coverage">
+				<thead>
+					<tr>
+						<Th sort="work">Work</Th>
+						<Th sort="needs">Needs</Th>
+						<Th sort="qualified">Qualified</Th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each coverageView.shown as c (c.targetId)}
+						<tr class="border-t align-top">
+							<td class="text-fg">{c.name}</td>
+							<td class="text-fg-muted">{c.requirements.join(', ')}</td>
+							<td class="text-fg">
+								<span class="flex flex-wrap items-center gap-2">
+									<Badge
+										tone={c.qualified.length === 0
+											? 'danger'
+											: c.qualified.length === 1
+												? 'warning'
+												: 'success'}
+									>
+										{c.qualified.length} of {c.pool}
+									</Badge>
+									{c.qualified.join(', ')}
+								</span>
+							</td>
 						</tr>
-					</thead>
-					<tbody>
-						{#each gaps.coverage as c (c.targetId)}
-							<tr class="border-t border-border align-top">
-								<td class="py-1 pr-3 text-fg">{c.name}</td>
-								<td class="py-1 pr-3 text-fg-muted">{c.requirements.join(', ')}</td>
-								<td class="py-1 text-fg">
-									<span class="flex flex-wrap items-center gap-2">
-										<Badge
-											tone={c.qualified.length === 0
-												? 'danger'
-												: c.qualified.length === 1
-													? 'warning'
-													: 'success'}
-										>
-											{c.qualified.length} of {c.pool}
-										</Badge>
-										{c.qualified.join(', ')}
-									</span>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
+					{/each}
+				</tbody>
+			</Table>
 		{/if}
 	</Card>
 

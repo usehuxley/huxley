@@ -4,7 +4,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { UserPlus } from '@lucide/svelte';
-	import { Badge, Button, Dialog, Field, Input } from '@usehuxley/ui';
+	import { Badge, Button, Dialog, Field, Input, Table, Th } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -65,43 +65,36 @@
 			</Button>
 		{/if}
 	</header>
-	<div class="overflow-x-auto">
-		<table class="w-full text-left text-sm">
-			<thead
-				class="border-b border-border bg-surface-sunken text-xs tracking-wide text-fg-muted uppercase"
-			>
+	<Table card={false}>
+		<thead>
+			<tr>
+				<Th>Name</Th>
+				<Th>Email</Th>
+				<Th>Status</Th>
+				<Th>Last sign-in</Th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each data.page.items as person (person.id)}
 				<tr>
-					<th scope="col" class="px-4 py-2.5 font-medium">Name</th>
-					<th scope="col" class="px-4 py-2.5 font-medium">Email</th>
-					<th scope="col" class="px-4 py-2.5 font-medium">Status</th>
-					<th scope="col" class="px-4 py-2.5 font-medium">Last sign-in</th>
+					<td class="font-medium">
+						<a data-row-link href={resolve('/(app)/settings/users/[id]', { id: person.id })}>
+							{person.displayName}
+						</a>
+					</td>
+					<td class="text-fg-muted">{person.email}</td>
+					<td>
+						<Badge tone={person.status === 'active' ? 'success' : 'neutral'}>
+							{person.status}
+						</Badge>
+					</td>
+					<td class="text-fg-muted">
+						{person.lastLoginAt ? dateFormat.format(new Date(person.lastLoginAt)) : 'Never'}
+					</td>
 				</tr>
-			</thead>
-			<tbody>
-				{#each data.page.items as person (person.id)}
-					<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-						<td class="px-4 py-2.5 font-medium">
-							<a
-								class="text-fg hover:text-accent"
-								href={resolve('/(app)/settings/users/[id]', { id: person.id })}
-							>
-								{person.displayName}
-							</a>
-						</td>
-						<td class="px-4 py-2.5 text-fg-muted">{person.email}</td>
-						<td class="px-4 py-2.5">
-							<Badge tone={person.status === 'active' ? 'success' : 'neutral'}>
-								{person.status}
-							</Badge>
-						</td>
-						<td class="px-4 py-2.5 text-fg-muted">
-							{person.lastLoginAt ? dateFormat.format(new Date(person.lastLoginAt)) : 'Never'}
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
+			{/each}
+		</tbody>
+	</Table>
 	{#if data.page.nextCursor}
 		<footer class="border-t border-border px-5 py-3 text-right">
 			<Button size="sm" href="?cursor={encodeURIComponent(data.page.nextCursor)}">Next Page</Button>

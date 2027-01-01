@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { ArrowDownRight, ArrowUpRight, CircleAlert, Hourglass, Play } from '@lucide/svelte';
-	import { Card } from '@usehuxley/ui';
+	import { Card, Table, Th, TableView } from '@usehuxley/ui';
 	import SlotBars from '#lib/runs/SlotBars.svelte';
 	import Spark from '#lib/runs/Spark.svelte';
 	import { RANGES, ago, change, duration, percent } from '#lib/runs/format.ts';
@@ -127,6 +127,15 @@
 	function rate(succeeded: number, failed: number): number | null {
 		return succeeded + failed > 0 ? succeeded / (succeeded + failed) : null;
 	}
+
+	const workflowView = new TableView(() => workflows, {
+		workflow: (w) => w.name,
+		runs: (w) => w.runs,
+		success: (w) => rate(w.succeeded, w.failed),
+		failed: (w) => w.failed,
+		median: (w) => w.medianMs,
+		lastRun: (w) => w.lastRunAt
+	});
 </script>
 
 <PageTitle title="Engine Overview" />
@@ -344,31 +353,32 @@
 				<p class="text-sm text-fg-muted">No workflow ran in this period.</p>
 			{:else}
 				<div class="-mx-5 -my-4 overflow-x-auto">
-					<table class="w-full text-sm" aria-label="Workflows">
-						<thead class="text-left text-xs text-fg-subtle">
-							<tr class="border-b border-border">
-								<th scope="col" class="w-full px-5 py-2 font-semibold">Workflow</th>
-								<th scope="col" class="px-2 py-2 text-right font-semibold">Runs</th>
-								<th scope="col" class="px-2 py-2 font-semibold">Success</th>
-								<th scope="col" class="px-2 py-2 text-right font-semibold">Failed</th>
-								<th scope="col" class="px-2 py-2 text-right font-semibold">Median</th>
-								<th scope="col" class="px-5 py-2 text-right font-semibold">Last run</th>
+					<Table view={workflowView} noun="workflows" card={false} aria-label="Workflows">
+						<thead>
+							<tr>
+								<Th sort="workflow" class="w-full">Workflow</Th>
+								<Th sort="runs" align="right">Runs</Th>
+								<Th sort="success">Success</Th>
+								<Th sort="failed" align="right">Failed</Th>
+								<Th sort="median" align="right">Median</Th>
+								<Th sort="lastRun" align="right">Last run</Th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-border">
-							{#each workflows as w (w.workflowId)}
+							{#each workflowView.shown as w (w.workflowId)}
 								{@const r = rate(w.succeeded, w.failed)}
-								<tr class="whitespace-nowrap hover:bg-surface-sunken">
-									<td class="max-w-0 px-5 py-2">
+								<tr class="whitespace-nowrap">
+									<td class="max-w-0">
 										<a
+											data-row-link
 											href={resolve('/(app)/workflows/[id]', { id: w.workflowId })}
-											class="block truncate font-semibold text-fg hover:underline"
+											class="block truncate"
 										>
 											{w.name}
 										</a>
 									</td>
-									<td class="px-2 py-2 text-right tabular-nums">{w.runs.toLocaleString()}</td>
-									<td class="px-2 py-2">
+									<td class="text-right tabular-nums">{w.runs.toLocaleString()}</td>
+									<td>
 										<span class="flex items-center gap-2">
 											<span class="h-1.5 w-14 overflow-hidden rounded-full bg-danger-soft">
 												<span
@@ -386,14 +396,14 @@
 									>
 										{w.failed.toLocaleString()}
 									</td>
-									<td class="px-2 py-2 text-right text-fg-muted tabular-nums">
+									<td class="text-right text-fg-muted tabular-nums">
 										{duration(w.medianMs)}
 									</td>
-									<td class="px-5 py-2 text-right text-xs text-fg-subtle">{ago(w.lastRunAt)}</td>
+									<td class="text-right text-xs text-fg-subtle">{ago(w.lastRunAt)}</td>
 								</tr>
 							{/each}
 						</tbody>
-					</table>
+					</Table>
 				</div>
 				{#if s.workflows.length > 10}
 					<button

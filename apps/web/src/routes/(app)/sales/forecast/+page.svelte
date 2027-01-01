@@ -3,7 +3,19 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { resolve } from '$app/paths';
 	import { ChevronLeft, ChevronRight, Target } from '@lucide/svelte';
-	import { Button, Card, Dialog, EmptyState, Field, Input, Select, toast } from '@usehuxley/ui';
+	import {
+		Button,
+		Card,
+		Dialog,
+		EmptyState,
+		Field,
+		Input,
+		Select,
+		toast,
+		Table,
+		Th,
+		TableView
+	} from '@usehuxley/ui';
 	import { money } from '#lib/sales/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -31,6 +43,17 @@
 	const href = (at: string) => `${resolve('/(app)/sales/forecast')}?span=${data.span}&at=${at}`;
 	const pct = (won: string | number, quota: string | null | undefined) =>
 		quota && Number(quota) > 0 ? Math.min(100, (Number(won) / Number(quota)) * 100) : 0;
+
+	const view = new TableView(() => data.rows, {
+		owner: (r) => r.ownerName,
+		quota: (r) => (r.quota == null ? null : Number(r.quota)),
+		won: (r) => Number(r.won),
+		commit: (r) => Number(r.commit),
+		bestCase: (r) => Number(r.bestCase),
+		pipeline: (r) => Number(r.pipeline),
+		weighted: (r) => Number(r.weighted),
+		openDeals: (r) => r.openCount
+	});
 </script>
 
 <PageTitle title="Forecast · Sales" />
@@ -87,69 +110,65 @@
 			description="Deals expected to close or won in the period, and quotas set for it, show here."
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full min-w-[860px] text-left text-sm" aria-label="Forecast by owner">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="owners" class="min-w-[860px]" aria-label="Forecast by owner">
+			<thead>
+				<tr>
+					<Th sort="owner">Owner</Th>
+					<Th sort="quota" align="right">Quota</Th>
+					<Th sort="won" class="w-48">Won</Th>
+					<Th sort="commit" align="right">Commit</Th>
+					<Th sort="bestCase" align="right">Best case</Th>
+					<Th sort="pipeline" align="right">Pipeline</Th>
+					<Th sort="weighted" align="right">Weighted</Th>
+					<Th sort="openDeals" align="right">Open deals</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as r (`${r.ownerId}-${r.currency}`)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Owner</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Quota</th>
-						<th scope="col" class="w-48 px-4 py-2.5">Won</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Commit</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Best case</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Pipeline</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Weighted</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Open deals</th>
+						<td class="font-semibold text-fg">{r.ownerName ?? 'No owner'}</td>
+						<td class="text-right font-mono tabular-nums">
+							{#if data.canConfigure && r.ownerId && data.span !== 'year'}
+								<button
+									type="button"
+									class="hover:text-accent hover:underline"
+									onclick={() => ((who = r.ownerId!), (amount = r.quota ?? ''), (open = true))}
+								>
+									{r.quota ? money(r.quota, r.currency) : 'Set'}
+								</button>
+							{:else}
+								{r.quota ? money(r.quota, r.currency) : '—'}
+							{/if}
+						</td>
+						<td>
+							<span class="font-mono tabular-nums">{money(r.won, r.currency)}</span>
+							{#if r.attainment}<span class="ml-1 text-xs text-fg-subtle">
+									{r.attainment}%
+								</span>{/if}
+							{#if r.quota}
+								<span class="mt-1 block h-1.5 rounded bg-surface-sunken" aria-hidden="true">
+									<span class="block h-1.5 rounded bg-success" style="width: {pct(r.won, r.quota)}%"
+									></span>
+								</span>
+							{/if}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(r.commit, r.currency)}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(r.bestCase, r.currency)}
+						</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(r.pipeline, r.currency)}
+						</td>
+						<td class="text-right font-mono text-fg-muted tabular-nums">
+							{money(r.weighted, r.currency)}
+						</td>
+						<td class="text-right tabular-nums">{r.openCount}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.rows as r (`${r.ownerId}-${r.currency}`)}
-						<tr class="border-b border-border last:border-0">
-							<td class="px-4 py-2.5 font-semibold text-fg">{r.ownerName ?? 'No owner'}</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{#if data.canConfigure && r.ownerId && data.span !== 'year'}
-									<button
-										type="button"
-										class="hover:text-accent hover:underline"
-										onclick={() => ((who = r.ownerId!), (amount = r.quota ?? ''), (open = true))}
-									>
-										{r.quota ? money(r.quota, r.currency) : 'Set'}
-									</button>
-								{:else}
-									{r.quota ? money(r.quota, r.currency) : '—'}
-								{/if}
-							</td>
-							<td class="px-4 py-2.5">
-								<span class="font-mono tabular-nums">{money(r.won, r.currency)}</span>
-								{#if r.attainment}<span class="ml-1 text-xs text-fg-subtle">
-										{r.attainment}%
-									</span>{/if}
-								{#if r.quota}
-									<span class="mt-1 block h-1.5 rounded bg-surface-sunken" aria-hidden="true">
-										<span
-											class="block h-1.5 rounded bg-success"
-											style="width: {pct(r.won, r.quota)}%"
-										></span>
-									</span>
-								{/if}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(r.commit, r.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(r.bestCase, r.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(r.pipeline, r.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono text-fg-muted tabular-nums">
-								{money(r.weighted, r.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-right tabular-nums">{r.openCount}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

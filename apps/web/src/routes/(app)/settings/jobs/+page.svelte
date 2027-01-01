@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
-	import { Button, Card } from '@usehuxley/ui';
+	import { Button, Card, Table, Th, TableView } from '@usehuxley/ui';
 	import { duration } from '#lib/runs/format.ts';
 	import type { PageProps } from './$types';
 
@@ -13,6 +13,13 @@
 		deadline: 'Run timeouts'
 	};
 	const wait = (secs: number) => (secs > 0 ? duration(secs * 1000) : '—');
+
+	const view = new TableView(() => data.queue.kinds, {
+		kind: (k) => KINDS[k.kind] ?? k.kind,
+		waiting: (k) => k.due,
+		running: (k) => k.running,
+		oldestWait: (k) => k.oldestDueSecs
+	});
 </script>
 
 <PageTitle title="Workflow Jobs · Settings" />
@@ -29,26 +36,26 @@
 			the pools for the kinds below) are running.
 		</p>
 	{/if}
-	<table class="w-full text-sm" aria-label="Queue by kind">
-		<thead class="text-left text-xs text-fg-subtle">
+	<Table {view} noun="kinds" card={false} aria-label="Queue by kind">
+		<thead>
 			<tr>
-				<th class="py-1 font-semibold">Kind</th>
-				<th class="py-1 text-right font-semibold">Waiting</th>
-				<th class="py-1 text-right font-semibold">Running</th>
-				<th class="py-1 text-right font-semibold">Oldest Wait</th>
+				<Th sort="kind">Kind</Th>
+				<Th sort="waiting" align="right">Waiting</Th>
+				<Th sort="running" align="right">Running</Th>
+				<Th sort="oldestWait" align="right">Oldest Wait</Th>
 			</tr>
 		</thead>
 		<tbody class="divide-y divide-border tabular-nums">
-			{#each data.queue.kinds as k (k.kind)}
+			{#each view.shown as k (k.kind)}
 				<tr>
-					<td class="py-1.5 text-fg">{KINDS[k.kind] ?? k.kind}</td>
-					<td class="py-1.5 text-right">{k.due.toLocaleString()}</td>
-					<td class="py-1.5 text-right">{k.running.toLocaleString()}</td>
-					<td class="py-1.5 text-right">{wait(k.oldestDueSecs)}</td>
+					<td class="text-fg">{KINDS[k.kind] ?? k.kind}</td>
+					<td class="text-right">{k.due.toLocaleString()}</td>
+					<td class="text-right">{k.running.toLocaleString()}</td>
+					<td class="text-right">{wait(k.oldestDueSecs)}</td>
 				</tr>
 			{/each}
 		</tbody>
-	</table>
+	</Table>
 </Card>
 
 <Card

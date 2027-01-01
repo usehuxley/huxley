@@ -12,7 +12,10 @@
 		Field,
 		FilterMenu,
 		SearchBox,
-		Select
+		Select,
+		Table,
+		Th,
+		TableView
 	} from '@usehuxley/ui';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import CampaignFields from '#lib/marketing/CampaignFields.svelte';
@@ -41,6 +44,17 @@
 	}
 	const day = (d: string | null | undefined) =>
 		d ? new Date(`${d}T00:00`).toLocaleDateString() : '';
+
+	const view = new TableView(() => data.campaigns, {
+		campaign: (c) => c.name,
+		type: (c) => label(CAMPAIGN_KINDS, c.kind),
+		status: (c) => label(CAMPAIGN_STATUSES, c.status),
+		dates: (c) => c.startsOn,
+		members: (c) => c.members,
+		responded: (c) => c.responded,
+		budget: (c) => (c.budget == null ? null : Number(c.budget)),
+		owner: (c) => c.ownerName
+	});
 </script>
 
 <PageTitle title="Campaigns · Marketing" />
@@ -113,51 +127,46 @@
 				: 'Plan a newsletter, an event or a webinar, add the contacts it’s for, and track how they respond.'}
 		/>
 	{:else}
-		<section class="overflow-x-auto rounded-card border border-border bg-surface">
-			<table class="w-full text-left text-sm" aria-label="Campaigns">
-				<thead class="border-b border-border text-xs font-bold text-fg-subtle">
+		<Table {view} noun="campaigns" aria-label="Campaigns">
+			<thead>
+				<tr>
+					<Th sort="campaign">Campaign</Th>
+					<Th sort="type">Type</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="dates">Dates</Th>
+					<Th sort="members" align="right">Members</Th>
+					<Th sort="responded" align="right">Responded</Th>
+					<Th sort="budget" align="right">Budget</Th>
+					<Th sort="owner">Owner</Th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as c (c.id)}
 					<tr>
-						<th scope="col" class="px-4 py-2.5">Campaign</th>
-						<th scope="col" class="px-4 py-2.5">Type</th>
-						<th scope="col" class="px-4 py-2.5">Status</th>
-						<th scope="col" class="px-4 py-2.5">Dates</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Members</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Responded</th>
-						<th scope="col" class="px-4 py-2.5 text-right">Budget</th>
-						<th scope="col" class="px-4 py-2.5">Owner</th>
+						<td>
+							<a data-row-link href={resolve('/(app)/marketing/campaigns/[id]', { id: c.id })}>
+								{c.name}
+							</a>
+							<span class="block font-mono text-xs text-fg-subtle">{campaignRef(c.number)}</span>
+						</td>
+						<td class="text-fg-muted">{label(CAMPAIGN_KINDS, c.kind)}</td>
+						<td>
+							<Badge tone={campaignTone(c.status)}>{label(CAMPAIGN_STATUSES, c.status)}</Badge>
+						</td>
+						<td class="whitespace-nowrap text-fg-muted">
+							{day(c.startsOn)}{#if c.endsOn}
+								– {day(c.endsOn)}{/if}
+						</td>
+						<td class="text-right tabular-nums">{c.members}</td>
+						<td class="text-right tabular-nums">{c.responded}</td>
+						<td class="text-right font-mono tabular-nums">
+							{money(c.budget, c.currency)}
+						</td>
+						<td class="text-fg-muted">{c.ownerName ?? ''}</td>
 					</tr>
-				</thead>
-				<tbody>
-					{#each data.campaigns as c (c.id)}
-						<tr class="border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-4 py-2.5">
-								<a
-									href={resolve('/(app)/marketing/campaigns/[id]', { id: c.id })}
-									class="font-semibold text-fg hover:text-accent"
-								>
-									{c.name}
-								</a>
-								<span class="block font-mono text-xs text-fg-subtle">{campaignRef(c.number)}</span>
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{label(CAMPAIGN_KINDS, c.kind)}</td>
-							<td class="px-4 py-2.5">
-								<Badge tone={campaignTone(c.status)}>{label(CAMPAIGN_STATUSES, c.status)}</Badge>
-							</td>
-							<td class="px-4 py-2.5 whitespace-nowrap text-fg-muted">
-								{day(c.startsOn)}{#if c.endsOn}
-									– {day(c.endsOn)}{/if}
-							</td>
-							<td class="px-4 py-2.5 text-right tabular-nums">{c.members}</td>
-							<td class="px-4 py-2.5 text-right tabular-nums">{c.responded}</td>
-							<td class="px-4 py-2.5 text-right font-mono tabular-nums">
-								{money(c.budget, c.currency)}
-							</td>
-							<td class="px-4 py-2.5 text-fg-muted">{c.ownerName ?? ''}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</section>
+				{/each}
+			</tbody>
+		</Table>
 	{/if}
 </div>
 

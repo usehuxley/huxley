@@ -5,7 +5,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { RefreshCw, Trash2 } from '@lucide/svelte';
-	import { Badge, Button, Card, Field, Select } from '@usehuxley/ui';
+	import { Badge, Button, Card, Field, Select, Table, Th } from '@usehuxley/ui';
 	import { PRIORITIES } from '#lib/tickets/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -102,43 +102,41 @@
 					· started {new Date(latest.startedAt).toLocaleString()}
 				</p>
 				{#if latest.misses.length > 0}
-					<div class="overflow-x-auto">
-						<table class="w-full text-sm" aria-label="Misses">
-							<thead class="text-left text-fg-muted">
-								<tr>
-									<th class="py-1 pr-3 font-medium">Text</th>
-									<th class="py-1 pr-3 font-medium">Expected</th>
-									<th class="py-1 pr-3 font-medium">Answered</th>
-									<th class="py-1 font-medium">Why</th>
+					<Table card={false} aria-label="Misses">
+						<thead>
+							<tr>
+								<Th>Text</Th>
+								<Th>Expected</Th>
+								<Th>Answered</Th>
+								<Th>Why</Th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each latest.misses as m (m.position)}
+								<tr class="border-t align-top">
+									<td class="text-fg">{m.text}</td>
+									<td class="whitespace-nowrap text-fg">
+										{m.expectedQueue ?? '–'} · {priority(m.expectedPriority)}
+									</td>
+									<td class="whitespace-nowrap text-fg">
+										{#if m.failed}
+											{#if m.runId}
+												<a
+													href={resolve('/(app)/runs/[id]', { id: m.runId })}
+													class="text-accent hover:underline"
+												>
+													The run failed
+												</a>
+											{:else}The run failed{/if}
+										{:else}
+											{m.queue ?? '(none)'} · {priority(m.priority)}
+										{/if}
+									</td>
+									<td class="text-fg-muted">{m.reason ?? ''}</td>
 								</tr>
-							</thead>
-							<tbody>
-								{#each latest.misses as m (m.position)}
-									<tr class="border-t border-border align-top">
-										<td class="py-1 pr-3 text-fg">{m.text}</td>
-										<td class="py-1 pr-3 whitespace-nowrap text-fg">
-											{m.expectedQueue ?? '–'} · {priority(m.expectedPriority)}
-										</td>
-										<td class="py-1 pr-3 whitespace-nowrap text-fg">
-											{#if m.failed}
-												{#if m.runId}
-													<a
-														href={resolve('/(app)/runs/[id]', { id: m.runId })}
-														class="text-accent hover:underline"
-													>
-														The run failed
-													</a>
-												{:else}The run failed{/if}
-											{:else}
-												{m.queue ?? '(none)'} · {priority(m.priority)}
-											{/if}
-										</td>
-										<td class="py-1 text-fg-muted">{m.reason ?? ''}</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+							{/each}
+						</tbody>
+					</Table>
 				{/if}
 			</div>
 		{/if}

@@ -5,13 +5,20 @@
 	linking to where it opens.
 -->
 <script lang="ts" module>
+	import type { SortValue } from '@usehuxley/ui';
+
 	/** A column after the name: its heading, and how it's aligned. */
-	export type SimpleColumn = { label: string; align?: 'right' };
+	export type SimpleColumn<T = never> = {
+		label: string;
+		align?: 'right';
+		/** What the column sorts by; without it, it doesn't sort. */
+		sort?: (item: T) => SortValue;
+	};
 </script>
 
 <script lang="ts" generics="T extends { id: string; name: string }">
 	import type { Snippet } from 'svelte';
-	import { EmptyState } from '@usehuxley/ui';
+	import { EmptyState, Table, TableView, Th } from '@usehuxley/ui';
 	import { Search } from '@lucide/svelte';
 
 	interface Props {
@@ -32,7 +39,7 @@
 		onClearFilters?: () => void;
 		/** The column heading for the name. */
 		nameLabel?: string;
-		columns: SimpleColumn[];
+		columns: SimpleColumn<T>[];
 		cells: Snippet<[T]>;
 		/** Before the name, e.g. an icon. */
 		icon?: Snippet<[T]>;
@@ -81,6 +88,12 @@
 		return matches(item);
 	}
 	let shown = $derived(items.filter(found).toSorted((a, b) => a.name.localeCompare(b.name)));
+	let view = $derived(
+		new TableView(() => shown, {
+			name: (item) => item.name,
+			...Object.fromEntries(columns.flatMap((c) => (c.sort ? [[c.label, c.sort]] : [])))
+		})
+	);
 	function clearFilters() {
 		query = '';
 		onClearFilters?.();
@@ -129,80 +142,57 @@
 		</p>
 	{/if}
 
-	<div class="overflow-x-auto rounded-card border border-border bg-surface">
-		{#if items.length === 0}
+	{#if items.length === 0}
+		<div class="rounded-card border border-border bg-surface">
 			<EmptyState title="No {noun} yet" description={emptyDescription} icon={emptyIcon} />
-		{:else}
-			<table class="w-full min-w-[720px] border-collapse text-sm" aria-label={title}>
-				<thead>
+		</div>
+	{:else}
+		<Table {view} {noun} class="min-w-[720px]" aria-label={title}>
+			<thead>
+				<tr>
+					<Th sort="name">{nameLabel}</Th>
+					{#each columns as c (c.label)}
+						<Th sort={c.sort && c.label} align={c.align}>{c.label}</Th>
+					{/each}
+					{#if rowActions}<Th class="w-10"><span class="sr-only">Actions</span></Th>{/if}
+				</tr>
+			</thead>
+			<tbody>
+				{#each view.shown as item (item.id)}
 					<tr>
-						<th
-							class="border-b border-border px-3 py-2 text-left text-xs font-bold whitespace-nowrap text-fg-subtle"
-						>
-							{nameLabel}
-						</th>
-						{#each columns as c (c.label)}
-							<th
-								class="border-b border-border px-2.5 py-2 text-xs font-bold whitespace-nowrap text-fg-subtle {c.align ===
-								'right'
-									? 'text-right'
-									: 'text-left'}"
-							>
-								{c.label}
-							</th>
-						{/each}
+						<td>
+							<span class="flex items-center gap-2">
+								{@render icon?.(item)}
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- the page resolves its links -->
+								{#if download(item)}
+									<a href={href(item)} data-row-link data-sveltekit-reload download>
+										{item.name}
+									</a>
+								{:else}
+									<a href={href(item)} data-row-link>
+										{item.name}
+									</a>
+								{/if}
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
+								{@render badges?.(item)}
+							</span>
+						</td>
+						{@render cells(item)}
 						{#if rowActions}
-							<th class="w-10 border-b border-border px-1.5 py-2">
-								<span class="sr-only">Actions</span>
-							</th>
+							<td class="px-1.5 text-right whitespace-nowrap">{@render rowActions(item)}</td>
 						{/if}
 					</tr>
-				</thead>
-				<tbody>
-					{#each shown as item (item.id)}
-						<tr class="h-[46px] border-b border-border last:border-0 hover:bg-surface-sunken">
-							<td class="px-3">
-								<span class="flex items-center gap-2">
-									{@render icon?.(item)}
-									<!-- eslint-disable svelte/no-navigation-without-resolve -- the page resolves its links -->
-									{#if download(item)}
-										<a
-											href={href(item)}
-											class="font-semibold text-fg hover:text-accent hover:underline"
-											data-sveltekit-reload
-											download
-										>
-											{item.name}
-										</a>
-									{:else}
-										<a
-											href={href(item)}
-											class="font-semibold text-fg hover:text-accent hover:underline"
-										>
-											{item.name}
-										</a>
-									{/if}
-									<!-- eslint-enable svelte/no-navigation-without-resolve -->
-									{@render badges?.(item)}
-								</span>
-							</td>
-							{@render cells(item)}
-							{#if rowActions}
-								<td class="px-1.5 text-right whitespace-nowrap">{@render rowActions(item)}</td>
-							{/if}
-						</tr>
-					{:else}
-						<tr>
-							<td
-								colspan={columns.length + (rowActions ? 2 : 1)}
-								class="px-3 py-6 text-center text-fg-muted"
-							>
-								No {noun} match.
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/if}
-	</div>
+				{:else}
+					<tr>
+						<td
+							colspan={columns.length + (rowActions ? 2 : 1)}
+							class="px-3 py-6 text-center text-fg-muted"
+						>
+							No {noun} match.
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</Table>
+	{/if}
 </div>

@@ -107,11 +107,11 @@
 					</div>
 				</div>
 				<table class="w-full max-w-md text-left text-sm" aria-label="{policy.name} targets">
-					<thead class="text-xs text-fg-muted">
+					<thead class="hx-head">
 						<tr>
-							<th scope="col" class="py-1 font-medium">Priority</th>
-							<th scope="col" class="py-1 font-medium">First response</th>
-							<th scope="col" class="py-1 font-medium">Resolution</th>
+							<th scope="col" class="py-1">Priority</th>
+							<th scope="col" class="py-1">First response</th>
+							<th scope="col" class="py-1">Resolution</th>
 						</tr>
 					</thead>
 					<tbody>

@@ -2,7 +2,7 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import { ShieldCheck, VenetianMask, X } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import { Badge, Button, Input, Select } from '@usehuxley/ui';
+	import { Badge, Button, Input, Select, Table, Th } from '@usehuxley/ui';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -143,69 +143,62 @@
 		</div>
 	{/if}
 
-	<div class="overflow-x-auto">
-		<table class="w-full text-left text-sm">
-			<thead
-				class="border-b border-border bg-surface-sunken text-xs tracking-wide text-fg-muted uppercase"
-			>
-				<tr>
-					<th scope="col" class="px-4 py-2.5 font-medium">When</th>
-					<th scope="col" class="px-4 py-2.5 font-medium">Who</th>
-					<th scope="col" class="px-4 py-2.5 font-medium">Action</th>
-					<th scope="col" class="px-4 py-2.5 font-medium">Where</th>
-					<th scope="col" class="px-4 py-2.5 font-medium">Details</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each data.page.items as e (e.id)}
-					<tr class="border-b border-border align-top last:border-0">
-						<td class="px-4 py-2.5 whitespace-nowrap text-fg-muted">
-							{timeFormat.format(new Date(e.occurredAt))}
-						</td>
-						<td class="px-4 py-2.5">
-							<span class="text-fg">{actor(e)}</span>
-							<span class="block text-xs text-fg-subtle">{e.via}{e.ip ? ` · ${e.ip}` : ''}</span>
-							{#if impersonation(e.details)}
-								{@const imp = impersonation(e.details)!}
-								<span class="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+	<Table card={false}>
+		<thead>
+			<tr>
+				<Th>When</Th>
+				<Th>Who</Th>
+				<Th>Action</Th>
+				<Th>Where</Th>
+				<Th>Details</Th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each data.page.items as e (e.id)}
+				<tr class="align-top">
+					<td class="whitespace-nowrap text-fg-muted">
+						{timeFormat.format(new Date(e.occurredAt))}
+					</td>
+					<td>
+						<span class="text-fg">{actor(e)}</span>
+						<span class="block text-xs text-fg-subtle">{e.via}{e.ip ? ` · ${e.ip}` : ''}</span>
+						{#if impersonation(e.details)}
+							{@const imp = impersonation(e.details)!}
+							<span class="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+								<a
+									href="{here}?{filtered({ impersonationId: imp.id })}"
+									title="Done while impersonating: show everything from this impersonation"
+								>
+									<Badge tone="warning">
+										<VenetianMask size={12} /> Impersonating
+									</Badge>
+								</a>
+								{#if imp.onBehalfOf}
 									<a
-										href="{here}?{filtered({ impersonationId: imp.id })}"
-										title="Done while impersonating: show everything from this impersonation"
+										href="{here}?{filtered({ onBehalfOf: imp.onBehalfOf.id })}"
+										class="hover:underline"
+										title="Show what was done on their behalf"
 									>
-										<Badge tone="warning">
-											<VenetianMask size={12} /> Impersonating
-										</Badge>
+										for {e.onBehalfOfName ??
+											(imp.onBehalfOf.type === 'portal_account' ? 'a portal contact' : 'someone')}
 									</a>
-									{#if imp.onBehalfOf}
-										<a
-											href="{here}?{filtered({ onBehalfOf: imp.onBehalfOf.id })}"
-											class="hover:underline"
-											title="Show what was done on their behalf"
-										>
-											for {e.onBehalfOfName ??
-												(imp.onBehalfOf.type === 'portal_account' ? 'a portal contact' : 'someone')}
-										</a>
-									{/if}
-								</span>
-							{/if}
-						</td>
-						<td class="px-4 py-2.5"><Badge tone={tone(e.action)}>{e.action}</Badge></td>
-						<td class="px-4 py-2.5 text-fg-muted">{e.orgName ?? '—'}</td>
-						<td
-							class="max-w-md truncate px-4 py-2.5 text-fg-muted"
-							title={JSON.stringify(e.details)}
-						>
-							{summary(e.details)}
-						</td>
-					</tr>
-				{:else}
-					<tr>
-						<td colspan="5" class="px-4 py-10 text-center text-fg-muted">No matching events.</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
+								{/if}
+							</span>
+						{/if}
+					</td>
+					<td><Badge tone={tone(e.action)}>{e.action}</Badge></td>
+					<td class="text-fg-muted">{e.orgName ?? '—'}</td>
+					<td class="max-w-md truncate text-fg-muted" title={JSON.stringify(e.details)}>
+						{summary(e.details)}
+					</td>
+				</tr>
+			{:else}
+				<tr>
+					<td colspan="5" class="text-center text-fg-muted">No matching events.</td>
+				</tr>
+			{/each}
+		</tbody>
+	</Table>
 
 	{#if data.page.nextCursor}
 		<footer class="border-t border-border px-5 py-3 text-right">
