@@ -705,12 +705,13 @@ pub async fn query(
     query: &Query,
 ) -> DatasetResult<Rows> {
     let (filter, params) = conditions(dataset, query)?;
+    // Blanks last, and ties in a fixed order, so pages don't overlap.
     let order = match query.order_by.as_deref() {
-        None | Some("") => "_synced_at DESC".to_owned(),
+        None | Some("") => "_synced_at DESC, ctid".to_owned(),
         Some(spec) => {
             let (name, desc) = spec.strip_prefix('-').map_or((spec, false), |n| (n, true));
             format!(
-                "{} {}",
+                "{} {} NULLS LAST, ctid",
                 dataset.quoted(name, "orderBy")?,
                 if desc { "DESC" } else { "ASC" }
             )

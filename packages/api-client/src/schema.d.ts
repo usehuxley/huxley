@@ -42267,7 +42267,13 @@ export interface components {
 		};
 		UserPage: {
 			items: components['schemas']['UserView'][];
+			/** @description Null on the last page, and when `sort` or `offset` was given. */
 			nextCursor?: string | null;
+			/**
+			 * Format: int64
+			 * @description How many match, in all.
+			 */
+			total: number;
 		};
 		UserView: {
 			displayName: string;
@@ -50795,6 +50801,12 @@ export interface operations {
 				inUse?: boolean;
 				/** @description Only assets whose warranty ends within this many days (or has ended). */
 				warrantyWithinDays?: number | null;
+				/**
+				 * @description What to order by instead of the name, `-` first for descending: `name`,
+				 *     `assetTag`, `typeName`, `orgName`, `status`, `serialNumber`,
+				 *     `contactName`, `warrantyEndsOn` or `updatedAt`.
+				 */
+				sort?: string | null;
 				/** @description Default 100, at most 500. */
 				limit?: number | null;
 				offset?: number | null;
@@ -78477,6 +78489,12 @@ export interface operations {
 				escalation?: string | null;
 				/** @description Only tickets related to this project (not its tasks). */
 				projectId?: string | null;
+				/**
+				 * @description What to order by instead of urgency, `-` first for descending: `title`,
+				 *     `orgName`, `projectName`, `status`, `priority`, `assignee`,
+				 *     `resolutionDueAt`, `createdAt` or `updatedAt`.
+				 */
+				sort?: string | null;
 				/** @description 1 to 200 (default 50). */
 				limit?: number | null;
 				offset?: number | null;
@@ -80344,6 +80362,14 @@ export interface operations {
 				kind?: string | null;
 				/** @description Only those whose name or email contains this. */
 				q?: string | null;
+				/**
+				 * @description What to order by instead of when they were added, `-` first for
+				 *     descending: `displayName`, `email`, `status`, `lastLoginAt` or
+				 *     `createdAt`. Pages with `offset`, not `cursor`.
+				 */
+				sort?: string | null;
+				/** @description How many to skip. Not with `cursor`. */
+				offset?: number | null;
 			};
 			header?: never;
 			path?: never;

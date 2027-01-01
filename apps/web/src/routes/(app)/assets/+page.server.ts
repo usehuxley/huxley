@@ -1,9 +1,8 @@
 import { error } from '@sveltejs/kit';
+import { tableQuery } from '#lib/lists/serverTable.ts';
 import { api } from '#lib/server/api.ts';
 import { installModulePack, modulePacks } from '#lib/server/modulePacks.ts';
 import type { Actions, PageServerLoad } from './$types';
-
-const PER_PAGE = 100;
 
 export const load: PageServerLoad = async (event) => {
 	const params = event.url.searchParams;
@@ -12,7 +11,7 @@ export const load: PageServerLoad = async (event) => {
 	const status = params.get('status') ?? '';
 	const orgId = params.get('org') ?? '';
 	const warranty = params.get('warranty') ?? '';
-	const page = Math.max(1, Number(params.get('page')) || 1);
+	const { sort, page, size } = tableQuery(params);
 	const client = api(event);
 	const [assets, types, orgs, formats] = await Promise.all([
 		client.GET('/api/v1/assets', {
@@ -24,8 +23,9 @@ export const load: PageServerLoad = async (event) => {
 					orgId: orgId || undefined,
 					inUse: !status,
 					warrantyWithinDays: warranty ? Number(warranty) : undefined,
-					limit: PER_PAGE,
-					offset: (page - 1) * PER_PAGE
+					sort: sort || undefined,
+					limit: size,
+					offset: (page - 1) * size
 				}
 			}
 		}),
@@ -43,8 +43,9 @@ export const load: PageServerLoad = async (event) => {
 		status,
 		orgId,
 		warranty,
+		sort,
 		page,
-		pages: Math.max(1, Math.ceil(assets.data.total / PER_PAGE)),
+		size,
 		total: assets.data.total,
 		assets: assets.data.items,
 		types: types.data ?? [],

@@ -2,8 +2,6 @@
 	import PageTitle from '#lib/PageTitle.svelte';
 	import ModulePacksBanner from '#lib/packs/ModulePacksBanner.svelte';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import {
 		Boxes,
 		Building2,
@@ -18,18 +16,11 @@
 	import { STATUSES, statusLabel, statusTone } from '#lib/assets/form.ts';
 	import { refilter, searchSoon } from '#lib/lists/query.ts';
 	import PrintTagsDialog from '#lib/assets/PrintTagsDialog.svelte';
+	import { serverTable } from '#lib/lists/serverTable.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const withParams = (changes: Record<string, string | number | undefined>) => {
-		const params = new SvelteURLSearchParams(page.url.search);
-		for (const [key, value] of Object.entries(changes)) {
-			if (value === undefined || value === '') params.delete(key);
-			else params.set(key, String(value));
-		}
-		const query = params.toString();
-		return `${resolve('/(app)/assets')}${query ? `?${query}` : ''}`;
-	};
+	let table = $derived(serverTable(data));
 
 	// Search and filters are in the address: the server filters and pages.
 	// svelte-ignore state_referenced_locally
@@ -182,7 +173,7 @@
 			{#snippet icon()}<Boxes size={20} />{/snippet}
 		</EmptyState>
 	{:else}
-		<Table aria-label="Assets">
+		<Table view={table} noun="assets" aria-label="Assets">
 			<thead>
 				<tr>
 					<Th class="w-[30px]">
@@ -195,14 +186,14 @@
 								(picked = e.currentTarget.checked ? data.assets.map((a) => a.id) : [])}
 						/>
 					</Th>
-					<Th>Name</Th>
-					<Th class="hidden sm:table-cell">Tag</Th>
-					<Th>Type</Th>
-					<Th>Client</Th>
-					<Th>Status</Th>
-					<Th class="hidden md:table-cell">Serial</Th>
-					<Th class="hidden md:table-cell">Used By</Th>
-					<Th class="hidden lg:table-cell">Warranty Ends</Th>
+					<Th sort="name">Name</Th>
+					<Th sort="assetTag" class="hidden sm:table-cell">Tag</Th>
+					<Th sort="typeName">Type</Th>
+					<Th sort="orgName">Client</Th>
+					<Th sort="status">Status</Th>
+					<Th sort="serialNumber" class="hidden md:table-cell">Serial</Th>
+					<Th sort="contactName" class="hidden md:table-cell">Used By</Th>
+					<Th sort="warrantyEndsOn" class="hidden lg:table-cell">Warranty Ends</Th>
 				</tr>
 			</thead>
 			<tbody>
@@ -243,22 +234,6 @@
 				{/each}
 			</tbody>
 		</Table>
-	{/if}
-
-	{#if data.pages > 1}
-		<div class="mt-3 flex items-center justify-between text-sm text-fg-muted">
-			<span>Page {data.page} of {data.pages} · {data.total} assets</span>
-			<div class="flex gap-2">
-				<!-- eslint-disable svelte/no-navigation-without-resolve -- this page with a new query -->
-				{#if data.page > 1}<Button href={withParams({ page: data.page - 1 })} size="sm">
-						Previous
-					</Button>{/if}
-				{#if data.page < data.pages}<Button href={withParams({ page: data.page + 1 })} size="sm">
-						Next
-					</Button>{/if}
-				<!-- eslint-enable svelte/no-navigation-without-resolve -->
-			</div>
-		</div>
 	{/if}
 </div>
 

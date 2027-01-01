@@ -253,6 +253,10 @@ pub struct TicketFilter {
     pub escalation: Option<String>,
     /// Only tickets related to this project (not its tasks).
     pub project_id: Option<Uuid>,
+    /// What to order by instead of urgency, `-` first for descending: `title`,
+    /// `orgName`, `projectName`, `status`, `priority`, `assignee`,
+    /// `resolutionDueAt`, `createdAt` or `updatedAt`.
+    pub sort: Option<String>,
     /// 1 to 200 (default 50).
     pub limit: Option<i64>,
     pub offset: Option<i64>,
@@ -271,8 +275,39 @@ pub struct TicketPage {
 /// Counting stops here: a list's count costs as much as the rows it counts.
 const COUNT_CAP: i64 = 10_000;
 
+/// What a list can be sorted by. On `sd_tickets t` alone, as the page is
+/// picked before the joins.
+const SORTS: &[(&str, &str)] = &[
+    ("title", "lower(t.title)"),
+    (
+        "orgName",
+        "(SELECT lower(x.name) FROM organizations x WHERE x.id = t.org_id)",
+    ),
+    (
+        "projectName",
+        "(SELECT lower(x.name) FROM prj_projects x WHERE x.id = t.project_id)",
+    ),
+    (
+        "status",
+        "(SELECT (array_position(ARRAY['new', 'open', 'pending', 'resolved', 'closed'], x.category::text), x.position, x.name) \
+           FROM sd_statuses x WHERE x.id = t.status_id)",
+    ),
+    ("priority", "t.priority"),
+    (
+        "assignee",
+        "coalesce((SELECT lower(x.display_name) FROM users x WHERE x.id = t.assignee_user_id), \
+                  (SELECT lower(x.name) FROM teams x WHERE x.id = t.assignee_team_id))",
+    ),
+    (
+        "resolutionDueAt",
+        "(SELECT x.resolution_due_at FROM sd_ticket_sla x WHERE x.ticket_id = t.id AND x.resolution_met IS NULL)",
+    ),
+    ("createdAt", "t.created_at"),
+    ("updatedAt", "t.updated_at"),
+];
+
 /// Tickets visible in the transaction's scope, most urgent first, then
-/// oldest first.
+/// oldest first, unless the filter says how to sort.
 pub async fn list(conn: &mut PgConnection, filter: &TicketFilter) -> DeskResult<TicketPage> {
     let categories: &[&str] = match filter.state.as_deref().unwrap_or("open") {
         "open" => &["new", "open", "pending"],
@@ -321,6 +356,9 @@ pub async fn list(conn: &mut PgConnection, filter: &TicketFilter) -> DeskResult<
         Some("requested") => true,
         Some(_) => return Err(DeskError::invalid("escalation", "requested")),
     };
+    let order = huxley_core::sort::order_by(filter.sort.as_deref(), SORTS, "t.id")
+        .map_err(|message| DeskError::invalid("sort", message))?
+        .unwrap_or_else(|| "t.priority, t.created_at, t.id".to_owned());
     let conditions = Conditions {
         escalation_requested,
         categories: categories.iter().map(|c| (*c).to_owned()).collect(),
@@ -347,11 +385,12 @@ pub async fn list(conn: &mut PgConnection, filter: &TicketFilter) -> DeskResult<
     let counted: i64 = count.build_query_scalar().fetch_one(&mut *conn).await?;
     // The page first, from the tickets alone (an index gives it in order),
     // then the names, statuses and SLAs for just those tickets.
-    let mut page = sqlx::QueryBuilder::<sqlx::Postgres>::new(
-        "WITH page AS (SELECT t.id, t.priority, t.created_at FROM sd_tickets t",
-    );
+    let mut page =
+        sqlx::QueryBuilder::<sqlx::Postgres>::new("WITH page AS (SELECT t.id FROM sd_tickets t");
     conditions.push(&mut page);
-    page.push(" ORDER BY t.priority, t.created_at, t.id LIMIT ")
+    page.push(" ORDER BY ")
+        .push(&order)
+        .push(" LIMIT ")
         .push_bind(filter.limit.unwrap_or(50).clamp(1, 200))
         .push(" OFFSET ")
         .push_bind(filter.offset.unwrap_or(0).max(0))
@@ -359,9 +398,8 @@ pub async fn list(conn: &mut PgConnection, filter: &TicketFilter) -> DeskResult<
         .push(SELECT)
         // By primary key: joining `page` let the planner join every ticket
         // first and keep 50.
-        .push(
-            " WHERE t.id = ANY(ARRAY(SELECT id FROM page)) ORDER BY t.priority, t.created_at, t.id",
-        );
+        .push(" WHERE t.id = ANY(ARRAY(SELECT id FROM page)) ORDER BY ")
+        .push(&order);
     let items = page.build_query_as::<Ticket>().fetch_all(conn).await?;
     Ok(TicketPage {
         items,

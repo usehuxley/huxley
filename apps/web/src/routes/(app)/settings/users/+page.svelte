@@ -5,9 +5,11 @@
 	import { resolve } from '$app/paths';
 	import { UserPlus } from '@lucide/svelte';
 	import { Badge, Button, Dialog, Field, Input, Table, Th } from '@usehuxley/ui';
+	import { serverTable } from '#lib/lists/serverTable.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	let table = $derived(serverTable(data));
 
 	let open = $state(false);
 	let dialogError = $state('');
@@ -65,17 +67,17 @@
 			</Button>
 		{/if}
 	</header>
-	<Table card={false}>
+	<Table view={table} noun="users" card={false}>
 		<thead>
 			<tr>
-				<Th>Name</Th>
-				<Th>Email</Th>
-				<Th>Status</Th>
-				<Th>Last sign-in</Th>
+				<Th sort="displayName">Name</Th>
+				<Th sort="email">Email</Th>
+				<Th sort="status">Status</Th>
+				<Th sort="lastLoginAt">Last sign-in</Th>
 			</tr>
 		</thead>
 		<tbody>
-			{#each data.page.items as person (person.id)}
+			{#each data.users as person (person.id)}
 				<tr>
 					<td class="font-medium">
 						<a data-row-link href={resolve('/(app)/settings/users/[id]', { id: person.id })}>
@@ -95,11 +97,6 @@
 			{/each}
 		</tbody>
 	</Table>
-	{#if data.page.nextCursor}
-		<footer class="border-t border-border px-5 py-3 text-right">
-			<Button size="sm" href="?cursor={encodeURIComponent(data.page.nextCursor)}">Next Page</Button>
-		</footer>
-	{/if}
 </section>
 
 <Dialog bind:open title="Add User" description="They can sign in with email and password.">

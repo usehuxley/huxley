@@ -18,13 +18,14 @@
 		Th
 	} from '@usehuxley/ui';
 	import { Database } from '@lucide/svelte';
+	import { serverTable } from '#lib/lists/serverTable.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	let table = $derived(serverTable({ ...data, total: data.rows.total }));
 	let canManage = $derived(data.user.grantedPermissions.includes('dataset:manage'));
 	let columns = $derived(data.dataset.columns);
 	let orgName = $derived(new Map(data.orgs.map((o) => [o.id, o.name])));
-	let pages = $derived(Math.max(1, Math.ceil(data.rows.total / data.pageSize)));
 	const when = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : 'never');
 	const cell = (v: unknown): string => {
 		if (v === null || v === undefined) return '';
@@ -52,18 +53,6 @@
 		if (!addOrg) addOrg = data.dataset.orgId;
 	});
 	let orgOptions = $derived(data.orgs.map((o) => ({ value: o.id, label: o.name })));
-	const pageHref = (page: number) => {
-		const query = [
-			['column', data.filter.column],
-			['value', data.filter.value],
-			['org', data.filter.org],
-			['page', String(page)]
-		]
-			.filter(([, v]) => v)
-			.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
-			.join('&');
-		return `${resolve('/(app)/datasets/[id]', { id: data.dataset.id })}?${query}`;
-	};
 </script>
 
 <PageTitle title={`${data.dataset.name} · Datasets`} />
@@ -98,6 +87,8 @@
 
 	<Card title="Rows" description="{data.rows.total} in all (those of organizations you can see).">
 		<form method="GET" class="mb-4 flex flex-wrap items-end gap-3">
+			{#if data.sort}<input type="hidden" name="sort" value={data.sort} />{/if}
+			{#if data.size !== 50}<input type="hidden" name="size" value={data.size} />{/if}
 			<Field label="Column" for="f-column">
 				<Select
 					id="f-column"
@@ -129,10 +120,12 @@
 				{#snippet icon()}<Database size={20} />{/snippet}
 			</EmptyState>
 		{:else}
-			<Table card={false} aria-label="Dataset rows">
+			<Table view={table} noun="rows" card={false} aria-label="Dataset rows">
 				<thead>
 					<tr>
-						{#each columns as column (column.name)}<Th>
+						{#each columns as column (column.name)}<Th
+								sort={column.type === 'json' ? undefined : column.name}
+							>
 								{column.name}
 							</Th>{/each}
 						<Th>Organization</Th>
@@ -153,19 +146,6 @@
 					{/each}
 				</tbody>
 			</Table>
-			{#if pages > 1}
-				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolve() plus a query string -->
-				<nav class="mt-3 flex items-center gap-3 text-sm" aria-label="Pages">
-					{#if data.page > 0}<a href={pageHref(data.page - 1)} class="hover:underline">
-							Previous
-						</a>{/if}
-					<span class="text-fg-muted">Page {data.page + 1} of {pages}</span>
-					{#if data.page + 1 < pages}<a href={pageHref(data.page + 1)} class="hover:underline">
-							Next
-						</a>{/if}
-				</nav>
-				<!-- eslint-enable svelte/no-navigation-without-resolve -->
-			{/if}
 		{/if}
 	</Card>
 
